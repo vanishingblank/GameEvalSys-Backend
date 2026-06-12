@@ -33,6 +33,21 @@ public class ProjectVO implements Serializable {
     private String maliciousRuleType;
     private BigDecimal maliciousScoreLower;
     private BigDecimal maliciousScoreUpper;
+    private Boolean allowSubmission;
+
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm")
+    private LocalDateTime submissionStartDate;
+
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm")
+    private LocalDateTime submissionEndDate;
+
+    private String submissionFileTypes;
+    private String submissionPptTypes;
+    private Long submissionMaxSize;
+    private Long submissionPptMaxSize;
+    private Boolean submissionRequired;
+    private Boolean enableAiScoring;
+    private Boolean enableResubmit;
     private List<Long> groupIds;
     private List<Long> scorerIds;
     private Long creatorId;

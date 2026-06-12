@@ -26,6 +26,16 @@ public class Project implements Serializable {
     private String maliciousRuleType;
     private BigDecimal maliciousScoreLower;
     private BigDecimal maliciousScoreUpper;
+    private Boolean allowSubmission;
+    private LocalDateTime submissionStartDate;
+    private LocalDateTime submissionEndDate;
+    private String submissionFileTypes;
+    private String submissionPptTypes;
+    private Long submissionMaxSize;
+    private Long submissionPptMaxSize;
+    private Boolean submissionRequired;
+    private Boolean enableAiScoring;
+    private Boolean enableResubmit;
     private Long creatorId;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;

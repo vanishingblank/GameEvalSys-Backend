@@ -1,7 +1,9 @@
 package com.eval.gameeval.models.DTO.Project;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -40,4 +42,30 @@ public class ProjectUpdateDTO implements Serializable {
     private BigDecimal maliciousScoreLower;
 
     private BigDecimal maliciousScoreUpper;
+
+    private Boolean allowSubmission;
+
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm")
+    private LocalDateTime submissionStartDate;
+
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm")
+    private LocalDateTime submissionEndDate;
+
+    @Size(max = 255, message = "项目文件类型配置长度不能超过255")
+    private String submissionFileTypes;
+
+    @Size(max = 255, message = "答辩文件类型配置长度不能超过255")
+    private String submissionPptTypes;
+
+    @Min(value = 1, message = "项目文件大小限制必须大于0")
+    private Long submissionMaxSize;
+
+    @Min(value = 1, message = "答辩文件大小限制必须大于0")
+    private Long submissionPptMaxSize;
+
+    private Boolean submissionRequired;
+
+    private Boolean enableAiScoring;
+
+    private Boolean enableResubmit;
 }
