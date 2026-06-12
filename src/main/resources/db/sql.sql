@@ -169,6 +169,16 @@ CREATE TABLE `project` (
                            `end_date` datetime NOT NULL COMMENT '结束时间',
                            `status` varchar(20) DEFAULT 'not_started' COMMENT '项目状态：not_started-未开始/ongoing-进行中/ended-已结束',
                            `is_enabled` tinyint(1) DEFAULT 1 COMMENT '是否启用：1-是 0-否',
+                           `allow_submission` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否开启作业提交：1-是 0-否',
+                           `submission_start_date` datetime DEFAULT NULL COMMENT '作业提交开始时间，为空时跟随项目开始时间',
+                           `submission_end_date` datetime DEFAULT NULL COMMENT '作业提交截止时间，为空时跟随项目结束时间',
+                           `submission_file_types` varchar(255) NOT NULL DEFAULT 'zip,rar,7z' COMMENT '允许提交的项目文件类型，逗号分隔',
+                           `submission_ppt_types` varchar(255) NOT NULL DEFAULT 'ppt,pptx,pdf' COMMENT '允许提交的答辩材料文件类型，逗号分隔',
+                           `submission_max_size` bigint NOT NULL DEFAULT 524288000 COMMENT '项目文件最大大小，单位字节',
+                           `submission_ppt_max_size` bigint NOT NULL DEFAULT 104857600 COMMENT '答辩材料最大大小，单位字节',
+                           `submission_required` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否要求学生必须提交：1-是 0-否',
+                           `enable_ai_scoring` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否启用 AI 自动评分：1-是 0-否',
+                           `enable_resubmit` tinyint(1) NOT NULL DEFAULT 1 COMMENT '截止前是否允许覆盖提交：1-是 0-否',
                            `is_deleted` tinyint(1) NOT NULL DEFAULT 0 COMMENT '软删除：0-否 1-是',
                            `standard_id` bigint NOT NULL COMMENT '关联打分标准ID',
                            `malicious_rule_type` varchar(20) NOT NULL DEFAULT 'AUTO' COMMENT '恶意打分判定规则：AUTO/THRESHOLD',
@@ -353,3 +363,59 @@ CREATE TABLE `reviewer_group_member` (
                                          UNIQUE KEY `uk_group_user` (`group_id`, `user_id`),
                                          KEY `idx_user_id` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='评审组成员关联表';
+
+
+-- ==========================================
+-- 学生作业提交记录表
+-- ==========================================
+CREATE TABLE `submission_record` (
+                                     `id` bigint NOT NULL AUTO_INCREMENT COMMENT '提交记录ID',
+                                     `project_id` bigint NOT NULL COMMENT '项目ID',
+                                     `user_id` bigint NOT NULL COMMENT '学生用户ID',
+                                     `description` varchar(500) DEFAULT '' COMMENT '提交说明',
+                                     `status` varchar(20) NOT NULL DEFAULT 'pending' COMMENT '提交状态：pending/scoring/scored/returned',
+                                     `submit_count` int NOT NULL DEFAULT 1 COMMENT '提交次数（覆盖提交递增）',
+                                     `file_path` varchar(500) NOT NULL COMMENT '项目文件路径',
+                                     `file_hash` varchar(128) NOT NULL COMMENT '项目文件哈希',
+                                     `file_size` bigint NOT NULL COMMENT '项目文件大小（字节）',
+                                     `file_original_name` varchar(255) NOT NULL COMMENT '项目文件原始名称',
+                                     `ppt_path` varchar(500) NOT NULL COMMENT '答辩材料路径',
+                                     `ppt_hash` varchar(128) NOT NULL COMMENT '答辩材料哈希',
+                                     `ppt_size` bigint NOT NULL COMMENT '答辩材料大小（字节）',
+                                     `ppt_original_name` varchar(255) NOT NULL COMMENT '答辩材料原始名称',
+                                     `reviewer_id` bigint DEFAULT NULL COMMENT '最终评分教师ID',
+                                     `final_score` decimal(10,2) DEFAULT NULL COMMENT '最终得分',
+                                     `review_comment` varchar(1000) DEFAULT NULL COMMENT '教师评语',
+                                     `reviewed_at` datetime DEFAULT NULL COMMENT '教师最终评分时间',
+                                     `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '首次提交时间',
+                                     `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后更新时间',
+                                     PRIMARY KEY (`id`),
+                                     UNIQUE KEY `uk_submission_project_user` (`project_id`,`user_id`),
+                                     KEY `idx_submission_user` (`user_id`),
+                                     KEY `idx_submission_status` (`status`),
+                                     CONSTRAINT `fk_submission_record_project` FOREIGN KEY (`project_id`) REFERENCES `project` (`id`) ON DELETE RESTRICT,
+                                     CONSTRAINT `fk_submission_record_user` FOREIGN KEY (`user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT,
+                                     CONSTRAINT `fk_submission_record_reviewer` FOREIGN KEY (`reviewer_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学生作业提交记录表';
+
+-- ==========================================
+-- 作业评分明细表（预留 AI / 教师双轨评分）
+-- ==========================================
+CREATE TABLE `submission_score` (
+                                    `id` bigint NOT NULL AUTO_INCREMENT COMMENT '评分记录ID',
+                                    `submission_id` bigint NOT NULL COMMENT '提交记录ID',
+                                    `scorer_id` bigint DEFAULT NULL COMMENT '评分人ID，AI 评分可为空',
+                                    `scorer_type` varchar(20) NOT NULL DEFAULT 'teacher' COMMENT '评分来源：teacher/ai',
+                                    `total_score` decimal(10,2) DEFAULT NULL COMMENT '总分',
+                                    `max_score` decimal(10,2) DEFAULT NULL COMMENT '满分',
+                                    `comment` varchar(1000) DEFAULT NULL COMMENT '评分说明',
+                                    `dimension_scores` json DEFAULT NULL COMMENT '维度评分 JSON',
+                                    `is_final` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否为最终分数：1-是 0-否',
+                                    `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+                                    `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+                                    PRIMARY KEY (`id`),
+                                    KEY `idx_submission_score_submission` (`submission_id`),
+                                    KEY `idx_submission_score_final` (`is_final`),
+                                    CONSTRAINT `fk_submission_score_submission` FOREIGN KEY (`submission_id`) REFERENCES `submission_record` (`id`) ON DELETE CASCADE,
+                                    CONSTRAINT `fk_submission_score_user` FOREIGN KEY (`scorer_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='作业评分记录表';
