@@ -266,6 +266,9 @@ redis-cli KEYS "auth:routes:role:admin:*"
 
 ### 3.4 常见问题
 
+- 在线用户列表已经改为优先读取 `auth:online:userIds` 索引，并结合短 TTL 的会话摘要缓存降本。
+- 如果仍然看到 Redis 读放大，请优先检查是否有旧版实例、缓存未刷新，或 `auth:online:userIds` 索引未被正确维护。
+
 
 ## 新增：数据库被打穿 & 响应变慢 的排查与建议
 
@@ -383,10 +386,10 @@ if (keys != null && !keys.isEmpty()) {
 代码位置：[AuthServiceImpl](src/main/java/com/eval/gameeval/service/impl/AuthServiceImpl.java#L414)
 
 这条链路更危险，原因是它有两层放大：
-- 先通过 `authSessionStore.getActiveOnlineUserIds()` 或 `getLoggedInUserIds()` 扫描整个 `auth:session:*` 键空间，筛选出用户集合。
-- 然后对当前页的每个用户，调用 `buildSessionSummary(userId)`，而这个方法会：
+- 先通过 `authSessionStore.getActiveOnlineUserIds()` 或 `getLoggedInUserIds()` 读取 `auth:online:userIds` 索引，筛选出用户集合。
+- 然后对当前页的每个用户，调用 `loadSessionSummary(userId)`，而这个方法会：
   - `authSessionStore.getUserSessions(userId)` 读一次用户会话集合；
-  - 再对集合里的每个 `sid` 调一次 `authSessionStore.getSession(sid)`。
+  - 再通过 `authSessionStore.getSessionsBySids(sids)` 批量读取 session hash。
 
 这意味着在线用户列表本质上是：
 - 1 次全量 Redis 扫描 +
@@ -397,9 +400,9 @@ if (keys != null && !keys.isEmpty()) {
 
 ### 3. 具体热点
 
-- `AuthSessionStore.getActiveOnlineUserIds()`：扫描 `auth:session:*`，对所有 session hash 做 `hGet`。
-- `AuthSessionStore.getLoggedInUserIds()`：同样扫描 `auth:session:*`，只是少了活跃窗口判断。
-- `AuthServiceImpl.buildSessionSummary(...)`：每个用户都要读取自己的 `sid` 集合，再逐个读 session hash。
+- `AuthSessionStore.getActiveOnlineUserIds()`：读取 `auth:online:userIds` 索引，并按活跃窗口过滤。
+- `AuthSessionStore.getLoggedInUserIds()`：直接读取 `auth:online:userIds` 索引，不再扫描 session key。
+- `AuthServiceImpl.loadSessionSummary(...)`：每个用户先读自己的 `sid` 集合，再批量读 session hash，并用短 TTL 摘要缓存降重。
 - `resolveLoginLocation(...)`：如果 session 里没有 `loginLocation`，还会回退到 IP 地理位置解析。
 
 ### 4. 风险判断
@@ -595,7 +598,7 @@ if (keys != null && !keys.isEmpty()) {
 
 ### 待排查业务
 
-- [ ] 批量查询用户/会话详情：检查 `batchQueryUsers`、`getUserSessions` 这类批量接口是否存在逐条补查。
+- [x] 批量查询用户/会话详情：`batchQueryUsers`、`getUserSessions` 已改为批量读取 session hash，避免逐条补查。
 
 ### 建议排查顺序
 
