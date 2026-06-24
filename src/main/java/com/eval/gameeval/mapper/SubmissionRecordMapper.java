@@ -31,7 +31,7 @@ public interface SubmissionRecordMapper {
             "sr.create_time AS createdAt, sr.update_time AS updatedAt " +
             "FROM submission_record sr " +
             "LEFT JOIN project p ON p.id = sr.project_id " +
-            "WHERE sr.user_id = #{userId} AND sr.project_id = #{projectId} " +
+            "WHERE sr.user_id = #{userId} AND sr.project_id = #{projectId} AND sr.submit_count > 0 " +
             "ORDER BY sr.update_time DESC LIMIT 1")
     SubmissionRecordVO selectDetailByUserAndProjectId(@Param("userId") Long userId, @Param("projectId") Long projectId);
 
@@ -43,7 +43,7 @@ public interface SubmissionRecordMapper {
             "sr.create_time AS createdAt, sr.update_time AS updatedAt " +
             "FROM submission_record sr " +
             "LEFT JOIN project p ON p.id = sr.project_id " +
-            "WHERE sr.user_id = #{userId} " +
+            "WHERE sr.user_id = #{userId} AND sr.submit_count > 0 " +
             "<if test='projectId != null'>" +
             "  AND sr.project_id = #{projectId} " +
             "</if>" +
@@ -59,7 +59,7 @@ public interface SubmissionRecordMapper {
 
     @Select("<script>" +
             "SELECT COUNT(*) FROM submission_record sr " +
-            "WHERE sr.user_id = #{userId} " +
+            "WHERE sr.user_id = #{userId} AND sr.submit_count > 0 " +
             "<if test='projectId != null'>" +
             "  AND sr.project_id = #{projectId} " +
             "</if>" +

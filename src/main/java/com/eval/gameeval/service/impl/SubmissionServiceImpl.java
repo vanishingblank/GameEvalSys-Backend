@@ -5,6 +5,7 @@ import com.eval.gameeval.mapper.SubmissionRecordMapper;
 import com.eval.gameeval.mapper.UserMapper;
 import com.eval.gameeval.models.DTO.Submission.SubmissionCreateDTO;
 import com.eval.gameeval.models.DTO.Submission.SubmissionHistoryQueryDTO;
+import com.eval.gameeval.models.DTO.Submission.SubmissionUploadCallbackDTO;
 import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.models.VO.SubmissionHistoryPageVO;
 import com.eval.gameeval.models.VO.SubmissionProjectVO;
@@ -113,7 +114,10 @@ public class SubmissionServiceImpl implements ISubmissionService {
             }
 
             SubmissionRecord existingRecord = submissionRecordMapper.selectByUserAndProjectId(currentUserId, request.getProjectId());
-            if (existingRecord != null && !Boolean.TRUE.equals(project.getEnableResubmit())) {
+            boolean hasSubmitted = existingRecord != null
+                    && existingRecord.getSubmitCount() != null
+                    && existingRecord.getSubmitCount() > 0;
+            if (hasSubmitted && !Boolean.TRUE.equals(project.getEnableResubmit())) {
                 return ResponseVO.badRequest("当前项目不允许覆盖提交");
             }
 
@@ -143,7 +147,7 @@ public class SubmissionServiceImpl implements ISubmissionService {
                 existingRecord
                         .setDescription(defaultString(request.getDescription()))
                         .setStatus(STATUS_PENDING)
-                        .setSubmitCount(existingRecord.getSubmitCount() == null ? 1 : existingRecord.getSubmitCount() + 1)
+                        .setSubmitCount(hasSubmitted ? existingRecord.getSubmitCount() + 1 : 1)
                         .setFilePath(request.getFilePath())
                         .setFileHash(request.getFileHash())
                         .setFileSize(request.getFileSize())
@@ -232,11 +236,92 @@ public class SubmissionServiceImpl implements ISubmissionService {
         }
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ResponseVO<SubmissionRecordVO> handleUploadCallback(SubmissionUploadCallbackDTO request) {
+        try {
+            User currentUser = loadCurrentUser(request.getUserId());
+            if (currentUser == null) {
+                return ResponseVO.unauthorized("Token无效");
+            }
+
+            Project project = projectMapper.selectById(request.getProjectId());
+            if (project == null) {
+                return ResponseVO.badRequest("项目不存在");
+            }
+            if (!Boolean.TRUE.equals(project.getIsEnabled())) {
+                return ResponseVO.badRequest("当前项目未启用");
+            }
+            if (!Boolean.TRUE.equals(project.getAllowSubmission())) {
+                return ResponseVO.badRequest("当前项目未开启作业提交");
+            }
+
+            String normalizedFileType = request.getFileType() == null ? "" : request.getFileType().trim().toLowerCase();
+            if (!"project".equals(normalizedFileType) && !"ppt".equals(normalizedFileType)) {
+                return ResponseVO.badRequest("文件类型不支持");
+            }
+
+            LocalDateTime now = LocalDateTime.now();
+            SubmissionRecord record = submissionRecordMapper.selectByUserAndProjectId(request.getUserId(), request.getProjectId());
+            boolean hasSubmitted = record != null
+                    && record.getSubmitCount() != null
+                    && record.getSubmitCount() > 0;
+            if (hasSubmitted && !Boolean.TRUE.equals(project.getEnableResubmit())) {
+                return ResponseVO.badRequest("当前项目不允许覆盖提交");
+            }
+
+            if (record == null) {
+                record = new SubmissionRecord()
+                        .setProjectId(request.getProjectId())
+                        .setUserId(request.getUserId())
+                        .setDescription("")
+                        .setStatus(STATUS_PENDING)
+                        .setSubmitCount(0)
+                        .setReviewerId(null)
+                        .setFinalScore(null)
+                        .setReviewComment(null)
+                        .setReviewedAt(null)
+                        .setCreateTime(now);
+                applyCallbackFile(record, request, normalizedFileType);
+                record.setUpdateTime(now);
+                submissionRecordMapper.insert(record);
+            } else {
+                applyCallbackFile(record, request, normalizedFileType);
+                record.setUpdateTime(now);
+                submissionRecordMapper.updateById(record);
+            }
+
+            SubmissionRecordVO result = submissionRecordMapper.selectDetailByUserAndProjectId(request.getUserId(), request.getProjectId());
+            return ResponseVO.success("上传回调处理成功", result);
+        } catch (Exception e) {
+            log.error("处理BFF上传回调异常: userId={}, projectId={}, fileType={}",
+                    request.getUserId(), request.getProjectId(), request.getFileType(), e);
+            return ResponseVO.error("上传回调处理失败: " + e.getMessage());
+        }
+    }
+
     private User loadCurrentUser(Long currentUserId) {
         if (currentUserId == null) {
             return null;
         }
         return userMapper.selectById(currentUserId);
+    }
+
+    private void applyCallbackFile(SubmissionRecord record, SubmissionUploadCallbackDTO request, String fileType) {
+        if ("project".equals(fileType)) {
+            record
+                    .setFilePath(request.getFilePath())
+                    .setFileHash(request.getFileHash())
+                    .setFileSize(request.getSize())
+                    .setFileOriginalName(request.getOriginalFileName());
+            return;
+        }
+
+        record
+                .setPptPath(request.getFilePath())
+                .setPptHash(request.getFileHash())
+                .setPptSize(request.getSize())
+                .setPptOriginalName(request.getOriginalFileName());
     }
 
     private SubmissionProjectVO buildSubmissionProject(Project project) {

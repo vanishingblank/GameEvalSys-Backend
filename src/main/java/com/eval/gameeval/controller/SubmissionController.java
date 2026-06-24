@@ -4,6 +4,7 @@ import com.eval.gameeval.models.DTO.Submission.SubmissionCreateDTO;
 import com.eval.gameeval.models.DTO.Submission.SubmissionHistoryQueryDTO;
 import com.eval.gameeval.models.DTO.Submission.SubmissionQueryDTO;
 import com.eval.gameeval.models.DTO.Submission.SubmissionScoreQueryDTO;
+import com.eval.gameeval.models.DTO.Submission.SubmissionUploadCallbackDTO;
 import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.models.VO.SubmissionHistoryPageVO;
 import com.eval.gameeval.models.VO.SubmissionProjectVO;
@@ -59,6 +60,13 @@ public class SubmissionController {
     public ResponseEntity<ResponseVO<SubmissionScoreVO>> getMySubmissionScore(@Valid SubmissionScoreQueryDTO query) {
         Long currentUserId = currentUserContext.getCurrentUserId();
         ResponseVO<SubmissionScoreVO> response = submissionService.getMySubmissionScore(currentUserId, query.getSubmissionId());
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/callback")
+    public ResponseEntity<ResponseVO<SubmissionRecordVO>> handleUploadCallback(@Valid @RequestBody SubmissionUploadCallbackDTO request) {
+        request.setUserId(currentUserContext.getCurrentUserId());
+        ResponseVO<SubmissionRecordVO> response = submissionService.handleUploadCallback(request);
         return ResponseEntity.ok(response);
     }
 }

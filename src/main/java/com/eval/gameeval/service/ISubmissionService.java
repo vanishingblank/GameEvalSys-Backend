@@ -2,6 +2,7 @@ package com.eval.gameeval.service;
 
 import com.eval.gameeval.models.DTO.Submission.SubmissionCreateDTO;
 import com.eval.gameeval.models.DTO.Submission.SubmissionHistoryQueryDTO;
+import com.eval.gameeval.models.DTO.Submission.SubmissionUploadCallbackDTO;
 import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.models.VO.SubmissionHistoryPageVO;
 import com.eval.gameeval.models.VO.SubmissionProjectVO;
@@ -20,4 +21,6 @@ public interface ISubmissionService {
     ResponseVO<SubmissionHistoryPageVO> getMySubmissionHistory(Long currentUserId, SubmissionHistoryQueryDTO query);
 
     ResponseVO<SubmissionScoreVO> getMySubmissionScore(Long currentUserId, Long submissionId);
+
+    ResponseVO<SubmissionRecordVO> handleUploadCallback(SubmissionUploadCallbackDTO request);
 }
