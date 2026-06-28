@@ -590,6 +590,42 @@
   ```
 - `onlineCount`是最近活跃的会话数
 
+#### 1.5.4.1 在线用户概览统计
+
+- **接口地址**：`/admin/online-users/overview`
+- **请求方式**：GET
+- **请求头**：`Authorization: Bearer {token}`
+- **说明**：
+  - 返回全量统计数据，**不受分页参数影响**，用于页面顶部的 StatCard 概览面板。
+  - 与 `1.5.4 在线用户列表` 独立调用，概览数据反映系统全局状态。
+  - 可选传入与列表相同的筛选参数（role / isEnabled / onlineOnly），概览数据按筛选条件聚合。
+- **请求参数**（Query，均为可选）：
+  | 参数名 | 类型 | 必填 | 说明 |
+  |--------|------|------|------|
+  | role | string | 否 | 角色筛选；与列表筛选联动 |
+  | isEnabled | boolean | 否 | 启用状态筛选；与列表筛选联动 |
+  | onlineOnly | boolean | 否 | 在线口径开关；`true` 仅统计当前活跃在线用户，`false` 统计至少登录过一次的用户 |
+- **响应示例**：
+  ```json
+  {
+    "code": 200,
+    "message": "查询成功",
+    "data": {
+      "totalUsers": 156,
+      "onlineUserCount": 23,
+      "activeSessionCount": 31,
+      "disabledUserCount": 5
+    }
+  }
+  ```
+- **字段说明**：
+  | 字段 | 类型 | 说明 |
+  |------|------|------|
+  | totalUsers | number | 系统用户总数（受筛选条件影响后的总量） |
+  | onlineUserCount | number | 当前在线用户数（`onlineCount > 0` 的用户数，全量非分页） |
+  | activeSessionCount | number | 活跃会话总量（所有在线用户 `onlineCount` 之和，全量非分页） |
+  | disabledUserCount | number | 被禁用账号数（`isEnabled === false`，全量非分页） |
+
 #### 1.5.5 服务监控（仅 super_admin）
 
 - **说明**：
@@ -1805,6 +1841,22 @@
 
 ## 6. 打分模块（打分用户）
 
+### 6.0 文件上传与提交链路说明
+
+- **适用场景**：学生在作业提交页上传项目文件或 PPT，前端先完成文件上传，再通过提交接口把文件元数据写入后端。
+- **链路说明**：
+  1. 前端先判断当前用户是否可提交，调用 `GET /submissions/my/projects` 获取可提交项目列表。
+  2. 前端将文件上传到 BFF/文件服务，得到 `filePath`、`fileHash`、`fileSize`、`fileOriginalName` 等元数据。
+  3. 前端调用 `POST /submissions` 创建或覆盖提交记录。
+  4. 如果文件服务采用异步确认模式，再调用 `POST /submissions/callback` 回传上传结果。
+  5. 教师或管理员在提交详情接口中查看文件下载链接并执行下载。
+- **文件类型说明**：
+  - 实际允许的文件类型由项目配置决定，通常从项目的 `submissionFileTypes`、`submissionPptTypes` 读取。
+  - 后端只保存文件元数据与路径，不直接承载大文件上传。
+- **安全说明**：
+  - 文件路径、哈希和文件名应由文件服务生成并校验，前端不得伪造。
+  - 上传完成后，后端应基于项目、用户和文件元数据做合法性校验。
+
 ### 6.1 提交/修改打分
 
 - **接口地址**：`/scoring/records`
@@ -1956,6 +2008,210 @@
   - `ongoingProjects` = 状态为ongoing的项目数
   - `completedProjects` = 用户对所有小组都完成打分的项目数
   - `pendingProjects` = 用户对至少有一个小组未打分的项目数
+
+### 6.5 学生提交文件管理
+
+#### 6.5.1 获取当前用户可提交项目列表
+
+- **接口地址**：`/submissions/my/projects`
+- **请求方式**：GET
+- **请求头**：`Authorization: Bearer {token}`
+- **说明**：用于前端提交页初始化，返回当前用户可提交作业的项目列表。
+- **响应示例**：
+
+  ```json
+  {
+    "code": 200,
+    "message": "查询成功",
+    "data": [
+      {
+        "projectId": 1,
+        "projectName": "2026中期答辩",
+        "allowSubmission": true,
+        "startDate": "2026-03-01 08:10",
+        "endDate": "2026-03-15 10:59",
+        "status": "ongoing"
+      }
+    ]
+  }
+  ```
+
+#### 6.5.2 创建或覆盖提交
+
+- **接口地址**：`/submissions`
+- **请求方式**：POST
+- **请求头**：`Authorization: Bearer {token}`
+- **说明**：用于学生提交文件元数据。文件本体应已由 BFF/文件服务完成上传，后端只接收文件路径和文件摘要信息。
+- **请求参数**：
+  | 参数名 | 类型 | 必填 | 说明 |
+  |--------|------|------|------|
+  | projectId | number | 是 | 项目ID |
+  | filePath | string | 是 | 文件存储路径 |
+  | fileHash | string | 是 | 文件哈希 |
+  | fileSize | number | 是 | 文件大小（字节） |
+  | fileOriginalName | string | 是 | 原始文件名 |
+  | pptPath | string | 否 | PPT 文件路径 |
+  | pptHash | string | 否 | PPT 文件哈希 |
+  | pptSize | number | 否 | PPT 文件大小（字节） |
+  | pptOriginalName | string | 否 | PPT 原始文件名 |
+- **响应示例**：
+
+  ```json
+  {
+    "code": 200,
+    "message": "提交成功",
+    "data": {
+      "id": 101,
+      "projectId": 1,
+      "projectName": "2026中期答辩",
+      "userId": 12,
+      "filePath": "/upload/submissions/2026/03/abc.zip",
+      "fileHash": "c1f5d8...",
+      "fileSize": 5242880,
+      "fileOriginalName": "project-demo.zip",
+      "pptPath": "/upload/submissions/2026/03/demo.pptx",
+      "pptHash": "9ac2b1...",
+      "pptSize": 3145728,
+      "pptOriginalName": "答辩展示.pptx",
+      "status": "submitted",
+      "createTime": "2026-03-03 18:30:00",
+      "updateTime": "2026-03-03 18:30:00"
+    }
+  }
+  ```
+- **业务规则**：
+  - 同一用户在同一项目下重复提交时，应视为覆盖更新。
+  - 项目未开放提交、项目已结束、用户无提交资格时应返回失败。
+  - 文件扩展名、大小、哈希应与文件服务侧结果一致。
+
+#### 6.5.3 上传结果回调
+
+- **接口地址**：`/submissions/callback`
+- **请求方式**：POST
+- **请求头**：`Authorization: Bearer {token}`
+- **说明**：用于文件服务在上传完成后回调后端，补全提交记录中的文件信息。
+- **请求参数**：
+  | 参数名 | 类型 | 必填 | 说明 |
+  |--------|------|------|------|
+  | projectId | number | 是 | 项目ID |
+  | filePath | string | 是 | 文件存储路径 |
+  | fileHash | string | 是 | 文件哈希 |
+  | fileSize | number | 是 | 文件大小（字节） |
+  | fileOriginalName | string | 是 | 原始文件名 |
+  | fileType | string | 否 | 文件类型标识，例如 `file` / `ppt` |
+- **响应示例**：
+
+  ```json
+  {
+    "code": 200,
+    "message": "回调成功",
+    "data": {
+      "id": 101,
+      "projectId": 1,
+      "userId": 12,
+      "filePath": "/upload/submissions/2026/03/abc.zip",
+      "fileHash": "c1f5d8...",
+      "fileSize": 5242880,
+      "fileOriginalName": "project-demo.zip",
+      "status": "submitted"
+    }
+  }
+  ```
+- **说明**：
+  - 当前控制器会自动使用登录用户作为回调归属用户。
+  - 回调接口主要用于文件服务和后端状态同步，不建议前端直接手动调用。
+
+#### 6.5.4 查询我的提交记录
+
+- **接口地址**：`/submissions/my?projectId={id}`
+- **请求方式**：GET
+- **请求头**：`Authorization: Bearer {token}`
+- **说明**：获取当前用户对某个项目的最新提交记录。
+
+#### 6.5.5 查询我的历史提交
+
+- **接口地址**：`/submissions/my/history`
+- **请求方式**：GET
+- **请求头**：`Authorization: Bearer {token}`
+- **请求参数**（Query）：
+  | 参数名 | 类型 | 必填 | 说明 |
+  |--------|------|------|------|
+  | page | number | 否 | 页码（默认1） |
+  | size | number | 否 | 每页条数（默认10） |
+  | projectId | number | 否 | 项目筛选 |
+  | status | string | 否 | 提交状态筛选 |
+- **说明**：用于“提交历史”页面展示当前用户所有提交记录。
+
+#### 6.5.6 查询我的提交评分结果
+
+- **接口地址**：`/submissions/my/score?submissionId={id}`
+- **请求方式**：GET
+- **请求头**：`Authorization: Bearer {token}`
+- **说明**：仅返回当前用户提交的最终评分结果，隐藏 AI 原始推理和未确认过程。
+
+#### 6.5.7 教师/管理员查看提交详情
+
+- **接口地址**：`/submissions/{id}`
+- **请求方式**：GET
+- **请求头**：`Authorization: Bearer {token}`
+- **说明**：返回提交详情与文件下载链接，供评分工作台或管理页使用。
+
+#### 6.5.8 提交评分工作台列表
+
+- **接口地址**：`/submissions/grading-list`
+- **请求方式**：GET
+- **请求头**：`Authorization: Bearer {token}`
+- **请求参数**（Query）：
+  | 参数名 | 类型 | 必填 | 说明 |
+  |--------|------|------|------|
+  | projectId | number | 否 | 项目ID |
+  | status | string | 否 | 提交状态 |
+  | page | number | 否 | 页码 |
+- **说明**：用于教师端查看待评分与已评分的提交列表。
+
+#### 6.5.9 提交评分结果
+
+- **接口地址**：`/submissions/{id}/score`
+- **请求方式**：POST
+- **请求头**：`Authorization: Bearer {token}`
+- **请求体示例**：
+
+  ```json
+  {
+    "dimensionScores": [
+      {
+        "dimensionId": 1,
+        "score": 20
+      }
+    ],
+    "totalScore": 95,
+    "comment": "整体完成度较高"
+  }
+  ```
+
+#### 6.5.10 导出提交与评分结果
+
+- **接口地址**：`/submissions/export`
+- **请求方式**：GET
+- **请求头**：`Authorization: Bearer {token}`
+- **请求参数**（Query）：
+  | 参数名 | 类型 | 必填 | 说明 |
+  |--------|------|------|------|
+  | projectId | number | 否 | 项目ID |
+  | status | string | 否 | 提交状态 |
+- **响应**：文件流（CSV/Excel）
+
+#### 6.5.11 前端上传建议
+
+- **推荐实现**：前端上传文件后优先拿到文件服务返回的元数据，再调用 `/submissions` 保存业务记录。
+- **上传校验**：
+  - 先校验文件类型和大小，再发起上传。
+  - 上传成功后要保留 `filePath` 和 `fileHash`，避免页面刷新后丢失。
+  - 若提交页同时支持文件和 PPT，两个附件应分别保存元数据，避免互相覆盖。
+- **展示建议**：
+  - 列表页展示文件名、大小、提交时间、提交状态。
+  - 详情页展示下载链接、评分状态、最终得分与评语。
+  - 若上传失败，应区分“文件上传失败”和“业务提交失败”，方便用户重试。
 
 ## 7. 统计与导出模块
 
