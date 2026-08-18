@@ -23,6 +23,14 @@ public class SubmissionCreateDTO implements Serializable {
     @Size(max = 500, message = "提交说明最多500个字符")
     private String description;
 
+    @NotBlank(message = "项目文件回执不能为空")
+    @Size(max = 4096, message = "项目文件回执长度不能超过4096")
+    private String fileReceipt;
+
+    @NotBlank(message = "答辩文件回执不能为空")
+    @Size(max = 4096, message = "答辩文件回执长度不能超过4096")
+    private String pptReceipt;
+
     @NotBlank(message = "项目文件路径不能为空")
     @Size(max = 500, message = "项目文件路径长度不能超过500")
     private String filePath;
