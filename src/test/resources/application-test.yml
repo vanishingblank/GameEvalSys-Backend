@@ -1,0 +1,71 @@
+spring:
+  # 数据源配置（测试环境）
+  datasource:
+    driver-class-name: org.mariadb.jdbc.Driver
+    url: jdbc:mariadb://172.30.165.41:10306/gameeval_test?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
+    username: root
+    password: root123456
+    hikari:
+      minimum-idle: 2
+      maximum-pool-size: 5
+      idle-timeout: 60000
+      max-lifetime: 300000
+      connection-timeout: 10000
+
+  # Redis配置（测试环境）
+  data:
+    redis:
+      host: 172.30.165.41
+      port: 6379
+      password: redis123456
+      database: 1
+      timeout: 3000ms
+      lettuce:
+        client-options:
+          protocol-version: RESP2
+        pool:
+          max-active: 4
+          max-idle: 4
+          min-idle: 0
+          max-wait: 3000ms
+
+# MyBatis Plus配置
+mybatis-plus:
+  type-aliases-package: com.eval.gameeval.models.entity
+  configuration:
+    map-underscore-to-camel-case: true
+    cache-enabled: false
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: is_deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+logging:
+  level:
+    com.eval.gameeval: DEBUG
+    org.springframework: WARN
+
+server:
+  port: 8080
+
+app:
+  version: 0.0.1-SNAPSHOT
+  time-zone: Asia/Shanghai
+  monitor:
+    refresh-interval-ms: 2000
+    refresh-min-interval-ms: 1000
+  cache:
+    scheduler:
+      enabled: false
+
+jwt:
+  secret: test-secret-key-for-integration-test-only
+  issuer: gameeval-test
+  access-seconds: 14400
+  refresh-seconds: 604800
+  last-active-refresh-seconds: 300
+  online-active-window-seconds: 300
+  max-sessions-per-user: 10
