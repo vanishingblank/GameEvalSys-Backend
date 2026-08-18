@@ -14,6 +14,8 @@ import com.eval.gameeval.models.VO.SubmissionScoreVO;
 import com.eval.gameeval.models.entity.Project;
 import com.eval.gameeval.models.entity.SubmissionRecord;
 import com.eval.gameeval.models.entity.User;
+import com.eval.gameeval.security.FileReceiptClaims;
+import com.eval.gameeval.security.FileReceiptVerifier;
 import com.eval.gameeval.service.ISubmissionService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -44,6 +46,9 @@ public class SubmissionServiceImpl implements ISubmissionService {
 
     @Resource
     private UserMapper userMapper;
+
+    @Resource
+    private FileReceiptVerifier fileReceiptVerifier;
 
     @Override
     public ResponseVO<List<SubmissionProjectVO>> getMySubmissionProjects(Long currentUserId) {
@@ -107,6 +112,17 @@ public class SubmissionServiceImpl implements ISubmissionService {
                 return ResponseVO.badRequest("当前项目未开启作业提交");
             }
 
+            FileReceiptClaims projectFile;
+            FileReceiptClaims pptFile;
+            try {
+                projectFile = fileReceiptVerifier.verify(
+                        request.getFileReceipt(), currentUserId, request.getProjectId(), "project");
+                pptFile = fileReceiptVerifier.verify(
+                        request.getPptReceipt(), currentUserId, request.getProjectId(), "ppt");
+            } catch (IllegalArgumentException e) {
+                return ResponseVO.badRequest(e.getMessage());
+            }
+
             LocalDateTime now = LocalDateTime.now();
             String submissionWindowError = validateSubmissionWindow(project, now);
             if (submissionWindowError != null) {
@@ -128,14 +144,14 @@ public class SubmissionServiceImpl implements ISubmissionService {
                         .setDescription(defaultString(request.getDescription()))
                         .setStatus(STATUS_PENDING)
                         .setSubmitCount(1)
-                        .setFilePath(request.getFilePath())
-                        .setFileHash(request.getFileHash())
-                        .setFileSize(request.getFileSize())
-                        .setFileOriginalName(request.getFileOriginalName())
-                        .setPptPath(request.getPptPath())
-                        .setPptHash(request.getPptHash())
-                        .setPptSize(request.getPptSize())
-                        .setPptOriginalName(request.getPptOriginalName())
+                        .setFilePath(projectFile.filePath())
+                        .setFileHash(projectFile.fileHash())
+                        .setFileSize(projectFile.size())
+                        .setFileOriginalName(projectFile.originalFileName())
+                        .setPptPath(pptFile.filePath())
+                        .setPptHash(pptFile.fileHash())
+                        .setPptSize(pptFile.size())
+                        .setPptOriginalName(pptFile.originalFileName())
                         .setReviewerId(null)
                         .setFinalScore(null)
                         .setReviewComment(null)
@@ -148,14 +164,14 @@ public class SubmissionServiceImpl implements ISubmissionService {
                         .setDescription(defaultString(request.getDescription()))
                         .setStatus(STATUS_PENDING)
                         .setSubmitCount(hasSubmitted ? existingRecord.getSubmitCount() + 1 : 1)
-                        .setFilePath(request.getFilePath())
-                        .setFileHash(request.getFileHash())
-                        .setFileSize(request.getFileSize())
-                        .setFileOriginalName(request.getFileOriginalName())
-                        .setPptPath(request.getPptPath())
-                        .setPptHash(request.getPptHash())
-                        .setPptSize(request.getPptSize())
-                        .setPptOriginalName(request.getPptOriginalName())
+                        .setFilePath(projectFile.filePath())
+                        .setFileHash(projectFile.fileHash())
+                        .setFileSize(projectFile.size())
+                        .setFileOriginalName(projectFile.originalFileName())
+                        .setPptPath(pptFile.filePath())
+                        .setPptHash(pptFile.fileHash())
+                        .setPptSize(pptFile.size())
+                        .setPptOriginalName(pptFile.originalFileName())
                         .setReviewerId(null)
                         .setFinalScore(null)
                         .setReviewComment(null)
