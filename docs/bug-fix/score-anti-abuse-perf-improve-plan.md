@@ -69,16 +69,18 @@ Redis 缓存适合接口热点明显、数据刷新频率中等的场景。汇�
 
 ### 阶段一：先止血，拆掉读接口写操作
 
-- [ ] 从 `getProjectStatistics` 中移除 `refreshMaliciousFlags` 调用，确保统计接口只读。
-- [ ] 保留统计明细查询，但禁止在统计接口内执行 `clearMaliciousFlagByProjectId`、`markMaliciousByRecordIds` 这类写操作。
-- [ ] 将当前“读取后重新查询”的流程改成单次读取，避免重复扫同一批明细。
+- [x] 从 `getProjectStatistics` 中移除 `refreshMaliciousFlags` 调用，确保统计接口只读。
+- [x] 保留统计明细查询，但禁止在统计接口内执行 `clearMaliciousFlagByProjectId`、`markMaliciousByRecordIds` 这类写操作。
+- [x] 将当前“读取后重新查询”的流程改成单次读取，避免重复扫同一批明细。
 
 ### 阶段二：把恶意标记前移到写入链路
 
-- [ ] 在评分提交接口中补齐项目策略判定，新增记录时直接写入 `is_malicious`。
-- [ ] 在评分修改接口中同步重算当前记录的恶意标记。
-- [ ] 保留项目维度的重算入口，供管理员修改策略后批量修复历史数据。
-- [ ] 明确 `AUTO` 与 `THRESHOLD` 两种模式的判定口径和回退规则。
+- [x] 在评分提交接口中补齐项目策略判定，新增记录时直接写入 `is_malicious`。
+- [x] 在评分修改接口中同步重算当前记录的恶意标记。
+- [x] 保留项目维度的重算入口，供管理员修改策略后批量修复历史数据。
+- [x] 明确 `AUTO` 与 `THRESHOLD` 两种模式的判定口径和回退规则。
+
+当前写入链路的实际行为是：`THRESHOLD` 直接按阈值写当前记录，`AUTO` 先按当前组内分布重算当前记录，再在提交后异步补全整项目重算，避免写接口退化成批量扫描。
 
 ### 阶段三：补项目统计缓存
 
