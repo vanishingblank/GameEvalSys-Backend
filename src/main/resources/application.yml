@@ -3,14 +3,10 @@ spring:
   datasource:
 #    driver-class-name: com.mysql.cj.jdbc.Driver
     driver-class-name: org.mariadb.jdbc.Driver
-    #linux with docker
-    # url: jdbc:mysql://localhost:3314/gameeval?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
-    #windows with wsl mariadb docker container
-    #url: jdbc:mysql://localhost:3306/gameeval?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
-    url: jdbc:mariadb://172.30.165.41:10306/gameeval_test?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
-#    url: jdbc:mariadb://172.30.165.41:10306/gameeval?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
-    username: root
-    password: root123456
+    # 默认连接本机 MariaDB；部署或连接其他环境时通过环境变量覆盖，禁止在仓库中写入真实凭据
+    url: ${SPRING_DATASOURCE_URL:jdbc:mariadb://127.0.0.1:3306/gameeval?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
     hikari:
       minimum-idle: 5
       maximum-pool-size: 20
@@ -18,12 +14,13 @@ spring:
       max-lifetime: 1200000
       connection-timeout: 30000
 
-  # Redis配置
+  # Redis配置（本地默认，使用环境变量覆盖）
   data:
     redis:
-      port: 6379
-      password: redis123456
-      database: 0
+      host: ${SPRING_DATA_REDIS_HOST:127.0.0.1}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+      database: ${SPRING_DATA_REDIS_DATABASE:0}
       timeout: 5000ms
       lettuce:
         client-options:
@@ -119,4 +116,3 @@ auth:
 # ip2region 离线库文件位置（classpath 或 file 路径）
 ip2region:
   xdb-paths: ${IP2REGION_XDB_PATHS:${IP2REGION_XDB_PATH:classpath:/ip2region/ip2region.xdb},classpath:/ip2region/ip2region_v6.xdb}
-

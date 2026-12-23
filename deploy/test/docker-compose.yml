@@ -1,0 +1,37 @@
+# 隔离的本地/CI 测试依赖：MariaDB 11.4 + Redis 7
+# 仅供测试使用，禁止指向生产数据。
+#   docker compose -f deploy/test/docker-compose.yml up -d --wait
+# 默认端口 13306 / 16380，避免与本机 3306 / 6379 冲突。
+name: gameeval-test
+
+services:
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-root123456}
+      MARIADB_DATABASE: ${TEST_DB_NAME:-gameeval_test}
+    ports:
+      - "127.0.0.1:${MARIADB_TEST_PORT:-13306}:3306"
+    volumes:
+      - ./init-test-db.sh:/docker-entrypoint-initdb.d/00-init-test-db.sh:ro
+      - ../shared/mariadb/01-schema.sql:/schema/01-schema.sql:ro
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${REDIS_TEST_PASSWORD:-redis123456}"]
+    ports:
+      - "127.0.0.1:${REDIS_TEST_PORT:-16380}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_TEST_PASSWORD:-redis123456}", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
