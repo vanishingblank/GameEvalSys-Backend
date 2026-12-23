@@ -1,12 +1,14 @@
 spring:
   # 数据源配置
   datasource:
-    driver-class-name: com.mysql.cj.jdbc.Driver
+#    driver-class-name: com.mysql.cj.jdbc.Driver
+    driver-class-name: org.mariadb.jdbc.Driver
     #linux with docker
     # url: jdbc:mysql://localhost:3314/gameeval?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
     #windows with wsl mariadb docker container
     #url: jdbc:mysql://localhost:3306/gameeval?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
-    url: jdbc:mysql://localhost:10306/gameeval_test?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
+    url: jdbc:mariadb://172.30.165.41:10306/gameeval_test?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
+#    url: jdbc:mariadb://172.30.165.41:10306/gameeval?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
     username: root
     password: root123456
     hikari:
@@ -57,6 +59,11 @@ server:
   port: 8080
 
 app:
+  version: ${APP_VERSION:0.0.1-SNAPSHOT}
+  time-zone: ${APP_TIME_ZONE:Asia/Shanghai}
+  monitor:
+    refresh-interval-ms: ${APP_MONITOR_REFRESH_INTERVAL_MS:2000}
+    refresh-min-interval-ms: ${APP_MONITOR_REFRESH_MIN_INTERVAL_MS:1000}
   admin:
     init:
       # 首次部署初始化账号：仅在 sys_user 为空时尝试创建
@@ -84,4 +91,32 @@ app:
         # 本地开发默认 5 分钟
         fixed-delay-ms: ${APP_CACHE_WARMUP_FIXED_DELAY_MS:300000}
         initial-delay-ms: ${APP_CACHE_WARMUP_INITIAL_DELAY_MS:45000}
+
+jwt:
+  secret: ${JWT_SECRET:change-me-to-a-long-random-secret}
+  issuer: ${JWT_ISSUER:gameeval}
+  access-seconds: 14400
+  refresh-seconds: 604800
+  last-active-refresh-seconds: 300
+  online-active-window-seconds: 300
+  max-sessions-per-user: 10
+
+upload:
+  file-receipt:
+    secret: ${FILE_RECEIPT_SECRET:change-me-to-a-different-random-secret-at-least-32-characters}
+    issuer: ${FILE_RECEIPT_ISSUER:upload-bff}
+    audience: ${FILE_RECEIPT_AUDIENCE:game-evaluate-backend}
+
+auth:
+  refresh-cookie:
+    name: ${AUTH_REFRESH_COOKIE_NAME:refreshToken}
+    path: ${AUTH_REFRESH_COOKIE_PATH:/api/v1/auth/refresh}
+    http-only: ${AUTH_REFRESH_COOKIE_HTTP_ONLY:true}
+    secure: ${AUTH_REFRESH_COOKIE_SECURE:true}
+    same-site: ${AUTH_REFRESH_COOKIE_SAME_SITE:None}
+    max-age-seconds: ${AUTH_REFRESH_COOKIE_MAX_AGE_SECONDS:604800}
+
+# ip2region 离线库文件位置（classpath 或 file 路径）
+ip2region:
+  xdb-paths: ${IP2REGION_XDB_PATHS:${IP2REGION_XDB_PATH:classpath:/ip2region/ip2region.xdb},classpath:/ip2region/ip2region_v6.xdb}
 

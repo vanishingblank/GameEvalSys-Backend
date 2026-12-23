@@ -1,0 +1,133 @@
+{
+  "info": {
+    "name": "GameEval - Scoring Standard Category APIs",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "打分标准分类化接口示例（创建、查询、更新）"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "localhost:8080"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "standardId",
+      "value": "1"
+    },
+    {
+      "key": "categoryId",
+      "value": "10"
+    },
+    {
+      "key": "indicatorId",
+      "value": "100"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. 创建打分标准（分类结构）",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"软件工程课程答辩标准\",\n  \"categories\": [\n    {\n      \"name\": \"项目\",\n      \"description\": \"关注项目质量\",\n      \"indicators\": [\n        {\n          \"name\": \"创新性\",\n          \"description\": \"方案创新与亮点\",\n          \"minScore\": 0,\n          \"maxScore\": 20\n        },\n        {\n          \"name\": \"可维护性\",\n          \"description\": \"代码结构与可读性\",\n          \"minScore\": 0,\n          \"maxScore\": 20\n        }\n      ]\n    },\n    {\n      \"name\": \"答辩者\",\n      \"description\": \"关注展示与表达\",\n      \"indicators\": [\n        {\n          \"name\": \"答辩思维\",\n          \"description\": \"逻辑清晰度\",\n          \"minScore\": 0,\n          \"maxScore\": 30\n        },\n        {\n          \"name\": \"声音洪亮\",\n          \"description\": \"表达状态\",\n          \"minScore\": 0,\n          \"maxScore\": 10\n        }\n      ]\n    }\n  ]\n}"
+        },
+        "url": {
+          "raw": "http://{{baseUrl}}/scoring-standards",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "scoring-standards"
+          ]
+        },
+        "description": "成功响应 code=200，data 为 ScoringStandardVO（含 categories 与 indicators）。"
+      }
+    },
+    {
+      "name": "2. 查询打分标准列表",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://{{baseUrl}}/scoring-standards?page=1&size=10&keyWords=软件",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "scoring-standards"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "size",
+              "value": "10"
+            },
+            {
+              "key": "keyWords",
+              "value": "软件"
+            }
+          ]
+        },
+        "description": "响应 data 为分页结构 ScoringStandardPageVO，list 中每条标准含 categories。"
+      }
+    },
+    {
+      "name": "3. 更新打分标准（分类+指标）",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"软件工程课程答辩标准(2026版)\",\n  \"categories\": [\n    {\n      \"id\": {{categoryId}},\n      \"name\": \"项目\",\n      \"description\": \"更新后的项目评价维度\",\n      \"indicators\": [\n        {\n          \"id\": {{indicatorId}},\n          \"name\": \"创新性\",\n          \"description\": \"方案创新程度\",\n          \"minScore\": 0,\n          \"maxScore\": 25\n        },\n        {\n          \"name\": \"文档完整性\",\n          \"description\": \"设计文档和交付文档\",\n          \"minScore\": 0,\n          \"maxScore\": 10\n        }\n      ]\n    },\n    {\n      \"name\": \"答辩者\",\n      \"description\": \"新增分类\",\n      \"indicators\": [\n        {\n          \"name\": \"临场反应\",\n          \"description\": \"问答表现\",\n          \"minScore\": 0,\n          \"maxScore\": 20\n        }\n      ]\n    }\n  ]\n}"
+        },
+        "url": {
+          "raw": "http://{{baseUrl}}/scoring-standards/{{standardId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "scoring-standards",
+            "{{standardId}}"
+          ]
+        },
+        "description": "成功响应 code=200，data 通常为 null（ResponseVO<Void>）。"
+      }
+    }
+  ]
+}

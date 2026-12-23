@@ -98,6 +98,12 @@ jwt:
   last-active-refresh-seconds: 300
   online-active-window-seconds: 300
   max-sessions-per-user: 10
+
+upload:
+  file-receipt:
+    secret: ${FILE_RECEIPT_SECRET:change-me-to-a-different-random-secret-at-least-32-characters}
+    issuer: ${FILE_RECEIPT_ISSUER:upload-bff}
+    audience: ${FILE_RECEIPT_AUDIENCE:game-evaluate-backend}
   
 auth:
   refresh-cookie:

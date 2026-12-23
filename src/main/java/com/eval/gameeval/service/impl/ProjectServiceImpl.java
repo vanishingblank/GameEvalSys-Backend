@@ -43,6 +43,10 @@ import java.util.stream.Collectors;
 public class ProjectServiceImpl implements IProjectService {
     private static final String MALICIOUS_RULE_AUTO = "AUTO";
     private static final String MALICIOUS_RULE_THRESHOLD = "THRESHOLD";
+    private static final String DEFAULT_SUBMISSION_FILE_TYPES = "zip,rar,7z";
+    private static final String DEFAULT_SUBMISSION_PPT_TYPES = "ppt,pptx,pdf";
+    private static final Long DEFAULT_SUBMISSION_MAX_SIZE = 524288000L;
+    private static final Long DEFAULT_SUBMISSION_PPT_MAX_SIZE = 104857600L;
 
     @Resource
     private ProjectMapper projectMapper;
@@ -199,6 +203,11 @@ public class ProjectServiceImpl implements IProjectService {
             project.setCreateTime(LocalDateTime.now());
             project.setUpdateTime(LocalDateTime.now());
 
+            String submissionConfigError = applySubmissionConfig(project, request);
+            if (submissionConfigError != null) {
+                return ResponseVO.badRequest(submissionConfigError);
+            }
+
             projectMapper.insert(project);
 
             // 7. 创建小组关联
@@ -327,6 +336,11 @@ public class ProjectServiceImpl implements IProjectService {
             updateProject.setMaliciousRuleType(effectiveRuleType);
             updateProject.setMaliciousScoreLower(effectiveScoreLower);
             updateProject.setMaliciousScoreUpper(effectiveScoreUpper);
+
+            String submissionConfigError = applySubmissionConfig(project, request, updateProject);
+            if (submissionConfigError != null) {
+                return ResponseVO.badRequest(submissionConfigError);
+            }
             // 根据当前时间与项目时间范围的关系设置状态
 
             LocalDateTime now = LocalDateTime.now();
@@ -988,6 +1002,96 @@ public class ProjectServiceImpl implements IProjectService {
         return expectedStatus.equals(cachedStatus);
     }
 
+    private String applySubmissionConfig(Project project, ProjectCreateDTO request) {
+        return applySubmissionConfig(
+                project,
+                request.getAllowSubmission(),
+                request.getSubmissionStartDate(),
+                request.getSubmissionEndDate(),
+                request.getSubmissionFileTypes(),
+                request.getSubmissionPptTypes(),
+                request.getSubmissionMaxSize(),
+                request.getSubmissionPptMaxSize(),
+                request.getSubmissionRequired(),
+                request.getEnableAiScoring(),
+                request.getEnableResubmit()
+        );
+    }
+
+    private String applySubmissionConfig(Project currentProject, ProjectUpdateDTO request, Project targetProject) {
+        return applySubmissionConfig(
+                targetProject,
+                request.getAllowSubmission() != null ? request.getAllowSubmission() : currentProject.getAllowSubmission(),
+                request.getSubmissionStartDate() != null ? request.getSubmissionStartDate() : currentProject.getSubmissionStartDate(),
+                request.getSubmissionEndDate() != null ? request.getSubmissionEndDate() : currentProject.getSubmissionEndDate(),
+                request.getSubmissionFileTypes() != null ? request.getSubmissionFileTypes() : currentProject.getSubmissionFileTypes(),
+                request.getSubmissionPptTypes() != null ? request.getSubmissionPptTypes() : currentProject.getSubmissionPptTypes(),
+                request.getSubmissionMaxSize() != null ? request.getSubmissionMaxSize() : currentProject.getSubmissionMaxSize(),
+                request.getSubmissionPptMaxSize() != null ? request.getSubmissionPptMaxSize() : currentProject.getSubmissionPptMaxSize(),
+                request.getSubmissionRequired() != null ? request.getSubmissionRequired() : currentProject.getSubmissionRequired(),
+                request.getEnableAiScoring() != null ? request.getEnableAiScoring() : currentProject.getEnableAiScoring(),
+                request.getEnableResubmit() != null ? request.getEnableResubmit() : currentProject.getEnableResubmit()
+        );
+    }
+
+    private String applySubmissionConfig(Project project,
+                                         Boolean allowSubmission,
+                                         LocalDateTime submissionStartDate,
+                                         LocalDateTime submissionEndDate,
+                                         String submissionFileTypes,
+                                         String submissionPptTypes,
+                                         Long submissionMaxSize,
+                                         Long submissionPptMaxSize,
+                                         Boolean submissionRequired,
+                                         Boolean enableAiScoring,
+                                         Boolean enableResubmit) {
+        if (submissionStartDate != null && submissionEndDate != null && submissionStartDate.isAfter(submissionEndDate)) {
+            return "提交开始时间不能晚于截止时间";
+        }
+
+        Long effectiveSubmissionMaxSize = submissionMaxSize != null ? submissionMaxSize : DEFAULT_SUBMISSION_MAX_SIZE;
+        if (effectiveSubmissionMaxSize <= 0) {
+            return "项目文件大小限制必须大于0";
+        }
+
+        Long effectiveSubmissionPptMaxSize = submissionPptMaxSize != null ? submissionPptMaxSize : DEFAULT_SUBMISSION_PPT_MAX_SIZE;
+        if (effectiveSubmissionPptMaxSize <= 0) {
+            return "答辩文件大小限制必须大于0";
+        }
+
+        project.setAllowSubmission(Boolean.TRUE.equals(allowSubmission));
+        project.setSubmissionStartDate(submissionStartDate);
+        project.setSubmissionEndDate(submissionEndDate);
+        project.setSubmissionFileTypes(normalizeSubmissionFileTypes(submissionFileTypes, DEFAULT_SUBMISSION_FILE_TYPES));
+        project.setSubmissionPptTypes(normalizeSubmissionFileTypes(submissionPptTypes, DEFAULT_SUBMISSION_PPT_TYPES));
+        project.setSubmissionMaxSize(effectiveSubmissionMaxSize);
+        project.setSubmissionPptMaxSize(effectiveSubmissionPptMaxSize);
+        project.setSubmissionRequired(Boolean.TRUE.equals(submissionRequired));
+        project.setEnableAiScoring(Boolean.TRUE.equals(enableAiScoring));
+        project.setEnableResubmit(enableResubmit == null ? true : enableResubmit);
+        return null;
+    }
+
+    private String normalizeSubmissionFileTypes(String rawTypes, String fallback) {
+        String source = rawTypes;
+        if (source == null || source.trim().isEmpty()) {
+            source = fallback;
+        }
+
+        List<String> values = new ArrayList<>();
+        for (String part : source.split(",")) {
+            String normalized = part == null ? "" : part.trim().toLowerCase();
+            if (!normalized.isEmpty() && !values.contains(normalized)) {
+                values.add(normalized);
+            }
+        }
+
+        if (values.isEmpty()) {
+            return fallback;
+        }
+        return String.join(",", values);
+    }
+
     private String normalizeMaliciousRuleType(String ruleType) {
         if (ruleType == null || ruleType.trim().isEmpty()) {
             return MALICIOUS_RULE_AUTO;
@@ -1036,3 +1140,7 @@ public class ProjectServiceImpl implements IProjectService {
         }
     }
 }
+
+
+
+

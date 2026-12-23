@@ -51,4 +51,30 @@ public class ProjectCreateDTO implements Serializable {
     private BigDecimal maliciousScoreLower;
 
     private BigDecimal maliciousScoreUpper;
+
+    private Boolean allowSubmission = false;
+
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm")
+    private LocalDateTime submissionStartDate;
+
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm")
+    private LocalDateTime submissionEndDate;
+
+    @Size(max = 255, message = "项目文件类型配置长度不能超过255")
+    private String submissionFileTypes = "zip,rar,7z";
+
+    @Size(max = 255, message = "答辩文件类型配置长度不能超过255")
+    private String submissionPptTypes = "ppt,pptx,pdf";
+
+    @Min(value = 1, message = "项目文件大小限制必须大于0")
+    private Long submissionMaxSize = 524288000L;
+
+    @Min(value = 1, message = "答辩文件大小限制必须大于0")
+    private Long submissionPptMaxSize = 104857600L;
+
+    private Boolean submissionRequired = false;
+
+    private Boolean enableAiScoring = false;
+
+    private Boolean enableResubmit = true;
 }

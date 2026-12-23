@@ -1,0 +1,209 @@
+{
+  "code": 200,
+  "message": "查询成功",
+  "data": [
+    {
+      "menuCode": "home",
+      "path": "/home",
+      "routeName": "home",
+      "title": "首页",
+      "icon": "HomeFilled",
+      "hidden": false,
+      "componentCode": "normal-home",
+      "permissionCodes": ["menu:home:view"],
+      "children": []
+    },
+    {
+      "menuCode": "admin-statistic",
+      "path": "/admin/statistic/platform",
+      "routeName": "adminStatistic",
+      "title": "平台统计",
+      "icon": "Histogram",
+      "hidden": false,
+      "componentCode": "admin-statistic",
+      "permissionCodes": ["menu:admin-statistic:view"],
+      "children": []
+    },
+    {
+      "menuCode": "super-admin-menu-management",
+      "path": "/super-admin/menu",
+      "routeName": "menuManagement",
+      "title": "菜单管理",
+      "icon": "Grid",
+      "hidden": false,
+      "componentCode": "super-menu-management",
+      "permissionCodes": ["menu:super-admin-menu-management:view"],
+      "children": []
+    },
+    {
+      "menuCode": "scoring-list",
+      "path": "/scoring",
+      "routeName": "scoringRoot",
+      "title": "打分项目列表",
+      "icon": "Edit",
+      "hidden": false,
+      "componentCode": "normal-scoring-list",
+      "permissionCodes": ["menu:scoring-list:view"],
+      "children": [
+        {
+          "menuCode": "scoring-project",
+          "path": "/scoring/:projectId",
+          "routeName": "projectScoring",
+          "title": "项目打分",
+          "icon": "",
+          "hidden": true,
+          "componentCode": "normal-project-scoring",
+          "permissionCodes": ["menu:scoring-project:view"],
+          "children": []
+        }
+      ]
+    },
+    {
+      "menuCode": "admin-project-statistic",
+      "path": "/admin/project/statistic",
+      "routeName": "projectStatisticList",
+      "title": "项目打分统计",
+      "icon": "DataAnalysis",
+      "hidden": false,
+      "componentCode": "admin-project-statistic",
+      "permissionCodes": ["menu:admin-project-statistic:view"],
+      "children": [
+        {
+          "menuCode": "admin-project-statistic-detail",
+          "path": "/admin/project/statistic/:projectId",
+          "routeName": "projectStatisticDetail",
+          "title": "打分统计详情",
+          "icon": "DataAnalysis",
+          "hidden": true,
+          "componentCode": "admin-project-statistic-detail",
+          "permissionCodes": ["menu:admin-project-statistic-detail:view"],
+          "children": []
+        }
+      ]
+    },
+    {
+      "menuCode": "super-monitor-server",
+      "path": "/super-admin/monitor/server",
+      "routeName": "monitorServer",
+      "title": "服务器面板",
+      "icon": "DataLine",
+      "hidden": false,
+      "componentCode": "super-monitor-server",
+      "permissionCodes": ["menu:super-monitor-server:view"],
+      "children": []
+    },
+    {
+      "menuCode": "admin",
+      "path": "/admin",
+      "routeName": "adminRoot",
+      "title": "管理面板",
+      "icon": "Setting",
+      "hidden": false,
+      "componentCode": "",
+      "permissionCodes": ["menu:admin:view"],
+      "children": [
+        {
+          "menuCode": "admin-reviewer-group",
+          "path": "/admin/reviewer-group",
+          "routeName": "reviewerGroupList",
+          "title": "评审队伍管理",
+          "icon": "UserFilled",
+          "hidden": false,
+          "componentCode": "admin-reviewer-group",
+          "permissionCodes": ["menu:admin-reviewer-group:view"],
+          "children": [
+            {
+              "menuCode": "admin-reviewer-group-add",
+              "path": "/admin/reviewer-groups/add",
+              "routeName": "reviewerGroupAdd",
+              "title": "评审队伍添加",
+              "icon": "OfficeBuilding",
+              "hidden": true,
+              "componentCode": "admin-reviewer-group-upsert",
+              "permissionCodes": ["menu:admin-reviewer-group-add:view"],
+              "children": []
+            },
+            {
+              "menuCode": "admin-reviewer-group-edit",
+              "path": "/admin/reviewer-groups/edit/:id",
+              "routeName": "reviewerGroupEdit",
+              "title": "评审队伍编辑",
+              "icon": "OfficeBuilding",
+              "hidden": true,
+              "componentCode": "admin-reviewer-group-upsert",
+              "permissionCodes": ["menu:admin-reviewer-group-edit:view"],
+              "children": []
+            }
+          ]
+        },
+        {
+          "menuCode": "admin-user",
+          "path": "/admin/user",
+          "routeName": "userList",
+          "title": "用户管理",
+          "icon": "User",
+          "hidden": false,
+          "componentCode": "admin-user",
+          "permissionCodes": ["menu:admin-user:view"],
+          "children": []
+        },
+        {
+          "menuCode": "admin-scoring-stds",
+          "path": "/admin/scoring-stds",
+          "routeName": "scoringStdList",
+          "title": "打分标准",
+          "icon": "Checked",
+          "hidden": false,
+          "componentCode": "admin-scoring-stds",
+          "permissionCodes": ["menu:admin-scoring-stds:view"],
+          "children": []
+        },
+        {
+          "menuCode": "admin-project-group",
+          "path": "/admin/project-groups",
+          "routeName": "projectGroupList",
+          "title": "项目受审队伍管理",
+          "icon": "User",
+          "hidden": false,
+          "componentCode": "admin-project-group",
+          "permissionCodes": ["menu:admin-project-group:view"],
+          "children": []
+        },
+        {
+          "menuCode": "admin-project",
+          "path": "/admin/project",
+          "routeName": "projectList",
+          "title": "项目管理",
+          "icon": "Management",
+          "hidden": false,
+          "componentCode": "admin-project-list",
+          "permissionCodes": ["menu:admin-project:view"],
+          "children": [
+            {
+              "menuCode": "admin-project-edit",
+              "path": "/admin/project/edit/:id",
+              "routeName": "projectEdit",
+              "title": "编辑项目",
+              "icon": "Management",
+              "hidden": true,
+              "componentCode": "admin-project-edit",
+              "permissionCodes": ["menu:admin-project-edit:view"],
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "menuCode": "super-monitor-online",
+      "path": "/super-admin/monitor/online",
+      "routeName": "monitorOnline",
+      "title": "用户在线管理",
+      "icon": "UserFilled",
+      "hidden": false,
+      "componentCode": "super-monitor-online",
+      "permissionCodes": ["menu:super-monitor-online:view"],
+      "children": []
+    }
+  ]
+}
