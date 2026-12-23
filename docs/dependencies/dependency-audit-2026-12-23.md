@@ -1,44 +1,51 @@
 # 后端依赖审计与分批升级评估（G04-B / Issue #34）
 
-- 审计日期：2026-12-23（Asia/Shanghai）
-- 范围：`GameEvalSys-Backend/pom.xml` 当前工作树（B01/B07 及 B02–B05 合入后；Spring Boot 3.2.5，Flyway 11.8.2）。审计期间 `pom.xml` 于 20:10 被并行任务更新（相对基线仅注释/Flyway 说明等 15 行新增，23 个直接依赖及版本与依赖树一致）；依赖树生成于 19:44，已核对关键坐标未变。
-- 结论：**依赖栈整体已 EOL**；OSV 实测 85 个坐标共 **122 个唯一公告（13 critical / 45 high / 48 moderate / 16 low）**。本轮只做审计与建议，**未修改 `pom.xml`、Maven Wrapper、Dockerfile、CI**，也未执行完整测试（测试基线 189 项由 Lead 提供）。
-- 依赖树：见 [dependency-tree.txt](./dependency-tree.txt)（`mvn dependency:tree` 生成，142 行）。
-- 原始数据：`/root/gameeval-sys/.work/dep-audit/`（`osv-backend-all.json`、`osv-backend-summary.json`、`osv-candidates.json`、`candidate-osv.log`、`meta/`、`boot-poms/`）。
+- 审计基线日期：2026-12-23（Asia/Shanghai）；文档修订日期：2026-12-24（补充批次 1a 已实施状态、当前依赖树与残余风险复核；本次修订仅更新文档与依赖树快照，未改 `pom.xml`/业务代码）。
+- 基线范围：`pom.xml` 升级前版本（B01/B07 及 B02–B05 合入后；Spring Boot 3.2.5，Flyway 11.8.2）。审计期间 `pom.xml` 于 2026-12-23 20:10 被并行任务更新（相对基线仅注释/Flyway 说明等 15 行新增，23 个直接依赖及版本与基线依赖树一致）；升级前基线依赖树生成于 19:44，已核对关键坐标未变。
+- **批次 1a 已实施（本 PR，commit `c44a85d`）**：`pom.xml` 已从 Boot 3.2.5 升至 **3.2.12**，并覆盖 `<tomcat.version>10.1.63</tomcat.version>`、`<mariadb.version>3.3.7</mariadb.version>`、`<netty.version>4.1.137.Final</netty.version>`、`<jackson-bom.version>2.18.13</jackson-bom.version>`、`<lombok.version>1.18.36</lombok.version>`。当前实际解析：Spring Boot 3.2.12 / Spring Framework 6.1.15 / Security 6.2.8 / Tomcat 10.1.63 / Jackson 2.18.13 / MariaDB Connector/J 3.3.7 / Netty 4.1.137.Final / Lombok 1.18.36；Logback 1.4.14、Flyway 11.8.2 等未变（以当前依赖树为准）。验证：CI run `51360796428`（`workflow_dispatch`，head `c44a85d`，2026-12-23）BUILD SUCCESS，`Tests run: 189, Failures: 0, Errors: 0, Skipped: 0`，覆盖门禁通过。
+- 口径与阅读导引：§1 表格同时列出“升级前基线（Boot 3.2.5）”与“批 1a 后（当前 pom）”；**§2 与 §2.1–§2.3 是升级前基线（Boot 3.2.5）的 OSV 实测与 P0 判定依据**；**§2.4 是批 1a 后（当前 pom）在同一 85 坐标口径下的实测残余**；§3 为候选栈评估（口径与 §2 不同，不可直接相减）；§4 的批 1a 已按实际实施回填，批 1b/2/3 仍为待实施建议。
+- 结论（升级前基线）：**依赖栈整体已 EOL**；OSV 实测 85 个坐标共 **122 个唯一公告（13 critical / 45 high / 48 moderate / 16 low）**；P0-B1–P0-B5 为升级前判定依据。
+- 结论（批 1a 后，当前 pom）：同一 85 坐标口径 OSV 复测为 **42 个唯一公告（2 critical / 12 high / 19 moderate / 9 low）**；Tomcat/Jackson/MariaDB/Netty 相关坐标已归零，但 **Boot 3.2 仍 EOL，Spring 6.1.15 / Security 6.2.8 / Logback 1.4.14 仍有残余**（见 §2.4）。本批仅止血、不能作为最终态，仍按批 1b（Boot 3.5.16 桥接）→ 批 2（Boot 4.2.1 目标）推进。
+- 依赖树：见 [dependency-tree.txt](./dependency-tree.txt)（**当前 pom** 快照：容器 Maven `dependency:tree` 于 2026-12-24 01:02（Asia/Shanghai）重新生成，142 行）；升级前基线树见 PR 初版提交 `c44a85d`（`git show c44a85d:docs/dependencies/dependency-tree.txt`，OSV 基线统计基于该坐标集）。
+- 基线原始数据：`/root/gameeval-sys/.work/dep-audit/`（`osv-backend-all.json`、`osv-backend-summary.json`、`osv-candidates.json`、`candidate-osv.log`、`meta/`、`boot-poms/`）；批 1a 复核沿用同一 OSV 口径（见 §2.4 与 §8）。
 
-## 1. 维护状态与版本基线（2026-12-23 实测）
+## 1. 维护状态与版本基线（2026-12-23 实测；批 1a 列于 2026-12-24 复核）
 
 生命周期数据来源：<https://endoflife.date/api/spring-boot.json>、`spring-framework.json`、`tomcat.json`、`mariadb.json`、`mysql.json`；版本数据来源：Maven Central `maven-metadata.xml` 与各版本 `spring-boot-dependencies` BOM。
 
-| 组件 | 当前（pom） | 当前线最新 | 全局最新稳定 | 支持状态 |
-|---|---|---|---|---|
-| Spring Boot | 3.2.5 | 3.2.12 | 4.2.1 | **3.2 EOL 2024-12-31**；3.3 EOL 2025-06-30；3.4 EOL 2025-12-31；3.5 EOL 2026-06-30；4.0 EOL 2026-12-31；4.1 EOL 2027-07-31；4.2 EOL 2027-12-31 |
-| Spring Framework | 6.1.6 | 6.1.21 | 7.1.1 | **6.1 EOL 2025-06-30**；6.2 EOL 2026-06-30；7.0 EOL 2027-07-31；7.1 EOL 2027-12-31 |
-| Spring Security | 6.2.4 | 6.2.8 | 7.2.1 | 6.2 随 Boot 3.2 EOL；受支持分支 6.5.x/7.x |
-| Tomcat embed | 10.1.20 | 10.1.63 | 11.0.30 | 10.1 仍受支持（EOL=false）；11.0 当前线 |
-| Jackson | 2.15.4 | 2.15.4 | 3.1.9（Jackson 3）/2.21.10（2.x） | **2.15 已 EOL**（2.15 无 2026 修复） |
-| MariaDB Connector/J | 3.3.3 | 3.3.7 | 4.0.0 | 3.3 较旧；3.5.11 为 Boot 4.2 托管版本 |
-| MySQL Connector/J | 8.3.0 | — | 26.10.0 | 项目未使用（见 §6） |
-| Flyway | 11.8.2（B07 覆盖） | 11.20.3 | 13.15.0 | 11.x 可用；OSV 0；保持不动（Boot 4.2 托管 12.11.0） |
-| Netty | 4.1.109.Final | 4.1.137.Final | 4.2.22.Final | 4.1 线仍受支持（需≥4.1.137 清理已知漏洞） |
-| Logback | 1.4.14 | 1.5.38（1.5 线） | 1.6.8 | 1.4 线已停止维护 |
-| MyBatis | 3.5.14 | 3.5.20 | 3.6.0 | 维护中 |
-| MyBatis-Plus | 3.5.5 | 3.5.19 | 3.5.19 | 维护中；Boot 3 应用 `mybatis-plus-spring-boot3-starter`，Boot 4 有 `...-boot4-starter` |
-| MyBatis Spring Boot Starter | 3.0.3 | 3.0.5 | 4.1.0（Boot 4） | 与 MyBatis-Plus 重复（见 §6） |
-| Hutool | 5.8.22 | 5.8.48 | 5.8.48 | 维护中；OSV 0 |
-| Apache POI | 4.1.2 | 5.5.1（5.x） | 6.0.1 | **4.x 已 EOL**（4.1.2 为 2020 年版本） |
-| jjwt | 0.11.5 | 0.12.7（0.12 线） | 0.13.0 | 0.11.x 已停更；0.12.6+ 修复 CVE-2024-31033 |
-| Lombok | 1.18.30 | 1.18.48 | 1.18.48 | Boot 3.2.12 托管 1.18.36；JDK 17 可用 |
-| JaCoCo | 0.8.11 | 0.8.16 | 0.8.16 | 可用；非安全项 |
-| ip2region | 3.3.7 | 3.3.8 | 3.3.8 | 小版本更新 |
-| Node/Java 运行时 | Java 17（`java.version=17`） | — | — | Spring Boot 4.2 官方要求 **Java 17–27**（<https://docs.spring.io/spring-boot/system-requirements.html>）；Java 17 可承载 4.2.1 |
+| 组件 | 升级前基线（Boot 3.2.5） | 批 1a 后（当前 pom） | 当前线最新 | 全局最新稳定 | 支持状态 |
+|---|---|---|---|---|---|
+| Spring Boot | 3.2.5 | **3.2.12** | 3.2.12 | 4.2.1 | **3.2 EOL 2024-12-31**；3.3 EOL 2025-06-30；3.4 EOL 2025-12-31；3.5 EOL 2026-06-30；4.0 EOL 2026-12-31；4.1 EOL 2027-07-31；4.2 EOL 2027-12-31 |
+| Spring Framework | 6.1.6 | 6.1.15 | 6.1.21 | 7.1.1 | **6.1 EOL 2025-06-30**；6.2 EOL 2026-06-30；7.0 EOL 2027-07-31；7.1 EOL 2027-12-31 |
+| Spring Security | 6.2.4 | 6.2.8 | 6.2.8 | 7.2.1 | 6.2 随 Boot 3.2 EOL；受支持分支 6.5.x/7.x |
+| Tomcat embed | 10.1.20 | 10.1.63（属性覆盖） | 10.1.63 | 11.0.30 | 10.1 仍受支持（EOL=false）；11.0 当前线 |
+| Jackson | 2.15.4 | 2.18.13（属性覆盖） | 2.15.4 | 3.1.9（Jackson 3）/2.21.10（2.x） | **2.15 已 EOL**（2.15 无 2026 修复）；批 1a 升至 2.18.13 后核心坐标 OSV 0，但仍非最新，后续随批 1b 升 2.21.10 / 批 2 升 Jackson 3 |
+| MariaDB Connector/J | 3.3.3 | 3.3.7（属性覆盖） | 3.3.7 | 4.0.0 | 3.3 较旧；3.5.11 为 Boot 4.2 托管版本 |
+| MySQL Connector/J | 8.3.0 | 8.3.0 | — | 26.10.0 | 项目未使用（见 §6） |
+| Flyway | 11.8.2（B07 覆盖） | 11.8.2 | 11.20.3 | 13.15.0 | 11.x 可用；OSV 0；保持不动（Boot 4.2 托管 12.11.0） |
+| Netty | 4.1.109.Final | 4.1.137.Final（属性覆盖） | 4.1.137.Final | 4.2.22.Final | 4.1 线仍受支持（需≥4.1.137 清理已知漏洞）；批 1a 已满足 |
+| Logback | 1.4.14 | 1.4.14 | 1.5.38（1.5 线） | 1.6.8 | 1.4 线已停止维护；批 1a 未升，残余见 §2.4 |
+| MyBatis | 3.5.14 | 3.5.14 | 3.5.20 | 3.6.0 | 维护中 |
+| MyBatis-Plus | 3.5.5 | 3.5.5 | 3.5.19 | 3.5.19 | 维护中；Boot 3 应用 `mybatis-plus-spring-boot3-starter`，Boot 4 有 `...-boot4-starter` |
+| MyBatis Spring Boot Starter | 3.0.3 | 3.0.3 | 3.0.5 | 4.1.0（Boot 4） | 与 MyBatis-Plus 重复（见 §6） |
+| Hutool | 5.8.22 | 5.8.22 | 5.8.48 | 5.8.48 | 维护中；OSV 0 |
+| Apache POI | 4.1.2 | 4.1.2 | 5.5.1（5.x） | 6.0.1 | **4.x 已 EOL**（4.1.2 为 2020 年版本）；批 1a 未升 |
+| jjwt | 0.11.5 | 0.11.5 | 0.12.7（0.12 线） | 0.13.0 | 0.11.x 已停更；0.12.6+ 修复 CVE-2024-31033 |
+| Lombok | 1.18.30 | 1.18.36（属性覆盖） | 1.18.48 | 1.18.48 | Boot 3.2.12 托管 1.18.36；JDK 17 可用 |
+| JaCoCo | 0.8.11 | 0.8.11 | 0.8.16 | 0.8.16 | 可用；非安全项 |
+| ip2region | 3.3.7 | 3.3.7 | 3.3.8 | 3.3.8 | 小版本更新 |
+| Node/Java 运行时 | Java 17（`java.version=17`） | Java 17（未变） | — | — | Spring Boot 4.2 官方要求 **Java 17–27**（<https://docs.spring.io/spring-boot/system-requirements.html>）；Java 17 可承载 4.2.1 |
 
-> 关键事实：当前 Boot 3.2.5 的托管版本为 Spring 6.1.6 / Security 6.2.4 / Tomcat 10.1.20 / Jackson 2.15.4 / Netty 4.1.109 / Logback 1.4.14。**即使只升到 3.2.12，仍为 EOL 栈**，且 Jackson 仍 2.15.4、Security 仍 6.2.8、MariaDB 仍 3.3.3、Tomcat 仍 10.1.33。
+> 升级前基线关键事实：Boot 3.2.5 的托管版本为 Spring 6.1.6 / Security 6.2.4 / Tomcat 10.1.20 / Jackson 2.15.4 / Netty 4.1.109 / Logback 1.4.14。**即使只升到 3.2.12 BOM，仍为 EOL 栈**，且 Jackson 仍 2.15.4、Security 仍 6.2.8、MariaDB 仍 3.3.3、Tomcat 仍 10.1.33。
+>
+> 批 1a 后（当前 pom）：Boot 3.2.12 + 属性覆盖，实际解析为 Spring 6.1.15 / Security 6.2.8 / Tomcat 10.1.63 / Jackson 2.18.13 / MariaDB 3.3.7 / Netty 4.1.137.Final / Lombok 1.18.36 / Logback 1.4.14 / Flyway 11.8.2；Boot 3.2.12 还带来 micrometer 1.12.13、reactor 3.6.12、slf4j 2.0.16、JUnit 5.10.5、byte-buddy 1.14.19 等补丁版本（完整列表见 [dependency-tree.txt](./dependency-tree.txt)）。**Boot 3.2 已于 2024-12-31 EOL，本批仍属 EOL 栈止血。**
 
-## 2. OSV 安全审计（实测）
+## 2. OSV 安全审计（升级前基线：Boot 3.2.5，实测）
+
+> 口径：§2 与 §2.1–§2.3 均为**升级前基线**（Boot 3.2.5 解析版本）的审计结果与 P0 判定依据，保留以说明升级动因；**批 1a 后（当前 pom）的实测残余见 §2.4**。
 
 - 查询方式：`POST https://api.osv.dev/v1/query`，`{"package":{"name":"<groupId:artifactId>","ecosystem":"Maven"},"version":"<ver>"}`；2026-12-23 实测（85 个坐标，0 个查询失败）。严重级别取 OSV/GHSA `database_specific.severity`（未逐项换算 CVSS）。
-- 当前工作树关键结果（按 Maven 坐标）：
+- 升级前基线关键结果（按 Maven 坐标，Boot 3.2.5 解析版本）：
 
 | 坐标@版本 | OSV 命中数 | 主要级别 | 备注 |
 |---|---:|---|---|
@@ -66,7 +73,7 @@
 | `org.springframework:spring-context@6.1.6` | 2 | 1 moderate / 1 low | DataBinder 大小写 |
 | 其余坐标（hutool、jjwt、flyway、lombok、mybatis(-plus)、jsqlparser、HikariCP、Lettuce、SnakeYAML、Spring Security 其余、MySQL 驱动等） | 0 | — | 见 §5 未查询/未命中说明 |
 
-### 2.1 P0：已确认影响本项目（建议立即处置）
+### 2.1 P0：升级前基线已确认影响本项目（建议立即处置；批 1a 后状态见 §2.4）
 
 > 说明：未构造漏洞 PoC；以下“已确认”指 **依赖版本受影响 + 项目代码/配置确有对应触发路径**。整体根因是 Boot 3.2.5 / Spring 6.1.6 运行时栈已 EOL。
 
@@ -80,19 +87,19 @@
 
 > 未发现“未认证 RCE”级别的确定证据；`XsltView`、`WebFlux+Jetty`、`multipart smuggling`、`SpEL` 等 critical/high 公告均有明确前提，本项目当前不满足（见 §2.3）。
 
-### 2.2 需进一步验证
+### 2.2 需进一步验证（升级前基线发现；批 1a 后状态见 §2.4）
 
 | 公告 | 影响 | 验证点 |
 |---|---|---|
-| CVE-2026-22732（critical，Spring Security 6.2.4） | 默认懒写响应头时，应用自定义缓存/响应头可能导致 Security 头未写出 | 项目未显式 `.headers(...)`；需确认默认 `HeaderWriterFilter` 与导出/SSE 响应组合是否触发；升级 Security 6.5.11+ 即修复 |
-| CVE-2024-38827（moderate，Security 6.2.4） | `toLowerCase/toUpperCase` 的 Locale 差异影响授权比较 | 项目仅用固定常量 `ROLE_admin`/`ROLE_super_admin` 与 `.requestMatchers`；未发现大小写/土耳其语 locale 路径；升 6.2.8 即修复 |
-| CVE-2026-22735（low）/ CVE-2026-47890（critical，Spring 6.1/6.2） | SSE 流损坏 | 项目 `SystemMonitorServiceImpl` 使用 `SseEmitter`；CVE-2026-47890 明确要求 **view fragments** 渲染，项目发送 JSON 事件 → 倾向不受影响；CVE-2026-22735 触发条件公告未细述，需实测并发/长连接场景 |
+| CVE-2026-22732（critical，Security 6.2.4 命中，6.2.8 仍命中） | 默认懒写响应头时，应用自定义缓存/响应头可能导致 Security 头未写出 | 项目未显式 `.headers(...)`；需确认默认 `HeaderWriterFilter` 与导出/SSE 响应组合是否触发；6.5.9+/7.0.4 修复，批 1b（Security 6.5.11）或批 2（7.2.1）解决 |
+| CVE-2024-38827（moderate，Security 6.2.4） | `toLowerCase/toUpperCase` 的 Locale 差异影响授权比较 | 项目仅用固定常量 `ROLE_admin`/`ROLE_super_admin` 与 `.requestMatchers`；未发现大小写/土耳其语 locale 路径；升 6.2.8 即修复（批 1a 已升至 6.2.8，当前不再命中） |
+| CVE-2026-22735（low，Spring 6.1.6/6.1.15 命中）/ CVE-2026-47890（critical，候选 Spring 6.2.19 命中，未出现在 6.1.6/6.1.15 的 OSV 结果） | SSE 流损坏 / view fragments | 项目 `SystemMonitorServiceImpl` 使用 `SseEmitter`；CVE-2026-47890 明确要求 **view fragments** 渲染，项目发送 JSON 事件 → 倾向不受影响；CVE-2026-22735 触发条件公告未细述，需实测并发/长连接场景 |
 | CVE-2026-24880（Tomcat smuggling） | 见 P0-B5 | 核对部署是否位于 nginx/网关之后；反代是否允许 chunk extension CRLF |
 | CVE-2026-47838（Security X.509，moderate） | X.509 客户端证书用户冒充 | 项目 JWT 无 X.509 → 不受影响（可归类为不适用） |
 | Netty TLS 系列（CVE-2026-75595 等） | SNI/TLS 校验绕过 | 项目 Redis 未启用 TLS（`redis` 明文 + `requirepass`）；若未来启用 Redis TLS 需先升 Netty≥4.1.137 |
 | Logback 1.4.14（CVE-2025-11226 等） | 配置文件/序列化数据处理导致 RCE/注入 | 需确认是否存在攻击者可写 logback 配置/日志文件/反序列化入口；当前未见；随 Boot 4.2（Logback 1.6.8）解决 |
 
-### 2.3 当前不适用（已核对）
+### 2.3 不适用项（已核对；适用于 §2 基线与 §2.4 批 1a 后坐标）
 
 - **XsltView**（CVE-2026-47884，critical）：项目为 REST/JSON API，无 XSLT/JSP/模板视图。
 - **Spring MVC static resources / versioned resources / RFD / multipart**：无 `static/public/templates` 目录、未注册 `ResourceHandler`/`RouterFunctions`；无 multipart 端点（未发现 `MultipartFile`/`@RequestPart`）；`Content-Disposition` 由 `response.setHeader` 手工拼接 + `URLEncoder` 编码，未用 `ContentDisposition.Builder`；`CVE-2025-41234` 条件不满足。
@@ -107,12 +114,57 @@
 - **jjwt 0.11.5**：OSV Maven 查询 0；但 **CVE-2024-31033**（OSV 仅 GIT range：≤0.12.5，CVSS 6.8，厂商有争议）影响 0.11.5，修复 0.12.6+；项目 `Keys.hmacShaKeyFor(secret.getBytes(UTF_8))` + HS256，默认占位密钥需在生产替换（部署文档已要求 ≥32 字节强随机）。升级需迁移 API（`parserBuilder`→`parser().verifyWith(...)`、`setSigningKey`→`verifyWith`、`parseClaimsJws`→`parseSignedClaims`、`getBody`→`getPayload`）。
 - **Flyway 11.8.2**：OSV 0；B07 为 MariaDB 11.4 支持而覆盖；本次保持不动。
 
-## 3. 候选升级栈 OSV 对比（同口径核心 8 坐标）
+### 2.4 批次 1a 后残余（当前 pom 实测，2026-12-24 复核）
+
+- 复核口径：沿用 §2 的同一组 85 个 `groupId:artifactId` 坐标（`jacoco-maven-plugin` 为构建插件，保持 0.8.11；其余取当前 [dependency-tree.txt](./dependency-tree.txt) 的解析版本），于 2026-12-24 通过 `POST https://api.osv.dev/v1/querybatch` 重查；严重级别仍取 `database_specific.severity`。基线 85 坐标复算为 122 个唯一公告（13/45/48/16），与 §2 一致，口径可比。
+- 汇总：**42 个唯一公告（2 critical / 12 high / 19 moderate / 9 low）**，较升级前基线 122 个减少 80 个。已归零的主要坐标：`tomcat-embed-core@10.1.63`（39→0）、`jackson-databind@2.18.13`（12→0）、`jackson-core@2.18.13`（3→0）、`mariadb-java-client@3.3.7`（9→0）、`netty-handler@4.1.137.Final`（6→0）、`netty-common`（2→0）、`netty-codec`（3→0）、`spring-security-core@6.2.8`（1→0）、`spring-context`（2→1）、`spring-web`（4→2）、`spring-webmvc`（15→13）。
+- 批 1a 后仍有命中的坐标（当前解析版本，按当前 OSV 结果）：
+
+| 坐标@版本 | OSV 命中数 | 级别分布 | 说明 / 当前判定 |
+|---|---:|---|---|
+| `org.springframework:spring-webmvc@6.1.15` | 13 | 1 critical / 2 high / 8 moderate / 2 low | critical 为 XsltView（CVE-2026-47884，不适用）；high 为 CVE-2026-41845（JavaScriptUtils XSS）、CVE-2026-41842（versioned resources DoS）；其余为静态资源/JSP/脚本视图/multipart/重定向等（§2.3 已核对不适用或倾向不适用，见下） |
+| `ch.qos.logback:logback-core@1.4.14` | 6 | 2 moderate / 4 low | 批 1a 未升级；随批 1b/2 升 1.5.38/1.6.8；当前未见攻击者可写 logback 配置/日志文件/反序列化入口（§2.2） |
+| `org.apache.commons:commons-compress@1.19` | 5 | 4 high / 1 moderate | 随 POI 4.1.2 传递；项目只写 Excel、不读用户 OOXML/压缩包（§2.3）；建议按批 3 升 POI 消除 |
+| `org.springframework:spring-expression@6.1.15` | 3 | 1 high / 1 moderate / 1 low | CVE-2026-41850/41851/41852（SpEL），无用户可控表达式求值入口（§2.3） |
+| `org.springframework:spring-web@6.1.15` | 2 | 2 moderate | CVE-2026-59281（EscapedErrors XSS，项目无服务端 HTML/表单视图，倾向不适用）、CVE-2025-41234（RFD，§2.3） |
+| `org.springframework:spring-core@6.1.15` | 2 | 1 high / 1 low | CVE-2025-41249（方法级安全注解；未使用 `@EnableMethodSecurity`/`@PreAuthorize`，§2.3）、CVE-2026-41848（AntPathMatcher DoS） |
+| `org.springframework.security:spring-security-web@6.2.8` | 2 | 1 critical / 1 moderate | critical CVE-2026-22732（Security 响应头，**需验证**，§2.2）；moderate CVE-2026-47838（X.509，不适用，§2.3） |
+| `org.springframework.data:spring-data-commons@3.2.12` | 2 | 2 moderate | CVE-2026-41721/41711（projection/Sort DoS）；未用 Spring Data Repository/Projection |
+| `org.springframework.boot:spring-boot@3.2.12` | 1 | 1 high | CVE-2025-22235（EndpointRequest，未使用，§2.3） |
+| `org.springframework.boot:spring-boot-starter-actuator@3.2.12` | 1 | 1 high | CVE-2026-22733（CF Actuator，未使用，§2.3） |
+| `org.springframework.security:spring-security-crypto@6.2.8` | 1 | 1 high | CVE-2025-22228（BCrypt >72 字节截断；**当前仍受影响**，6.2.10 修复，批 1b 随 Security 6.5.11 解决；代码侧字节限制未做，见 P0-B2） |
+| `org.apache.poi:poi-ooxml@4.1.2` | 1 | 1 moderate | CVE-2025-31672（OOXML 解析；项目只写不读） |
+| `org.apache.logging.log4j:log4j-api@2.21.1` | 1 | 1 moderate | CVE-2026-49844（MapMessage JSON 非有限浮点；项目走 SLF4J，未直接用） |
+| `net.minidev:json-smart@2.5.1` | 1 | 1 high | **test scope**（json-path），不进入运行时 |
+| `org.springframework:spring-context@6.1.15` | 1 | 1 low | CVE-2025-22233（DataBinder 大小写） |
+
+- 残余 critical/high 逐项处置（仅列当前仍命中的）：
+  - **CVE-2026-47884**（critical，Spring 6.1.15）：XsltView 路径限制问题；项目为 REST/JSON API、无 XSLT/JSP/模板视图（§2.3），不适用；随批 1b/2 升 Spring 6.2.19/7.1.1 消除。
+  - **CVE-2026-22732**（critical，Security 6.2.8）：与本项目 `SecurityFilterChain`/响应头组合是否触发仍属**待验证**；修复在 6.5.9+/7.0.4，批 1b（Security 6.5.11）或批 2（7.2.1）解决。
+  - **CVE-2025-22228**（high，Security 6.2.8）：BCrypt >72 字节仍受影响；批 1a 未改代码，需按 P0-B2 在代码/校验层按 UTF-8 字节数限制 ≤72，或随批 1b 升 Security 6.5.11（含修复）。
+  - **CVE-2026-41845 / CVE-2026-41842**（high，Spring 6.1.15）：分别涉及 `JavaScriptUtils.javaScriptEscape()` XSS 与 versioned resources DoS；项目为 REST/JSON API，未使用服务端视图/静态资源/versioned resource 映射（§2.3），**倾向不适用**，未做 PoC；随批 1b/2 升 Spring 6.2.19/7.1.1 消除。
+  - **CVE-2026-22733 / CVE-2025-22235**（high，Boot 3.2.12）：Actuator CloudFoundry / EndpointRequest，项目均未使用（§2.3）。
+  - **CVE-2025-41249**（high，Spring 6.1.15）：方法级安全注解检测，项目未使用 `@EnableMethodSecurity`/`@PreAuthorize`（§2.3）。
+  - **CVE-2026-41850**（high，Spring 6.1.15，SpEL）：算法级 DoS，需不可信表达式求值；项目无用户可控 SpEL 入口（§2.3），同组 41851/41852 分别为 moderate/low。
+  - **CVE-2021-35515 / CVE-2021-35516 / CVE-2021-35517 / CVE-2021-36090**（high，commons-compress 1.19，随 POI）：项目只写 Excel、不读用户 OOXML/压缩包（§2.3）；建议按批 3 升 POI 消除。
+  - **CVE-2024-57699**（high，json-smart 2.5.1，**test scope**）：不进入运行时。
+  - 其余 moderate/low 中，Spring MVC 的静态资源/versioned resources/JSP/脚本视图/multipart 类公告沿用 §2.3 的“未使用对应特性”判断；`CVE-2025-41242`（MVC 路径穿越，需非合规 Servlet 容器条件）与 `CVE-2026-41844`（open redirect）等未单独做 PoC，随批 1b/2 升 Spring 6.2.19/7.1.1 消除。
+- 对 §2.1 P0 的批 1a 后状态：
+  - **P0-B1（Jackson 解析器 DoS）**：已随 Jackson 2.18.13 修复（`jackson-databind`/`jackson-core` OSV 0；CVE-2026-89425/91777/91776 不再命中）；建议保留网关/容器请求体限流作为纵深防御。
+  - **P0-B2（BCrypt 截断 / Security 残余）**：Security 升至 6.2.8 后 CVE-2024-38827 已消除；CVE-2025-22228 仍需 6.2.10+、CVE-2026-22732 需 6.5.9+/7.0.4，**均未随批 1a 解决**；代码侧密码 ≤72 字节（UTF-8）限制未做，仍为残余风险。
+  - **P0-B3（MariaDB 凭据泄露）**：已升 MariaDB Connector/J 3.3.7，OSV 0；`useSSL=false` 部署配置与启用 DB TLS 的建议仍属运维/配置层待办。
+  - **P0-B4（Redis Jackson default typing）**：Jackson 2.18.13 已消除对应 databind 公告；`RedisConfig` 的 default typing 与 Redis 写权限边界仍需保持网络隔离/ACL，不要把不可信输入写入该序列化路径。
+  - **P0-B5（Tomcat 请求走私/DoS）**：已升 Tomcat 10.1.63，OSV 0；反代/容器请求边界核查仍建议保留。
+- 复核结论：批 1a 已将可被扫描器直接命中的 Tomcat/Jackson/MariaDB/Netty 主要公告清零，但 **Boot 3.2 EOL 与 Spring 6.1.15 / Security 6.2.8 / Logback 1.4.14 残余仍在**；P0-B2（BCrypt 72 字节与 CVE-2026-22732）和 P0-B3/B5 的部署层核查仍需在批 1b/2 及运维侧闭环。
+
+## 3. 候选升级栈 OSV 对比（评估时点测算；口径与 §2 不同）
+
+> 口径：本表为升级前评估阶段对候选栈的测算（按各栈关键组件坐标去重，**未叠加**批 1a 的属性覆盖；与 §2/§2.4 的 85 坐标全集口径不同，数值不可直接相减），未在本次修订中重算。批 1a 实际实施后的残余以 §2.4 为准（同一 85 坐标口径：**42** 个唯一公告）。
 
 | 栈 | 版本来源 | 已查坐标唯一公告数 | 说明 |
 |---|---|---:|---|
-| 当前 Boot 3.2.5 | 当前 BOM | **93**（13 critical / 33 high / 34 moderate / 13 low） | 见 §2 |
-| Boot 3.2.12 | 3.2.12 BOM：Spring 6.1.15 / Security 6.2.8 / Tomcat 10.1.33 / Jackson 2.15.4 / MariaDB 3.3.3 / Netty 4.1.115 / Logback 1.4.14 | **88**（12 critical / 29 high / 34 moderate / 13 low） | EOL 未变；Jackson/MariaDB/Logback 未升级；仍不安全 |
+| 升级前基线 Boot 3.2.5 | 基线 BOM | **93**（13 critical / 33 high / 34 moderate / 13 low） | 见 §2 |
+| Boot 3.2.12（仅 BOM，未叠加批 1a 覆盖） | 3.2.12 BOM：Spring 6.1.15 / Security 6.2.8 / Tomcat 10.1.33 / Jackson 2.15.4 / MariaDB 3.3.3 / Netty 4.1.115 / Logback 1.4.14 | **88**（12 critical / 29 high / 34 moderate / 13 low） | EOL 未变；Jackson/MariaDB/Logback 未升级；仍不安全；批 1a 实际叠加覆盖后的残余见 §2.4 |
 | Boot 3.5.16 | 3.5.16 BOM：Spring 6.2.19 / Security 6.5.11 / Tomcat 10.1.55 / Jackson 2.21.4 / MariaDB 3.5.8 / Netty 4.1.135 / Logback 1.5.34 | **32**（9 critical / 6 high / 15 moderate / 2 low） | Security/Logback/Boot clean；Tomcat/Jackson/MariaDB/Netty 需覆盖到 10.1.63/2.21.10/3.5.11/4.1.137；Spring 6.2.19 剩 4 项（见下） |
 | Boot 4.0.11 | Spring 7.0.12 / Security 7.0.10 / Tomcat 11.0.30 | 0 | 4.0 EOL 2026-12-31（仅 8 天），不建议新落地 |
 | Boot 4.1.4 | Spring 7.0.12 / Security 7.1.4 / Tomcat 11.0.30 | 0 | EOL 2027-07-31；可作为备选 |
@@ -124,26 +176,31 @@
 
 ## 4. 升级批次建议
 
-> 原则：不一次性跨多个大版本；每批一次提交、可独立回滚；禁止未经评估的 major；每批都跑隔离测试并保留回滚 commit。测试基线：`./scripts/run-backend-tests.sh clean verify`（隔离 MariaDB 11.4 + Redis 7；当前 189 tests，由 Lead 提供）。本机无 JDK，需用容器（helper：`.work/run-be-tests.sh`）。
+> 原则：不一次性跨多个大版本；每批一次提交、可独立回滚；禁止未经评估的 major；每批都跑隔离测试并保留回滚 commit。测试基线：`./scripts/run-backend-tests.sh clean verify`（隔离 MariaDB 11.4 + Redis 7；当前 189 tests）；CI 等价命令 `./mvnw -B -ntp clean verify`。本机无 JDK，需用容器（helper：`.work/run-be-tests.sh`）。
 
-### 批 1a：最小止血（P0，半天；若 4.2 迁移不能立即启动）
+### 批 1a：最小止血（已实施；本 PR commit `c44a85d`）
 
-目标：在不改变 Spring Boot 3.2 大版本的前提下，先消除最容易被扫描器/攻击者命中的 Tomcat/Jackson/MariaDB/Netty 问题。
+> 状态：**已实施并验证**（2026-12-23）；2026-12-24 文档修订仅补充实施状态、当前依赖树与 OSV 复核，未再改 `pom.xml`/业务代码。
 
 - `spring-boot-starter-parent` 3.2.5 → **3.2.12**（3.2 最后补丁；3.2.12 已在 3.2 线修复部分 CVE，但不解决 EOL）。
-- 属性覆盖（在 `pom.xml` `<properties>`）：
-  - `<tomcat.version>10.1.63</tomcat.version>`（OSV 0；同 10.1 线，兼容性风险低）
+- 已落地的属性覆盖（`pom.xml` `<properties>`）：
+  - `<tomcat.version>10.1.63</tomcat.version>`（OSV 0；同 10.1 线）
   - `<mariadb.version>3.3.7</mariadb.version>`（OSV 0；同 3.3 线）
   - `<netty.version>4.1.137.Final</netty.version>`（OSV 0；同 4.1 线）
-  - `<jackson-bom.version>2.18.13</jackson-bom.version>`（OSV 0；**需验证** Spring 6.1.15 与 Jackson 2.18 的兼容性；若异常退回 2.15.4 并把 Jackson 升级提前到批 1b）
-  - `<lombok.version>1.18.36</lombok.version>`（与 3.2.12 对齐；可保留 1.18.30）
-- 代码/配置（由对应任务或 Lead 决定，本轮未做）：登录/创建/改密校验密码 UTF-8 字节数 ≤72；`mysql-connector-j` 按 `AGENTS.md` 保留为兼容依赖，本批不动；`mybatis-spring-boot-starter` 重复问题见 §6（先验证再决定，不在本批盲删）。
-- 预期残余：Spring 6.1.15 仍有 13 项 webmvc 公告（含 XsltView 等不适用项）、Security 6.2.8 的 2 项；**仍 EOL**，不能作为最终态。
-- 验证：
+  - `<jackson-bom.version>2.18.13</jackson-bom.version>`（OSV 0；Spring 6.1.15 + Jackson 2.18.13 组合已通过 189 项测试含集成测试）
+  - `<lombok.version>1.18.36</lombok.version>`（与 3.2.12 对齐）
+- 实际解析版本（当前依赖树）：Spring Boot 3.2.12 / Spring 6.1.15 / Security 6.2.8 / Tomcat 10.1.63 / Jackson 2.18.13 / MariaDB 3.3.7 / Netty 4.1.137.Final / Lombok 1.18.36 / Logback 1.4.14 / Flyway 11.8.2；Boot 3.2.12 同时带来 micrometer 1.12.13、reactor 3.6.12、slf4j 2.0.16、JUnit 5.10.5 等补丁版本。
+- 本批未做（保留后续批次）：登录/创建/改密校验密码 UTF-8 字节数 ≤72；`mysql-connector-j` 按 `AGENTS.md` 保留为兼容依赖，本批不动；`mybatis-spring-boot-starter` 重复问题见 §6（先验证再决定，不在本批盲删）；Boot 3.5.16 桥接、Boot 4.2.1 目标、未用依赖清理。
+- 实际残余（同一 85 坐标口径，2026-12-24 复核）：**42 个唯一公告（2 critical / 12 high / 19 moderate / 9 low）**，详见 §2.4；其中 `spring-webmvc@6.1.15` 13 项（含 XsltView 等不适用项）、Security 6.2.8 共 3 项（`spring-security-web` 2 + `spring-security-crypto` 1）；**仍 EOL**，不能作为最终态。
+- 已执行验证：
+  - CI run `51360796428`（`workflow_dispatch`，head `c44a85d`，2026-12-23）：`BUILD SUCCESS`；`Tests run: 189, Failures: 0, Errors: 0, Skipped: 0`；`All coverage checks have been met`；CI 步骤含 `./deploy/shared/mariadb/check-schema-sync.sh`、隔离测试库初始化、`./mvnw -B -ntp clean verify`。
+  - 提交记录（隔离环境）：`clean verify` 行覆盖 57.80%、指令覆盖 59.63%、83 个分析类，BUILD SUCCESS；与 CI 结果一致。
+  - 本次修订重跑依赖树：`REPO_DIR=/root/gameeval-sys/.work/fix/backend-b05 /root/gameeval-sys/.work/run-be-tests.sh dependency:tree -DoutputFile=/app/docs/dependencies/dependency-tree.txt` → BUILD SUCCESS（142 行，与当前 pom 一致）。
   ```bash
-  REPO_DIR=/root/gameeval-sys/GameEvalSys-Backend ./.work/run-be-tests.sh clean verify
-  # 或仓库脚本
+  # 仓库脚本（CI 等价）
   ./scripts/run-backend-tests.sh clean verify
+  # 或本地容器 helper
+  REPO_DIR=<隔离 worktree 路径> /root/gameeval-sys/.work/run-be-tests.sh clean verify
   ```
   重点回归：登录/刷新/登出（JWT、BCrypt、Cookie）、RBAC 矩阵、评分创建/并发/事务、统计导出（Excel/CSV 含中文文件名）、系统监控 SSE、Flyway 启动迁移（空库 + 已有库 baseline）。
 - 回滚：`git revert <commit>`；无 schema 变更，回滚无需数据库操作；若已发布镜像，回滚到上一 tag。
@@ -152,7 +209,7 @@
 
 目标：离开 Boot 3.2 EOL 线，修复 Security/Jackson/Tomcat/MariaDB/Netty/Logback 的当前问题；作为 4.2 迁移前的稳定基线（3.5 已于 2026-06-30 EOL，**只作桥接**）。
 
-- `spring-boot-starter-parent` 3.2.5 → **3.5.16**（托管 Spring 6.2.19 / Security 6.5.11 / Tomcat 10.1.55 / Jackson 2.21.4 / MariaDB 3.5.8 / Netty 4.1.135 / Logback 1.5.34 / Lombok 1.18.46 / Hikari 6.3.3）。
+- `spring-boot-starter-parent` 3.2.12 → **3.5.16**（托管 Spring 6.2.19 / Security 6.5.11 / Tomcat 10.1.55 / Jackson 2.21.4 / MariaDB 3.5.8 / Netty 4.1.135 / Logback 1.5.34 / Lombok 1.18.46 / Hikari 6.3.3）。
 - 属性覆盖：`tomcat.version=10.1.63`、`jackson-bom.version=2.21.10`、`mariadb.version=3.5.11`、`netty.version=4.1.137.Final`；`flyway.version=11.8.2` 保持不变（B07；Boot 3.5 托管 11.7.2）。
 - 依赖调整：
   - `mybatis-plus-boot-starter:3.5.5` → **`mybatis-plus-spring-boot3-starter:3.5.19`**（Boot 3 专用，POM 对齐 Boot 3.5.9 / mybatis-spring 3.0.6；OSV 0）。
@@ -197,13 +254,13 @@
 
 ## 5. 查询范围与未验证项
 
-- 已查询 OSV 的 85 个坐标：全部直接依赖 + 关键传递依赖（Tomcat、Spring Framework 各模块、Security、Spring Data、Netty、Logback、Jackson、MariaDB、MySQL、Flyway、MyBatis/Plus、jsqlparser、POI、commons-compress、xmlbeans、Hutool、jjwt、Lombok、JaCoCo、ip2region、HikariCP、Lettuce、Reactor、SnakeYAML、Log4j、json-smart、JUnit/Mockito 等）；原始结果在 `.work/dep-audit/osv-backend-all.json`。
-- 未逐项查询的传递依赖/测试依赖（如 `jna`、caffeine、checker-qual、byte-buddy、xmlunit、hamcrest 等）未纳入统计；如需完整 SBOM 建议引入 CycloneDX/OWASP Dependency-Check。
-- 未做漏洞 PoC/渗透验证；CVSS 数值未逐项换算；OSV 结果随公告更新会变化（记录时间 2026-12-23）。
-- 未在本机跑 Maven 测试（无 JDK；仅用容器跑 `dependency:tree`）；未验证 Boot 3.5.16 / 4.2.1 的实际编译与测试通过性（需在实施批次验证）。
+- 已查询 OSV 的 85 个坐标（升级前基线；批 1a 后按同一组 85 坐标复核，见 §2.4）：全部直接依赖 + 关键传递依赖（Tomcat、Spring Framework 各模块、Security、Spring Data、Netty、Logback、Jackson、MariaDB、MySQL、Flyway、MyBatis/Plus、jsqlparser、POI、commons-compress、xmlbeans、Hutool、jjwt、Lombok、JaCoCo、ip2region、HikariCP、Lettuce、Reactor、SnakeYAML、Log4j、json-smart、JUnit/Mockito 等）；基线原始结果在 `.work/dep-audit/osv-backend-all.json`。
+- 未逐项查询的传递依赖/测试依赖（如 `jna`、caffeine、checker-qual、byte-buddy、xmlunit、hamcrest 等）未纳入 85 坐标口径的统计（当前依赖树共 141 个唯一坐标）；如需完整 SBOM 建议引入 CycloneDX/OWASP Dependency-Check。
+- 未做漏洞 PoC/渗透验证；CVSS 数值未逐项换算；OSV 结果随公告更新会变化（基线记录时间 2026-12-23；批 1a 后复核时间 2026-12-24，同 85 坐标口径复算基线为 122 个唯一公告，与 §2 一致）。
+- 升级前审计本机无 JDK、未跑 Maven 测试；批 1a 已由隔离环境 `clean verify`（189 tests，行覆盖 57.80%、指令覆盖 59.63%）与 CI run `51360796428`（head `c44a85d`，189 tests）验证；本次 2026-12-24 修订仅改文档与依赖树、未重跑完整测试，依赖树由容器 Maven 重跑（见 §4/§8）。未验证 Boot 3.5.16 / 4.2.1 的实际编译与测试通过性（需在实施批次验证）。
 - `spring-boot-starter-web`、`starter-aop` 在 Boot 4.2 的兼容性依据为 4.2.1 BOM/POM 实测；未做实际编译验证。
 - Boot 4.2 的 Jackson 3 与 `RedisConfig`/`GenericJackson2JsonRedisSerializer` 的实际兼容性、Flyway 12 与 MariaDB 11.4 迁移兼容性、Hutool+POI 5.x 兼容性均为**待验证**，不是已确认结论。
-- `spring-security` CVE-2026-22732 在 6.2.x 的实际触发条件、`CVE-2026-22735` SSE 触发条件、Tomcat CVE-2026-24880 在反代链路下的可利用性均为**待验证**。
+- `spring-security` CVE-2026-22732 在 6.2.8 的实际触发条件、`CVE-2026-22735` SSE 触发条件、`CVE-2026-22737/41844/41242` 等 Spring MVC 中低危公告在 6.1.15 下的可达性、Tomcat CVE-2026-24880 在反代链路下的可利用性均为**待验证**（批 1a 已升 Tomcat 10.1.63，OSV 0）。
 
 ## 6. 未用 / 重复依赖评估
 
@@ -224,7 +281,7 @@
 ## 7. 依赖机器人建议（Dependabot / Renovate）
 
 - 当前仓库无 `.github/dependabot.yml`。建议 **Dependabot**（原生、配置简单），**仅创建可审查 PR，不自动合并**；`open-pull-requests-limit` 控制噪声；安全更新与版本更新分开。
-- 示例（需由 Lead/配置任务落盘，本轮未改）：
+- 示例（需由 Lead/配置任务落盘，本 PR 未改）：
   ```yaml
   version: 2
   updates:
@@ -260,19 +317,22 @@
 ## 8. 复现命令
 
 ```bash
-# 依赖树（容器 + 隔离配置；写入本目录）
-REPO_DIR=/root/gameeval-sys/GameEvalSys-Backend \
+# 依赖树（按当前 pom；容器 + 隔离配置；写入本目录）
+# 2026-12-24 修订时在修复 worktree 执行：
+REPO_DIR=/root/gameeval-sys/.work/fix/backend-b05 \
   /root/gameeval-sys/.work/run-be-tests.sh dependency:tree \
   -DoutputFile=/app/docs/dependencies/dependency-tree.txt
 
-# OSV 单条查询（示例）
+# OSV 单条查询（示例；当前 Tomcat 10.1.63 应返回 {}；基线 10.1.20 可复现 §2 命中）
 curl -sS -X POST https://api.osv.dev/v1/query \
   -H 'Content-Type: application/json' \
-  -d '{"package":{"name":"org.apache.tomcat.embed:tomcat-embed-core","ecosystem":"Maven"},"version":"10.1.20"}'
+  -d '{"package":{"name":"org.apache.tomcat.embed:tomcat-embed-core","ecosystem":"Maven"},"version":"10.1.63"}'
+
+# OSV 批量查询（复现 §2.4：对同一 85 坐标的当前解析版本查询；端点 /v1/querybatch，Body 为 {"queries":[...]})
 
 # 生命周期（示例）
 curl -sS https://endoflife.date/api/spring-boot.json
 
-# 升级批次验证（本机无 JDK，使用容器/仓库脚本）
+# 升级批次验证（CI 等价；本机无 JDK，使用容器/仓库脚本）
 ./scripts/run-backend-tests.sh clean verify
 ```
