@@ -1,10 +1,10 @@
 spring:
-  # 数据源配置（测试环境）
+  # 数据源配置（测试环境，默认连接本机隔离测试库；CI/容器环境通过环境变量覆盖）
   datasource:
     driver-class-name: org.mariadb.jdbc.Driver
-    url: jdbc:mariadb://172.30.165.41:10306/gameeval_test?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
-    username: root
-    password: root123456
+    url: ${SPRING_DATASOURCE_URL:jdbc:mariadb://127.0.0.1:3306/gameeval_test?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
     hikari:
       minimum-idle: 2
       maximum-pool-size: 5
@@ -12,13 +12,13 @@ spring:
       max-lifetime: 300000
       connection-timeout: 10000
 
-  # Redis配置（测试环境）
+  # Redis配置（测试环境，默认使用本机独立 DB 1；CI/容器环境通过环境变量覆盖）
   data:
     redis:
-      host: 172.30.165.41
-      port: 6379
-      password: redis123456
-      database: 1
+      host: ${SPRING_DATA_REDIS_HOST:127.0.0.1}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+      database: ${SPRING_DATA_REDIS_DATABASE:1}
       timeout: 3000ms
       lettuce:
         client-options:
@@ -52,6 +52,10 @@ server:
   port: 8080
 
 app:
+  admin:
+    init:
+      # 测试环境不自动创建管理员，测试种子数据由测试夹具显式提供
+      enabled: false
   version: 0.0.1-SNAPSHOT
   time-zone: Asia/Shanghai
   monitor:
