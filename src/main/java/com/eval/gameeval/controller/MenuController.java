@@ -9,11 +9,13 @@ import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.IMenuService;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+@Tag(name = "admin-menus", description = "动态菜单与路由配置（super_admin）")
 @RestController
 @RequestMapping("/admin/menus")
 public class MenuController {

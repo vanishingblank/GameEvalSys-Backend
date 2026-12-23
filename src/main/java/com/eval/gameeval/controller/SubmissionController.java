@@ -13,12 +13,14 @@ import com.eval.gameeval.models.VO.SubmissionScoreVO;
 import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.ISubmissionService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+@Tag(name = "submissions", description = "作品提交记录、历史与上传回调")
 @RestController
 @RequestMapping("/submissions")
 public class SubmissionController {

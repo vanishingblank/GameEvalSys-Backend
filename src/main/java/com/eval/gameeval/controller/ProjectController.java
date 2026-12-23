@@ -11,6 +11,7 @@ import com.eval.gameeval.service.IGroupService;
 import com.eval.gameeval.service.IProjectService;
 import com.eval.gameeval.service.IScoringRecordService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @Slf4j
+@Tag(name = "projects", description = "项目管理与项目内评分记录")
 @RestController
 @RequestMapping("/projects")
 public class ProjectController {

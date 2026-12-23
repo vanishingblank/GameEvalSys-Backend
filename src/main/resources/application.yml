@@ -43,6 +43,21 @@ spring:
           min-idle: 0
           max-wait: -1ms
 
+# F07-B（#33）：OpenAPI 契约（/v3/api-docs）与 Swagger UI（springdoc 顶层配置，前缀 springdoc）。
+# 默认开启，但仅 ROLE_super_admin 可访问（SecurityConfig）；生产不需要文档时设置 OPENAPI_ENABLED=false，
+# 此时契约与 UI 均不注册（请求返回 404）。契约快照见 docs/api/openapi.json，由 OpenApiContractTest 校验。
+springdoc:
+  api-docs:
+    enabled: ${OPENAPI_ENABLED:true}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${OPENAPI_ENABLED:true}
+    path: /swagger-ui.html
+  # 统一响应默认声明为 application/json（导出/SSE 等显式声明 produces/content 的接口不受影响）
+  default-produces-media-type: application/json
+  # 固定输出顺序，降低契约快照的无意义 diff（测试仍会递归排序后再比较）
+  writer-with-order-by-keys: true
+
 # MyBatis Plus配置
 mybatis-plus:
   type-aliases-package: com.eval.gameeval.models.entity

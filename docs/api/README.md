@@ -1,0 +1,112 @@
+# API 契约（OpenAPI 3 / springdoc）
+
+F07-B（Issue #33）建立的可重复生成 API 契约与 CI 校验机制。本文档说明契约位置、生成/更新命令、访问与安全策略、CI 校验方式、版本化与兼容策略以及已知限制。
+
+## 1. 契约与产物
+
+| 产物 | 路径 | 说明 |
+|---|---|---|
+| OpenAPI 3 契约快照 | [`docs/api/openapi.json`](./openapi.json) | 由 springdoc 从真实 Controller / DTO / VO 自动生成并规范化；**已纳入版本控制，禁止手工编辑** |
+| 契约测试 | `src/test/java/com/eval/gameeval/openapi/OpenApiContractTest.java` | 快照比对、Controller 覆盖率、访问控制、敏感信息检查（5 个用例） |
+| 关闭开关测试 | `src/test/java/com/eval/gameeval/openapi/OpenApiDisabledTest.java` | `OPENAPI_ENABLED=false` 时契约与 UI 均不可访问（1 个用例） |
+| 生成/更新脚本 | `scripts/export-openapi.sh` | 更新快照或仅校验 |
+| 运行时代码 | `src/main/java/com/eval/gameeval/config/OpenApiConfig.java` | API 元信息、`bearerAuth` 安全方案、移除环境相关 servers |
+| 运行时端点 | `GET /v3/api-docs`（JSON）、`/v3/api-docs.yaml`、`/swagger-ui.html` | 仅 `ROLE_super_admin` 可访问；可整体关闭 |
+
+契约覆盖全部 14 个 Controller 的业务映射（`OpenApiContractTest` 动态遍历 `RequestMappingHandlerMapping`，断言每个路径与 HTTP 方法都出现在契约中）。首批重点：Auth、User、Project、Scoring Standard、Scoring Record、Statistics（平台/项目统计与导出）。
+
+## 2. 依赖选型与生成机制
+
+- 依赖：`org.springdoc:springdoc-openapi-starter-webmvc-ui`，版本由 `pom.xml` 的 `<springdoc.version>` 管理，当前 **2.5.0**。
+- 选型依据：springdoc 官方兼容矩阵中 `Spring Boot 3.2.x` 对应 `2.3.x–2.5.x`，2.5.0 是 2.5 线最新版本（2.5.0 自身基于 Spring Boot 3.2.4 构建）；`2.6.x` 对应 Boot 3.3、`2.7.x–2.8.x` 对应 Boot 3.4、`2.8.x–2.10.x` 对应 Boot 3.5，`3.x` 才面向 Boot 4 / Jackson 3。
+- 传递依赖（实测 `mvn dependency:tree`）：`swagger-core-jakarta 2.2.21`、`swagger-ui 5.13.0`（webjar）、`swagger-annotations-jakarta`/`swagger-models-jakarta 2.2.21`、`jackson-dataformat-yaml 2.18.13`（随 Jackson BOM）、`commons-lang3` 等；Maven Central metadata 与 OSV（`api.osv.dev`，2026-12-23 查询 `2.5.0` 及上述传递依赖）除 `commons-lang3` 外无已知公告。
+  - `springdoc 2.5.0 → swagger-core-jakarta 2.2.21` 传递引入 `commons-lang3 3.13.0`（Boot 3.2.12 托管），OSV 命中 `GHSA-j288-q9x7-2f5v`（`ClassUtils.getClass` 超长输入不可控递归，`< 3.18.0` 受影响）；已在 `pom.xml` 用 `<commons-lang3.version>3.18.0</commons-lang3.version>` 覆盖为修复版本，OSV 复检无公告。该依赖仅由 swagger-core 使用（实测依赖树），后续随 Boot/springdoc 升级可重新评估。
+- 生成方式：springdoc 在运行时读取 Spring MVC 映射、Bean Validation 注解与 Jackson 模型自动生成，不维护手写 YAML。
+  - `OpenApiConfig` 提供 `info`（标题 `GameEvalSys API`、版本取 `app.version`、统一响应/错误语义说明）、全局 `bearerAuth`（JWT Bearer）安全方案；
+  - Controller 类使用 `@Tag` 提供分组与中文说明；`/auth/login`、`/auth/refresh` 使用 `@SecurityRequirements` 显式声明无需认证；
+  - 3 个导出接口使用 `@Operation` + `@ApiResponse` 描述二进制文件流（`xlsx` / `csv`）；SSE `/admin/monitor/stream` 声明 `text/event-stream`；
+  - 其余接口的 summary 由方法名自动派生，响应体为 `ResponseVO<T>` 泛型自动展开的 schema。
+- `application.yml` 配置（`springdoc.*`，顶层）：
+  - `springdoc.api-docs.enabled` / `springdoc.swagger-ui.enabled` = `${OPENAPI_ENABLED:true}`；
+  - `springdoc.default-produces-media-type: application/json`（导出/SSE 等显式声明 content 的接口不受影响）；
+  - `springdoc.writer-with-order-by-keys: true`（稳定 key 顺序）。
+- 快照规范化（`OpenApiContractTest#canonicalJson`）：移除 root `servers`（`OpenApiConfig` 同时通过 `ServerBaseUrlCustomizer` 禁止 springdoc 回填 `http://localhost` 等运行环境地址）；递归排序对象 key；对顺序不稳定数组排序（`tags`、`parameters`、`required`、`security`）；统一 2 空格缩进 + 末尾换行。
+- 契约中不包含任何密钥、口令、Token 或测试凭据；`jwt.secret` / `FILE_RECEIPT_SECRET` 等配置项不会进入 OpenAPI，测试对此有断言。
+
+## 3. 访问与安全策略
+
+`SecurityConfig` 在放行 `/auth/login`、`/auth/logout`、`/auth/refresh` 之后、其他规则之前增加精确匹配：
+
+```java
+.requestMatchers(
+        "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
+        "/swagger-ui.html", "/swagger-ui/**"
+).hasAnyAuthority("ROLE_super_admin")
+```
+
+行为矩阵（由 `OpenApiContractTest` / `OpenApiDisabledTest` 固定）：
+
+| 请求 | 未认证 | admin / scorer / normal | super_admin | `OPENAPI_ENABLED=false`（任意身份） |
+|---|---|---|---|---|
+| `/v3/api-docs`、`/v3/api-docs/**`、`/v3/api-docs.yaml` | 401 | 403 | 200 | 404 |
+| `/swagger-ui.html` | 401 | 403 | 302 → `/swagger-ui/index.html` | 404 |
+| `/swagger-ui/**`（静态资源） | 404 或 401（既有“未知路由 404”语义；不暴露内容） | 403 | 200 | 404 |
+
+- 默认值评估：默认**开启**，因为契约生成是开发/联调/CI 校验与前端类型生成的基础，且已由 `ROLE_super_admin` 严格保护；生产如不需要在线文档，建议设置 `OPENAPI_ENABLED=false`（契约生成与 Swagger UI 均不注册，返回 404）。
+- 环境变量：`OPENAPI_ENABLED`（默认 `true`）。当前 `deploy/` 的 compose `.env` 未透传该变量；若生产要关闭，需在部署层 `backend` 服务 `environment` 增加 `OPENAPI_ENABLED: ${OPENAPI_ENABLED}` 并在 `.env.example` 中声明（本次任务写作用域不含 `deploy/`，待 Lead 合并时统一补充；未设置时默认为开启且仅 super_admin 可访问）。
+- 关闭验证：`OpenApiDisabledTest` 以 `springdoc.api-docs.enabled=false` / `springdoc.swagger-ui.enabled=false` 启动上下文，super_admin 访问上述路径均返回 404。
+- 注意：`/v3/api-docs` 的访问控制仅由 Spring Security 保证；如通过 nginx 直接暴露后端，请在网关层同样限制或保持 `OPENAPI_ENABLED=false`。
+- 未认证访问 `/swagger-ui/**` 静态资源返回 404 而非 401 属于既有 `RestAuthenticationEntryPoint` 行为（仅 `RequestMappingHandlerMapping` 中的路由被视为存在；静态资源不在其中），不会泄露任何契约内容；角色不符合时（已认证）由 `RestAccessDeniedHandler` 返回 403。
+
+## 4. 更新与校验
+
+```bash
+# 1) 更新快照（默认使用 scripts/run-backend-tests.sh 启动/复用 deploy/test 隔离 MariaDB + Redis）
+./scripts/export-openapi.sh
+./scripts/export-openapi.sh --update
+
+# 2) 仅校验（契约测试 + 关闭开关测试；不写快照）
+./scripts/export-openapi.sh --check
+
+# 3) 直接运行单个/全部契约测试（宿主机 JDK17 + Maven，需已启动隔离 DB/Redis）
+./mvnw -B -ntp test -Dtest=OpenApiContractTest -Dopenapi.update=true   # 更新快照
+./mvnw -B -ntp test -Dtest=OpenApiContractTest,OpenApiDisabledTest    # 校验
+
+# 4) 使用其他测试运行器（如隔离 worktree 的 .work/run-be-tests.sh）
+TEST_RUNNER=/root/gameeval-sys/.work/run-be-tests.sh \
+REPO_DIR=/root/gameeval-sys/.work/wt-backend-openapi TEST_DB=gameeval_w3_openapi REDIS_DB=5 \
+./scripts/export-openapi.sh --check
+```
+
+- 更新模式：`-Dopenapi.update=true`（或环境变量 `OPENAPI_UPDATE=true`，脚本使用前者；Maven CLI 的 `-D` 会传递给 surefire 测试 JVM）时，`OpenApiContractTest` 在通过基本结构与安全断言后写入快照并跳过比较。
+- 快照路径：默认 `docs/api/openapi.json`（从工作目录向上查找含 `pom.xml` 与 `docs/` 的仓库根）；可用 `-Dopenapi.snapshot=<path>` / `OPENAPI_SNAPSHOT=<path>` 覆写。容器化运行器把仓库挂载为 `/app`，相对路径写入即落到宿主工作树。
+- 校验模式：测试解析快照并按同一规则规范化后与当前生成结果逐字符比较；不一致时失败信息列出新增/删除的 `paths`、`components.schemas`、各路径新增/删除的 HTTP 操作以及 `info` 变化，并提示运行 `./scripts/export-openapi.sh`。
+- 可重复生成：同一版本连续请求 `/v3/api-docs` 两次规范化结果必须一致（`openApiDocumentIsStableAcrossRequests`）。
+- CI：`.github/workflows/ci.yml` 的 `./mvnw -B -ntp clean verify` 会自动执行 `OpenApiContractTest` 与 `OpenApiDisabledTest`（与其他集成测试一样使用 CI 的 MariaDB 11.4 + Redis 7 服务容器，无需额外步骤或外部服务）。契约变更未更新快照时 CI 失败；开发者本地运行脚本更新快照并随 PR 提交。
+- 修改 API 的推荐流程：改 Controller/DTO/VO/注解 → 运行 `./scripts/export-openapi.sh` → 审查 `git diff docs/api/openapi.json`（确认新增/删除/字段变更符合预期）→ `clean verify` 全绿 → 在 PR 中说明契约变更与兼容性影响。
+
+## 5. 版本化与兼容策略
+
+- 契约快照与代码同仓库、同 PR 评审、同版本发布；`info.version` 取 `app.version`（默认 `0.0.1-SNAPSHOT`，可由 `APP_VERSION` 注入），不引入独立的 API 版本号或 URL 版本前缀（当前 API 仍为单版本，不重设 REST 路径）。
+- 兼容性判断以快照 diff 为准：新增路径/可选字段/新增枚举值通常向后兼容；删除/重命名路径、方法、响应字段、修改必填性或类型属于破坏性变更，必须在 PR 中标注并同步前端、Postman/历史文档与发布说明。
+- 快照由测试自动校验，防止“接口已改、文档/前端类型未同步”的漂移；测试失败即视为契约变更检查未通过。
+- 本机制不生成前端 TypeScript 类型；前端可按需从 `docs/api/openapi.json` 使用标准工具（如 `openapi-typescript`）生成，不在本次后端任务范围内。
+- 升级注意：Boot 升到 3.3+ 需同步升级 springdoc 到 2.6+；Boot 4（Jackson 3）需 springdoc 3.x。升级后必须运行 `./scripts/export-openapi.sh` 并评审快照差异（springdoc 版本升级可能改变 schema 名称、operationId 规则或排序）。升级依赖前按 `docs/dependencies/` 的审计流程核验新版本及传递依赖。
+
+## 6. 限制与未验证项
+
+- **错误响应未逐接口建模**：业务错误通常为 HTTP 200 + `ResponseVO.code`（400/401/403/404/409/500），401/403/404 由安全层/过滤器返回；这些语义写在契约 `info.description` 与 [`docs/security/rbac-matrix.md`](../security/rbac-matrix.md)，未为每个操作声明 4xx/5xx 响应 schema。
+- **RBAC 未按操作表达**：契约只声明全局 `bearerAuth` 与 `/auth/login`、`/auth/refresh` 的公开例外；各接口所需角色仍以 `SecurityConfig`、Service 归属校验与 `docs/security/rbac-matrix.md` 为准，未写入 operation 的 `description`/扩展字段。
+- **二进制导出**：导出接口已声明 `xlsx`/`csv` 媒体类型与说明，但因 Controller 返回 `void` 并直接写 `HttpServletResponse`，OpenAPI 无法描述具体响应体 schema/文件名；下载行为以实际响应头 `Content-Disposition` 为准。
+- **SSE**：`/admin/monitor/stream` 声明为 `text/event-stream`，schema 为 springdoc 对 `SseEmitter` 的默认映射，未描述事件负载结构。
+- **描述粒度**：大部分 operation 只有方法名派生的 summary 与 `@Tag` 分组，字段级 `description`/示例/错误码未逐一补充；Javadoc 默认不进入契约。后续可按需补充 `@Operation`/`@Schema`，改动后重新生成快照。
+- **运行环境**：契约测试使用 MockMvc + 隔离 MariaDB/Redis + `test` profile，未验证真实反向代理/HTTPS/生产部署下 Swagger UI 的静态资源与重定向；`/swagger-ui` 的实际可访问性依赖部署层网络策略。
+- **未执行外部规范校验器**：测试校验了 OpenAPI 3 版本、结构、全部 Controller 映射覆盖、安全方案与快照一致性；未接入独立 OpenAPI validator 或前端 TS 生成实测。
+- **版本与生态风险**：Spring Boot 3.2.12 与 springdoc 2.5.0 均非当前主线（Boot 3.2 已 EOL）；后续升级需按 `docs/dependencies/dependency-audit-2026-12-23.md` 推进并重新生成/评审契约快照。
+
+## 7. 文档索引（供 README / ARCHITECTURE 合并）
+
+- `README.md`（文档/接口章节）：API 契约与快照位于 `docs/api/openapi.json`，说明与更新/校验命令见 [`docs/api/README.md`](./README.md)；`/v3/api-docs` 与 `/swagger-ui/**` 仅 `super_admin` 可访问，生产可通过 `OPENAPI_ENABLED=false` 关闭；契约测试已纳入 `clean verify`。
+- `ARCHITECTURE.md`（API/文档与安全约定）：springdoc 2.5.0 自动生成 OpenAPI 3 契约；`OpenApiConfig` 提供元信息与全局 `bearerAuth`，`SecurityConfig` 保护 `/v3/api-docs/**` 与 `/swagger-ui/**`（仅 `ROLE_super_admin`，`OPENAPI_ENABLED=false` 可关闭）；快照 `docs/api/openapi.json` 由 `OpenApiContractTest` 在 `clean verify` 中校验，更新命令 `./scripts/export-openapi.sh`。
+- `docs/security/rbac-matrix.md`（接口矩阵补充一行）：`/v3/api-docs`、`/v3/api-docs/**`、`/v3/api-docs.yaml`、`/swagger-ui.html`、`/swagger-ui/**` → 仅 `super_admin`（未认证 401/404，非 super_admin 403；`OPENAPI_ENABLED=false` 时 404）。
+- `deploy` 文档（可选）：生产若需关闭在线文档，在 backend `.env`/compose 增加 `OPENAPI_ENABLED=false`（需部署层透传；默认开启但仅 super_admin 可访问）。

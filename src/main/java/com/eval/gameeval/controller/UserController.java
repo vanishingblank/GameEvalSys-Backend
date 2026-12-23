@@ -12,6 +12,7 @@ import com.eval.gameeval.models.VO.*;
 import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.IUserService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @Slf4j
+@Tag(name = "users", description = "用户管理（admin/super_admin；修改本人密码对所有已认证角色开放）")
 @RestController
 @RequestMapping("/users")
 public class UserController {

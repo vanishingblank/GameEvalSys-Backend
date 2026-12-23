@@ -5,6 +5,7 @@ import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.IProjectStatisticsService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 平台统计控制器
  */
+@Tag(name = "platform-statistics", description = "平台维度统计（admin/super_admin）")
 @RestController
 @RequestMapping("/statistics")
 public class PlatformStatisticsController {

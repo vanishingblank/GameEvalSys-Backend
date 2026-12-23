@@ -5,6 +5,7 @@ import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.models.VO.SystemMonitorVO;
 import com.eval.gameeval.service.ISystemMonitorService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +17,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 
+@Tag(name = "admin-monitor", description = "系统监控、日志与 SSE 事件流（super_admin）")
 @RestController
 @RequestMapping("/admin/monitor")
 public class SystemMonitorController {
