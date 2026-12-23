@@ -14,6 +14,17 @@ spring:
       max-lifetime: 1200000
       connection-timeout: 30000
 
+  # Flyway 数据库迁移（B07）：保持与 application.yml 一致（模板复制为本地配置时不丢失）
+  # 权威 schema 见 deploy/shared/mariadb/01-schema.sql；关闭方式：FLYWAY_ENABLED=false
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: 1
+    baseline-description: Baseline existing schema
+    validate-on-migrate: true
+    clean-disabled: true
+
   # Redis配置
   data:
     redis:

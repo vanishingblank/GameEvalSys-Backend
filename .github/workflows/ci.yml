@@ -70,6 +70,9 @@ jobs:
           java-version: "17"
           cache: maven
 
+      - name: Check schema/migration sync (B07)
+        run: ./deploy/shared/mariadb/check-schema-sync.sh
+
       - name: Initialize isolated test database
         run: |
           set -euo pipefail
