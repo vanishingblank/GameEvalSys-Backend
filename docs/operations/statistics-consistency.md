@@ -67,16 +67,16 @@
 - 评分 `afterCommit` 触发的 `rebuildProjectStatisticsSummaryAsync` 自身**无重试**；失败由 `ProjectStatisticsSummaryRebuildService` 记录 ERROR 日志（含 `projectId` 与堆栈），或由 `SimpleAsyncUncaughtExceptionHandler` 记录；不影响已提交评分与缓存失效（B08-FAIL-01/02）。
 - **手动重建入口**：无 HTTP 端点。可用入口为服务层 `ProjectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummary(projectId)` / `rebuildProjectStatisticsSummaryAsync(projectId)`、`ProjectMaliciousRebuildTaskService.rebuildProjectMaliciousFlagsAsync(...)`（需在应用内调用/排障脚本）；启动回填 `ProjectStatisticsSummaryInitializer` 仅在四张摘要表**全部为空**时执行（且 `app.statistics.summary.backfill.enabled` 默认 true），不能用于修复局部过期摘要。
 - 故障解除后的恢复：
-  - 任务重试：第 1 次失败、第 2 次成功 → `SUCCESS`（`retryCount=2`）（B08-UNIT-20，真实库路径见 B08-ASYNC-03 观察到 `retryCount` 可为 2）。
+  - 任务重试：第 1 次失败、第 2 次成功 → `SUCCESS`（`retryCount=2`）（B08-UNIT-20；真实库路径 B08-ASYNC-02/03 断言 `retryCount ∈ {1,2}` 且最终 `SUCCESS`）。
   - 真实服务正常/再触发：后续评分提交、项目规则变更（`ProjectServiceImpl.updateProject` 在规则变化时 afterCommit 触发恶意重算）会重新触发重算并收敛（B08-ASYNC-01/02/03）。
   - `@MockBean` 故障注入场景不写摘要表，因此验证的是“主流程不受影响 + 状态/日志可诊断 + 接口回退实时口径正确”，不验证真实重建恢复。
 
 ### 4.3 最终一致窗口（实测，非 SLO）
 
 - 写路径返回时：缓存失效已完成（同步）；摘要与恶意标记可能仍是旧值。
-- 实测（隔离 MariaDB + Redis，`B08-ASYNC-01/02`，见日志 `[B08-ASYNC-xx]` 行）：
-  - THRESHOLD 新增评分：提交返回 → 摘要更新为 7 样本，实测约 **69ms**；
-  - AUTO 第 4 条评分：提交返回 → 任务 `SUCCESS` 且标志/摘要收敛，实测约 **305ms**（两次后台摘要重建：afterCommit 统计重建 + 恶意任务同步摘要刷新）。
+- 实测（隔离 MariaDB + Redis，`B08-ASYNC-01/02`，见日志 `[B08-ASYNC-xx]` 行；多次运行随数据库/主机负载波动）：
+  - THRESHOLD 新增评分：提交返回 → 摘要更新为 7 样本，实测约 **55–201ms**；
+  - AUTO 第 4 条评分：提交返回 → 任务 `SUCCESS` 且标志/摘要收敛，实测约 **49–305ms**（两次后台摘要重建：afterCommit 统计重建 + 恶意任务同步摘要刷新）。
 - 该窗口取决于任务线程池与数据库负载，**不构成 SLA**；调用方若需强一致，应在写后轮询摘要样本数/任务状态或直接读取原始记录。测试使用有界轮询（15–20s 超时）与稳定性确认，不使用固定睡眠。
 
 ## 5. 验证矩阵与测试清单
@@ -90,7 +90,7 @@
 | 集成（真实库+Redis，同步执行器） | `integration/statistics/StatisticsSummaryConsistencyIntegrationTest` | 7 | 固定数据集摘要黄金值 + oracle 全字段比对、重复重算幂等、摘要路径 vs 实时回退口径一致、新增/修改/DB 级删除后摘要更新、导出 CSV 明细与异常 Excel 口径一致 |
 | 集成（同上） | `integration/statistics/StatisticsCacheConsistencyIntegrationTest` | 6 | 三类缓存失效与重建、失效范围隔离、旧统计缓存不串读、校验失败零变更且缓存/摘要不变、外层事务回滚不触发 `afterCommit`、概览进度（0/2→1/1） |
 | 集成（同上） | `integration/statistics/MaliciousRuleIntegrationTest` | 8 | THRESHOLD 标记 + 摘要 + 任务状态、上下界严格不等、非法阈值回退 AUTO（含 WARN 日志）、AUTO 离群/边界/多组、无离群清空旧标记后摘要刷新、无评分数据清理旧摘要、AUTO 写路径事务内标记 + afterCommit 收敛、5 样本 19.00 边界 |
-| 集成（真实异步 + 轮询） | `integration/statistics/AsyncRebuildConsistencyIntegrationTest` | 3 | 真实异步最终一致窗口（THRESHOLD/AUTO）、任务状态/TTL、并发重复触发无去重但最终收敛无重复行（记录并发死锁由重试吸收） |
+| 集成（真实异步 + 轮询） | `integration/statistics/AsyncRebuildConsistencyIntegrationTest` | 3 | 真实异步最终一致窗口（THRESHOLD/AUTO，AUTO 写路径 `retryCount ∈ {1,2}`）、任务状态/TTL、并发重复触发无去重但最终收敛无重复行（直接摘要重建仅允许死锁牺牲者 `DeadlockLoserDataAccessException` 且每轮至少一次成功提交、无重复/残留行；并发恶意任务 `retryCount ∈ {1,2}` 由重试吸收） |
 | 集成（`@MockBean` 故障注入，同步执行器） | `integration/statistics/AsyncRebuildFailureIntegrationTest` | 2 | 统计重建抛异常：主流程已提交、缓存已清、日志含 `projectId`/动作/异常、THRESHOLD 无任务键、AUTO 任务 `FAILED(retryCount=2)`、摘要缺失时接口回退实时口径正确 |
 
 测试夹具：`src/test/resources/db/statistics-fixtures.sql` + `statistics-fixtures-cleanup.sql`，固定 ID 段 **9300+**（标准/指标 9301–9303、小组 9311–9314、项目 9301 THRESHOLD [6.00,24.00] / 9302 AUTO、评分记录 9301–9318、合成评审用户 9301）；`@Sql` 每方法前重建，`@AfterEach` 按外键顺序清理并删除 9300+ Redis 键（`project:statistics:9301/9302`、`project:malicious:rebuild:task:9301/9302`、`scoring:record:page:93*`、`scoring:overview:user:*`）。每个测试类独立于既有评分测试（9001+）与认证测试（9005+/DB 独立）ID 段。
@@ -104,10 +104,10 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-stats TEST_DB=gameeval_w3_stats RED
   -Dtest='StatisticsSummaryConsistencyIntegrationTest,StatisticsCacheConsistencyIntegrationTest,MaliciousRuleIntegrationTest,AsyncRebuildConsistencyIntegrationTest,AsyncRebuildFailureIntegrationTest,StatisticsCacheKeyContractTest,MaliciousRebuildTaskContractTest'
 # → Tests run: 46, Failures: 0, Errors: 0, Skipped: 0；BUILD SUCCESS（日志 .work/w3-stats-run4.log）
 
-# 全量验证（隔离库 gameeval_w3_stats + Redis DB 6）
-REPO_DIR=/root/gameeval-sys/.work/wt-backend-stats TEST_DB=gameeval_w3_stats REDIS_DB=6 \
+# 全量验证（B08 分支当前堆叠基线：含既有与其它已合入维护分支测试；隔离测试库 gameeval_test + Redis DB 1）
+REPO_DIR=/root/gameeval-sys/.work/fix/backend-b08 \
   /root/gameeval-sys/.work/run-be-tests.sh clean verify
-# → Tests run: 235, Failures: 0, Errors: 0, Skipped: 0；JaCoCo 门禁通过；BUILD SUCCESS（日志 .work/w3-stats-verify.log）
+# → Tests run: 280, Failures: 0, Errors: 0, Skipped: 0；JaCoCo 门禁通过；BUILD SUCCESS（日志 .work/pr-logs/fix-backend-b08-verify.log）
 ```
 
 ## 6. 发现的问题与修复状态
@@ -130,7 +130,7 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-stats TEST_DB=gameeval_w3_stats RED
 
 ### 6.2 未修复 / 已知限制（如实记录，不计为已修复）
 
-1. **并发重算死锁（未修）**：统一项目的并发摘要重建未做去重/互斥或重试；多个事务同时 `DELETE`+`INSERT` 摘要表可触发 MariaDB `DeadlockLoserDataAccessException`（实测：4 个并发 AUTO 触发，日志 `.work/w3-stats-run3.log` 第 9817 行等）。AUTO 写路径会同时触发“评分 afterCommit 统计异步重建”和“恶意任务同步摘要重建”，存在并发窗口。当前缓解：恶意任务 2 次重试可吸收瞬时死锁（`B08-ASYNC-03` 实测最终 `SUCCESS`，`retryCount` 可为 2）；但 `rebuildProjectStatisticsSummaryAsync` 本身无重试，失败仅日志。**未修原因**：需要跨实例的项目级互斥（如项目行锁/分布式锁）或事务外重试设计，涉及 `ProjectMapper` 新增锁定查询或引入锁组件，超出本次允许的最小改动范围；建议另开 Issue。测试中 `B08-ASYNC-03` 已明确标注该限制并断言“最终收敛 + 重试吸收”。
+1. **并发重算死锁（未修）**：统一项目的并发摘要重建未做去重/互斥或重试；多个事务同时 `DELETE`+`INSERT` 摘要表可触发 MariaDB `DeadlockLoserDataAccessException`（实测：4 个并发 AUTO 触发，日志 `.work/w3-stats-run3.log` 第 9817 行等）。AUTO 写路径会同时触发“评分 afterCommit 统计异步重建”和“恶意任务同步摘要重建”，存在并发窗口。当前缓解：恶意任务 2 次重试可吸收瞬时死锁（`B08-ASYNC-02` AUTO 写路径与 `B08-ASYNC-03` 并发恶意任务均断言 `retryCount ∈ {1,2}`、任务 `SUCCESS` 且摘要/标志收敛）；但 `rebuildProjectStatisticsSummaryAsync` 本身无重试，失败仅日志。**未修原因**：需要跨实例的项目级互斥（如项目行锁/分布式锁）或事务外重试设计，涉及 `ProjectMapper` 新增锁定查询或引入锁组件，超出本次允许的最小改动范围；建议另开 Issue。测试中 `B08-ASYNC-03` 已明确标注该限制：并发**直接**调用摘要重建时仅允许 `DeadlockLoserDataAccessException`（其余异常一律失败），并断言每轮至少一次重建成功提交、全部调用结束后摘要与 oracle 一致且无重复/残留行，不掩盖“无互斥/无重试”缺陷。
 2. **统计汇总重建无独立任务状态/重试/HTTP 手动入口**：THRESHOLD 写路径的摘要重建失败无任务键（`B08-FAIL-01` 断言 `taskStatus` 为 null），只能查日志；恢复依赖后续触发或应用内调用服务方法，无运维 API。建议后续增加任务状态键与受 `super_admin` 保护的手工重建端点。
 3. **任务去重**：恶意重算无去重/合并，重复触发会各自完整执行，任务状态为最后写入者（`last-writer-wins`）；最终状态收敛但不保证线性化顺序。`B08-ASYNC-03` 验证了 4 次并发触发最终收敛、无重复摘要行。
 4. **删除评分**：业务无删除评分接口，删除后的摘要刷新只能由 DB 级删除 + 重算验证（B08-STAT-06）。
