@@ -1,5 +1,7 @@
 package com.eval.gameeval.interceptor;
 
+import com.eval.gameeval.mapper.UserMapper;
+import com.eval.gameeval.models.entity.User;
 import com.eval.gameeval.util.RedisToken;
 import jakarta.annotation.Resource;
 import jakarta.servlet.FilterChain;
@@ -24,6 +26,9 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
 
     @Resource
     private RedisToken redisToken;
+
+    @Resource
+    private UserMapper userMapper;
 
     @Override
     protected void doFilterInternal(
@@ -88,17 +93,27 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
     private void processAuthentication(String authorization) {
         String token = authorization.substring(7);
 
-        if (redisToken.validateToken(token)) {
-            Long userId = redisToken.getUserIdByToken(token);
-            String role = redisToken.getRoleByToken(token);
-            if (userId != null) {
-                setAuthentication(userId, role);
-            } else {
-                log.warn("User ID not found for token");
-            }
-        } else {
+        // getUserIdByToken 已校验 JWT 签名、会话存在性、黑名单与 tokenVersion。
+        Long userId = redisToken.getUserIdByToken(token);
+        if (userId == null) {
             log.debug("Invalid token");
+            return;
         }
+
+        // 每次请求以数据库中的启用状态与角色为准：用户被停用/删除后旧会话立即失效，
+        // 即使会话未被清理或数据库被直接修改；同时避免使用过期的 JWT 角色声明。
+        User user;
+        try {
+            user = userMapper.selectById(userId);
+        } catch (RuntimeException e) {
+            log.error("Failed to load authenticated user: userId={}", userId, e);
+            return;
+        }
+        if (user == null || Boolean.FALSE.equals(user.getIsEnabled()) || Boolean.TRUE.equals(user.getIsDeleted())) {
+            log.debug("Authenticated user disabled or missing: userId={}", userId);
+            return;
+        }
+        setAuthentication(userId, user.getRole());
     }
 
     private String resolveSseQueryToken(HttpServletRequest request) {
@@ -127,7 +142,15 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
 
     private boolean isSseStreamRequest(HttpServletRequest request) {
         String uri = request.getRequestURI();
-        return uri != null && uri.contains("/admin/monitor/stream");
+        if (uri == null) {
+            return false;
+        }
+        String contextPath = request.getContextPath();
+        String path = uri;
+        if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
+            path = uri.substring(contextPath.length());
+        }
+        return "/admin/monitor/stream".equals(path);
     }
 
     private void setAuthentication(Long userId, String role) {

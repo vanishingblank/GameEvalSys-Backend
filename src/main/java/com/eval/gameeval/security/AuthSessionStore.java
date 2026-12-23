@@ -58,6 +58,8 @@ public class AuthSessionStore {
         values.put("userId", userId);
         values.put("username", username);
         values.put("role", role);
+        // 记录会话创建时的 tokenVersion，供刷新时校验（tokenVersion 变更后旧会话不可续期）
+        values.put("tokenVersion", String.valueOf(getTokenVersion(userId)));
         if (ip != null && !ip.trim().isEmpty()) {
             values.put("ip", ip);
         }

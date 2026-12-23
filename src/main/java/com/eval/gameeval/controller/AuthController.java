@@ -1,6 +1,5 @@
 package com.eval.gameeval.controller;
 
-import com.eval.gameeval.aspect.LogRecord;
 import com.eval.gameeval.models.DTO.User.LoginMetaDTO;
 import com.eval.gameeval.models.DTO.User.LoginRequestDTO;
 import com.eval.gameeval.models.DTO.User.RefreshRequestDTO;
@@ -10,6 +9,7 @@ import com.eval.gameeval.models.VO.RouteNodeVO;
 import com.eval.gameeval.models.VO.RefreshResponseVO;
 import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.models.VO.SessionInfoVO;
+import com.eval.gameeval.security.ClientIpResolver;
 import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.IAuthService;
 import com.eval.gameeval.util.IpLocationService;
@@ -52,9 +52,10 @@ public class AuthController {
     private CurrentUserContext currentUserContext;
     @Resource
     private IpLocationService ipLocationService;
+    @Resource
+    private ClientIpResolver clientIpResolver;
 
     @PostMapping("/login")
-    @LogRecord(value = "用户登录", module = "Auth")
     public ResponseEntity<ResponseVO<LoginResponseVO>> login(
             @Valid @RequestBody LoginRequestDTO loginRequest,
             HttpServletRequest request,
@@ -80,7 +81,6 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    @LogRecord(value = "用户登出", module = "Auth")
     public ResponseEntity<ResponseVO<Void>> logout(
             @RequestHeader("Authorization") String authorization,
             HttpServletResponse httpServletResponse){
@@ -91,7 +91,6 @@ public class AuthController {
     }
 
     @PostMapping("/refresh")
-    @LogRecord(value = "刷新Token", module = "Auth")
     public ResponseEntity<ResponseVO<RefreshResponseVO>> refresh(
             @Valid @RequestBody RefreshRequestDTO request,
             @CookieValue(value = "${auth.refresh-cookie.name:refreshToken}", required = false) String refreshToken,
@@ -138,44 +137,15 @@ public class AuthController {
     }
 
     private LoginMetaDTO buildLoginMeta(HttpServletRequest request) {
-        String ip = extractClientIp(request);
+        String ip = clientIpResolver.resolve(request);
         String userAgent = request.getHeader("User-Agent");
         String device = buildDevice(userAgent);
         String loginLocation = ipLocationService.lookup(ip);
+        log.debug("Login client IP resolved: {}", ip);
         return new LoginMetaDTO()
                 .setIp(ip)
                 .setDevice(device)
                 .setLoginLocation(loginLocation);
-    }
-
-    private String extractClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        String ip = extractFirstIp(forwarded);
-        if (ip != null) {
-            log.info("Extracted client IP from X-Forwarded-For: {}", ip);
-            return ip;
-        }
-        ip = extractFirstIp(request.getHeader("X-Real-IP"));
-        if (ip != null) {
-            log.info("Extracted client IP from X-Real-IP: {}", ip);
-            return ip;
-        }
-        log.info("Using client IP from request.getRemoteAddr(): {}", request.getRemoteAddr());
-        return request.getRemoteAddr();
-    }
-
-    private String extractFirstIp(String headerValue) {
-        if (headerValue == null) {
-            return null;
-        }
-        String[] parts = headerValue.split(",");
-        for (String part : parts) {
-            String candidate = part.trim();
-            if (!candidate.isEmpty() && !"unknown".equalsIgnoreCase(candidate)) {
-                return candidate;
-            }
-        }
-        return null;
     }
 
     private String buildDevice(String userAgent) {

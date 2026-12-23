@@ -101,6 +101,10 @@ public class AuthServiceImpl implements IAuthService{
             if (user == null){
                 return ResponseVO.unauthorized("用户名或密码错误");
             }
+            // 账号被禁用或逻辑删除时拒绝登录（与用户名不存在返回相同提示，避免账号枚举）
+            if (Boolean.FALSE.equals(user.getIsEnabled()) || Boolean.TRUE.equals(user.getIsDeleted())) {
+                return ResponseVO.unauthorized("用户名或密码错误");
+            }
             // 2. 验证密码
 //            if(Objects.equals(loginRequest.getPassword(), user.getPassword()))
 //                {
@@ -269,8 +273,8 @@ public class AuthServiceImpl implements IAuthService{
             String sid = request.getSid();
 
             if (!authSessionStore.matchRefreshToken(sid, refreshToken)) {
-                authSessionStore.deleteSession(sid);
-                authSessionStore.deleteRefresh(sid);
+                // 重放/错误 refresh token：撤销该 sid 对应会话并清理用户在线索引
+                clearSessionState(sid, resolveSessionUserId(sid));
                 return ResponseVO.unauthorized("Refresh Token无效");
             }
 
@@ -280,17 +284,31 @@ public class AuthServiceImpl implements IAuthService{
             }
 
             Long userId = Long.parseLong(session.get("userId").toString());
-            String username = String.valueOf(session.get("username"));
-            String role = String.valueOf(session.get("role"));
+            // 会话存在不代表账号仍可用：每次刷新都以数据库状态为准。
+            User currentUser = userMapper.selectById(userId);
+            if (currentUser == null
+                    || Boolean.FALSE.equals(currentUser.getIsEnabled())
+                    || Boolean.TRUE.equals(currentUser.getIsDeleted())) {
+                clearSessionState(sid, userId);
+                return ResponseVO.unauthorized("会话已失效");
+            }
+            String username = currentUser.getUsername();
+            String role = currentUser.getRole();
+
+            long currentTokenVersion = authSessionStore.getTokenVersion(userId);
+            if (readSessionTokenVersion(session) != currentTokenVersion) {
+                // tokenVersion 已变更（如改密/角色变更/强制下线）：旧会话不可继续刷新
+                clearSessionState(sid, userId);
+                return ResponseVO.unauthorized("会话已失效");
+            }
 
             String jti = tokenUtil.generateToken();
-            long tokenVersion = authSessionStore.getTokenVersion(userId);
             Map<String, Object> claims = new HashMap<>();
             claims.put("username", username);
             claims.put("role", role);
             claims.put("sid", sid);
             claims.put("type", "access");
-            claims.put("tokenVersion", tokenVersion);
+            claims.put("tokenVersion", currentTokenVersion);
 
             String accessToken = jwtTokenService.generateAccessToken(
                     claims,
@@ -298,6 +316,8 @@ public class AuthServiceImpl implements IAuthService{
                     jti
             );
                 long accessExpEpochSeconds = buildAccessExpEpochSeconds();
+                // 轮换后旧 access token 立即失效（旧 refresh token 已由 saveRefresh 覆盖）。
+                blacklistSessionAccess(session);
                 authSessionStore.updateAccessInfo(sid, jti, accessExpEpochSeconds);
 
             String newRefreshToken = tokenUtil.generateToken();
@@ -379,6 +399,9 @@ public class AuthServiceImpl implements IAuthService{
             }
 
             Map<Object, Object> session = authSessionStore.getSession(sid);
+            if (isProtectedSuperAdminSession(currentUser, targetUserId)) {
+                return ResponseVO.forbidden("无权操作超级管理员会话");
+            }
             blacklistSessionAccess(session);
 
             authSessionStore.deleteSession(sid);
@@ -408,6 +431,9 @@ public class AuthServiceImpl implements IAuthService{
             User targetUser = userMapper.selectById(targetUserId);
             if (targetUser == null) {
                 return ResponseVO.notFound("用户不存在");
+            }
+            if (isProtectedSuperAdminSession(currentUser, targetUserId)) {
+                return ResponseVO.forbidden("无权操作超级管理员会话");
             }
 
             Set<String> sids = authSessionStore.getUserSessions(targetUserId);
@@ -666,7 +692,11 @@ public class AuthServiceImpl implements IAuthService{
         if (currentUserId == null) {
             return null;
         }
-        return userMapper.selectById(currentUserId);
+        User user = userMapper.selectById(currentUserId);
+        if (user == null || Boolean.FALSE.equals(user.getIsEnabled()) || Boolean.TRUE.equals(user.getIsDeleted())) {
+            return null;
+        }
+        return user;
     }
 
     private SessionSummary getCachedSessionSummary(Long userId) {
@@ -790,6 +820,17 @@ public class AuthServiceImpl implements IAuthService{
             return false;
         }
         return "super_admin".equals(user.getRole()) || "admin".equals(user.getRole());
+    }
+
+    private boolean isProtectedSuperAdminSession(User operator, Long targetUserId) {
+        if (operator == null || targetUserId == null) {
+            return false;
+        }
+        if ("super_admin".equals(operator.getRole())) {
+            return false;
+        }
+        User targetUser = userMapper.selectById(targetUserId);
+        return targetUser != null && "super_admin".equals(targetUser.getRole());
     }
 
         private List<String> buildRoles(String role) {
@@ -960,6 +1001,54 @@ public class AuthServiceImpl implements IAuthService{
 
     private long buildAccessExpEpochSeconds() {
         return Instant.now().plusSeconds(jwtTokenService.getAccessSeconds()).getEpochSecond();
+    }
+
+    /**
+     * 清理被撤销/失效的会话，并同步清理用户会话索引与在线统计缓存。
+     */
+    private void clearSessionState(String sid, Long userId) {
+        if (sid != null) {
+            authSessionStore.deleteSession(sid);
+            authSessionStore.deleteRefresh(sid);
+        }
+        if (userId != null) {
+            authSessionStore.removeUserSession(userId, sid);
+            authSessionStore.rebuildUserOnlineIndex(userId);
+            clearSessionSummaryCache(userId);
+        }
+    }
+
+    private Long resolveSessionUserId(String sid) {
+        if (sid == null) {
+            return null;
+        }
+        try {
+            Map<Object, Object> existing = authSessionStore.getSession(sid);
+            if (existing == null || existing.isEmpty() || existing.get("userId") == null) {
+                return null;
+            }
+            return Long.parseLong(existing.get("userId").toString());
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private long readSessionTokenVersion(Map<Object, Object> session) {
+        if (session == null) {
+            return 0L;
+        }
+        Object raw = session.get("tokenVersion");
+        if (raw == null) {
+            return 0L;
+        }
+        if (raw instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            return Long.parseLong(raw.toString());
+        } catch (NumberFormatException e) {
+            return 0L;
+        }
     }
 
     private void blacklistSessionAccess(Map<Object, Object> session) {

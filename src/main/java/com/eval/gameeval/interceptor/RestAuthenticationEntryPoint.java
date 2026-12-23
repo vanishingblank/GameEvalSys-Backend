@@ -63,6 +63,11 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
         }
 
         String lookupPath = resolveLookupPath(request);
+        // Actuator 端点由独立的 EndpointHandlerMapping 处理，不在 RequestMappingHandlerMapping 中。
+        // 该命名空间在 SecurityConfig 中受 super_admin 保护，未认证时统一按 401 拒绝。
+        if (lookupPath.equals("/actuator") || lookupPath.startsWith("/actuator/")) {
+            return true;
+        }
         String httpMethod = request.getMethod();
         boolean pathMatched = false;
         for (RequestMappingInfo info : requestMappingHandlerMapping.getHandlerMethods().keySet()) {
@@ -123,4 +128,3 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
         return legacyCondition != null && !legacyCondition.getMatchingPatterns(lookupPath).isEmpty();
     }
 }
-

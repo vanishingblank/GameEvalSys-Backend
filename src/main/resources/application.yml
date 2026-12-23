@@ -68,6 +68,10 @@ server:
   port: 8080
 
 app:
+  security:
+    # 仅当直连对端属于这些网段时才信任 X-Forwarded-For / X-Real-IP（默认回环 + 私网，适配 Docker/LXC nginx）；
+    # 若后端可能被不可信内网直达，请通过 APP_SECURITY_TRUSTED_PROXIES 收窄为仅反代地址。
+    trusted-proxies: ${APP_SECURITY_TRUSTED_PROXIES:127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
   version: ${APP_VERSION:0.0.1-SNAPSHOT}
   time-zone: ${APP_TIME_ZONE:Asia/Shanghai}
   monitor:

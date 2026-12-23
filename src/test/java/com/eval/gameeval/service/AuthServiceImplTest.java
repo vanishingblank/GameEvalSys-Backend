@@ -94,6 +94,7 @@ class AuthServiceImplTest {
         user.setUsername("tester");
         user.setRole("admin");
         user.setPassword("encoded");
+        user.setIsEnabled(true);
 
         LoginRequestDTO loginRequest = new LoginRequestDTO();
         loginRequest.setUsername("tester");
@@ -126,6 +127,7 @@ class AuthServiceImplTest {
         String refreshToken = loginResponse.getData().getRefreshToken();
         when(authSessionStore.matchRefreshToken(refreshRequest.getSid(), refreshToken)).thenReturn(true);
         when(authSessionStore.getSession(refreshRequest.getSid())).thenReturn(session);
+        when(userMapper.selectById(1L)).thenReturn(user);
         when(jwtTokenService.generateAccessToken(ArgumentMatchers.anyMap(), ArgumentMatchers.anyString(), ArgumentMatchers.anyString()))
                 .thenReturn("new-access-token");
         when(jwtTokenService.getAccessExpireTime()).thenReturn(LocalDateTime.now().plusHours(4));

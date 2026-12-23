@@ -81,6 +81,18 @@ public class UserServiceImpl implements IUserService {
 
             for (UserCreateDTO.UserDTO userDTO : request.getUsers()) {
                 try {
+                    // 角色白名单校验，并禁止普通管理员创建超级管理员（与 updateUser 的防越权规则一致）
+                    if (!isValidRole(userDTO.getRole())) {
+                        errors.add("用户名 " + userDTO.getUsername() + " 创建失败: 无效的角色");
+                        continue;
+                    }
+                    if ("admin".equals(currentUser.getRole()) && "super_admin".equals(userDTO.getRole())) {
+                        log.warn("管理员尝试创建超级管理员被拒绝: operator={}, targetUsername={}",
+                                currentUserId, userDTO.getUsername());
+                        errors.add("用户名 " + userDTO.getUsername() + " 创建失败: 无权创建超级管理员");
+                        continue;
+                    }
+
                     // 检查用户名是否已存在
                     Integer count = userMapper.countByUsername(userDTO.getUsername());
                     if (count != null && count > 0) {

@@ -564,6 +564,21 @@ public class ProjectServiceImpl implements IProjectService {
                 return ResponseVO.unauthorized("Token无效");
             }
 
+            // 1.0 归属校验：管理员可查看任意项目；其他角色只能查看已分配（project_scorer）的项目
+            User currentUser = userMapper.selectById(currentUserId);
+            if (currentUser == null) {
+                return ResponseVO.unauthorized("Token无效");
+            }
+            boolean isAdmin = "super_admin".equals(currentUser.getRole()) || "admin".equals(currentUser.getRole());
+            if (!isAdmin) {
+                boolean assigned = scorerMapper.selectByProjectId(projectId).stream()
+                        .anyMatch(scorer -> currentUserId.equals(scorer.getUserId()));
+                if (!assigned) {
+                    log.warn("用户无权查看项目详情: userId={}, projectId={}", currentUserId, projectId);
+                    return ResponseVO.forbidden("权限不足");
+                }
+            }
+
             // 1.1 兜底纠偏项目状态并触发缓存失效闭环
             reconcileProjectStatuses("getProjectDetail");
 
@@ -1140,7 +1155,6 @@ public class ProjectServiceImpl implements IProjectService {
         }
     }
 }
-
 
 
 
