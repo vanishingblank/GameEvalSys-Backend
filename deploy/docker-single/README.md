@@ -74,12 +74,14 @@ docker compose logs -f backend
 docker compose ps
 
 # 数据库：表数量、Flyway 历史、事件与调度器
+# 必须显式选择默认库（传入 "$MARIADB_DATABASE"，对应 .env 的 DB_NAME，默认 gameeval）；
+#   未选库时查询 flyway_schema_history 会报 ERROR 1046 No database selected
 # 预期（应用启动后）：tables_in_gameeval=21（20 张业务表 + flyway_schema_history）；
 #   历史表含 1 BASELINE 与 2 SQL；事件 update_project_status 存在；@@event_scheduler=1
-docker compose exec mariadb sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "
-  SELECT COUNT(*) AS tables_in_gameeval FROM information_schema.tables WHERE table_schema=\"gameeval\";
+docker compose exec mariadb sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE" -e "
+  SELECT COUNT(*) AS tables_in_gameeval FROM information_schema.tables WHERE table_schema=DATABASE();
   SELECT installed_rank, version, description, type, success FROM flyway_schema_history ORDER BY installed_rank;
-  SHOW EVENTS FROM gameeval;
+  SHOW EVENTS;
   SELECT @@event_scheduler;"'
 
 # Redis：持久化配置与持久化状态

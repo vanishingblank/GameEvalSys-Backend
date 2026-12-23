@@ -96,7 +96,7 @@ mariadb -uroot -p < deploy/shared/mariadb/01-schema.sql
 
 ### 3. 配置应用
 
-开发默认配置在 `src/main/resources/application.yml`，**仓库不包含真实凭据**；所有敏感项与连接信息通过环境变量覆盖（默认值仅用于本地开发）：
+开发默认配置在 `src/main/resources/application.yml`，**当前配置不包含真实凭据**；所有敏感项与连接信息通过环境变量覆盖（默认值仅用于本地开发）。公开历史提交/旧版文档中出现过的凭据已脱敏，但**旧口令必须由仓库所有者/运维在对应环境轮换**，文档脱敏不等于轮换完成（见 [backup-restore.md](./docs/operations/backup-restore.md) §7）：
 
 | 环境变量 | 默认值（本地） | 说明 |
 |---|---|---|
