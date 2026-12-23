@@ -1,5 +1,6 @@
 package com.eval.gameeval.config;
 
+import com.eval.gameeval.interceptor.RequestIdFilter;
 import java.util.Arrays;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
@@ -21,7 +22,9 @@ public class CorsConfig implements WebMvcConfigurer {
             registry.addMapping("/**")
                     .allowedOriginPatterns("*")
                     .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                    // allowedHeaders("*") 已允许 X-Request-Id；响应中显式暴露，便于前端读取错误请求的 requestId
                     .allowedHeaders("*")
+                    .exposedHeaders(RequestIdFilter.HEADER_NAME)
                     .allowCredentials(true)
                     .maxAge(3600);
             return;
@@ -31,6 +34,8 @@ public class CorsConfig implements WebMvcConfigurer {
                 .allowedOrigins(origins)
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
+                // 仅新增暴露请求 ID 响应头；允许来源/方法/凭据策略保持不变（G06-B #35）
+                .exposedHeaders(RequestIdFilter.HEADER_NAME)
                 .allowCredentials(true)
                 .maxAge(3600);
     }
