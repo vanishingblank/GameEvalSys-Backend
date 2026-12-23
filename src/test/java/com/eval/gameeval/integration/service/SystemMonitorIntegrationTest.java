@@ -6,6 +6,7 @@ import com.eval.gameeval.service.ISystemMonitorService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.util.List;
 
@@ -22,6 +23,9 @@ class SystemMonitorIntegrationTest extends BaseIntegrationTest {
 
     @Resource
     private ISystemMonitorService systemMonitorService;
+
+    @Value("${spring.data.redis.database:1}")
+    private int expectedRedisDatabase;
 
     @Test
     @DisplayName("IT-MON-02: 数据源健康检查 - 应返回连接池状态")
@@ -44,7 +48,8 @@ class SystemMonitorIntegrationTest extends BaseIntegrationTest {
         assertThat(redis.getStatus()).isIn("UP", "DOWN");
         assertThat(redis.getHost()).isNotBlank();
         assertThat(redis.getPort()).isPositive();
-        assertThat(redis.getDatabase()).isEqualTo(1);
+        // 测试可通过 SPRING_DATA_REDIS_DATABASE / REDIS_DB 使用隔离库，断言应跟随配置而非写死 1
+        assertThat(redis.getDatabase()).isEqualTo(expectedRedisDatabase);
         assertThat(redis.getTimeoutMillis()).isEqualTo(3000L);
     }
 

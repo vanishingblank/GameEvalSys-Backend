@@ -10,7 +10,6 @@ import org.springframework.stereotype.Component;
 
 
 import java.lang.reflect.Method;
-import java.util.Arrays;
 
 
 @Component
@@ -43,7 +42,7 @@ public class LogAspect {
             // 记录方法开始
             log.info("【{}】{} - 方法开始执行: {}.{}，参数: {}",
                     module, operation, className, methodName,
-                    Arrays.toString(joinPoint.getArgs()));
+                    SensitiveDataMasker.mask(joinPoint.getArgs()));
 
             // 执行方法
             Object result = joinPoint.proceed();
@@ -54,7 +53,7 @@ public class LogAspect {
 
             log.info("【{}】{} - 方法执行完成: {}.{}，耗时: {}ms，返回值: {}",
                     module, operation, className, methodName,
-                    duration, result);
+                    duration, SensitiveDataMasker.mask(result));
 
             return result;
 

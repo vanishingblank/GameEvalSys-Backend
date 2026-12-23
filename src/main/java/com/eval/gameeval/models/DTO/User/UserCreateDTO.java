@@ -3,6 +3,7 @@ package com.eval.gameeval.models.DTO.User;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -34,6 +35,7 @@ public class UserCreateDTO implements Serializable {
         private String name;
 
         @NotNull(message = "角色不能为空")
+        @Pattern(regexp = "^(super_admin|admin|scorer|normal)$", message = "角色不正确")
         private String role;
 
         private Boolean isEnabled = true;

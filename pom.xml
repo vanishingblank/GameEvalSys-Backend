@@ -242,13 +242,12 @@
                                 <rule>
                                     <element>BUNDLE</element>
                                     <limits>
-                                        <!-- B01 基线：恢复 verify 门禁时实测行覆盖约 13%。
-                                             当前最低门禁先设为 0.10，防止覆盖率继续回退；
-                                             目标仍为 0.30，随 B02–B05/B08 的测试补充逐步上调。 -->
+                                        <!-- B01 基线实测行覆盖约 13%，曾临时降至 0.10 解除阻塞；
+                                             B02–B05 补充测试后行覆盖已超过 30%，现恢复原有 30% 行覆盖门禁并保持不低于该水平。 -->
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.10</minimum>
+                                            <minimum>0.30</minimum>
                                         </limit>
                                     </limits>
                                 </rule>
