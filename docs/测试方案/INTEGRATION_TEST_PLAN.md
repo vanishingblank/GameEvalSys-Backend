@@ -38,22 +38,24 @@
 
 在 `src/test/resources/application-test.yml` 中配置测试环境：
 
+> 以下为本地隔离测试环境示例（`deploy/test` 默认端口 13306/16380，实际以环境变量覆盖）；口令为占位符，**禁止提交真实凭据**。
+
 ```yaml
 spring:
   datasource:
     driver-class-name: org.mariadb.jdbc.Driver
-    url: jdbc:mariadb://localhost:3306/gameeval_test?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
+    url: jdbc:mariadb://127.0.0.1:13306/gameeval_test?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai
     username: root
-    password: root123456
+    password: <test-db-password>
     hikari:
       minimum-idle: 2
       maximum-pool-size: 5
 
   data:
     redis:
-      host: localhost
-      port: 6379
-      password: redis123456
+      host: 127.0.0.1
+      port: 16380
+      password: <test-redis-password>
       database: 1
       timeout: 3000ms
       lettuce:

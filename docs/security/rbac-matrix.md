@@ -12,7 +12,7 @@
 | --- | --- |
 | 已修复（经测试确认） | 14 项（F1–F14）：管理端接口越权收紧、项目详情归属、项目统计/导出越权、admin 创建 super_admin 提权、会话禁用/角色/tokenVersion、refresh 旧 token 轮换与重放清理、admin 踢 super_admin、CORS 预检、登录/用户管理日志泄露、未知路由 404 响应体不一致、代理 IP 伪造、Actuator 未认证状态码、测试 Redis DB 硬编码 |
 | 已确认无问题 | 四角色 `/auth/**` 自助接口、`/projects/authorized` 与 `/projects/{id}/groups`、`/projects/{id}/records` 归属、提交记录数据隔离、401/403 安全层状态码、登录失败提示不可枚举、Cookie 属性与响应体不泄露 refreshToken、刷新令牌哈希存储 |
-| 接受风险 / 设计取舍 | 严格单次 refresh 轮换（多标签并发刷新可能触发重登）、管理员可查看/踢其他管理员会话、admin 可重置非 super_admin 管理员密码、SSE 查询参数令牌、CORS 配置化、JWT/文件回执默认占位密钥需部署覆盖、登录无限流 |
+| 接受风险 / 设计取舍 | 严格单次 refresh 轮换（多标签并发刷新可能触发重登）、管理员可查看/踢其他管理员会话、admin 可重置非 super_admin 管理员密码、SSE 查询参数令牌、CORS 配置化、IP 审计可信范围（含反代下私网客户端被当作可信代理跳过）、认证阶段 DB 异常 fail-closed 返回 401（未改为 5xx）、JWT/文件回执默认占位密钥需部署覆盖、登录无限流 |
 | 未验证 / 未修改（非本任务范围或需另开 issue） | `endProject` 结束后 `reconcileProjectStatuses` 可能按 `end_date` 回写状态、`MenuServiceImpl`/`ReviewerGroupServiceImpl` 服务层直调仍沿用旧角色判断（HTTP 层已收紧）、登录暴力破解限流、JWT 密钥轮换、生产部署实际 env 配置 |
 
 > 全量测试结果：`Tests run: 115, Failures: 0, Errors: 0, Skipped: 0`（`BUILD SUCCESS`；隔离库 `gameeval_test_auth` + Redis DB 3）。
@@ -56,6 +56,7 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 | 场景 | HTTP 状态 | 响应体 | 处理位置 |
 | --- | --- | --- | --- |
 | 未认证访问需认证接口（含 `/admin/**`、`/actuator/**`、SSE） | 401 | `{"code":401,"message":"未登录或登录已过期","data":null}` | `RestAuthenticationEntryPoint` |
+| 受保护接口在认证阶段加载用户时 DB 异常（`TokenAuthenticationFilter` 捕获，不建立认证） | 401 | 同未认证 401 结构 | `TokenAuthenticationFilter`（fail-closed）→ `RestAuthenticationEntryPoint`；见 §10 第 13 项 |
 | 未认证访问未知路由 | 404 | `{"code":404,"message":"资源不存在","data":null}` | `RestAuthenticationEntryPoint`（路由存在性判断） |
 | 已认证但角色不足（`SecurityConfig` 拒绝） | 403 | `{"code":403,"message":"权限不足，禁止访问","data":null}` | `RestAccessDeniedHandler` |
 | 已认证访问未知路由 | 404 | `{"code":404,"message":"资源不存在","data":null}` | `NotFoundExceptionAdvice` + `NotFoundFilter` |
@@ -253,6 +254,7 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
   2. remote 可信 → 解析 `X-Forwarded-For` 链，**从右向左**跳过可信代理，返回第一个非可信地址（nginx `$proxy_add_x_forwarded_for` 把真实客户端追加在右侧，客户端伪造的左侧值被忽略）；
   3. 无 XFF 时回退 `X-Real-IP`；非法/`unknown`/带端口/方括号 IPv6 规范化处理，绝不对非法字符串做 DNS 解析；
   4. 整条链均为可信代理时取最左端。
+- **反代场景残余风险**：默认信任全部私网段；若真实客户端本身位于私网（如办公网/VPN 用户），其地址在 XFF 从右向左扫描时会被当作可信代理跳过，最终可能取到最左端（客户端可伪造）的值，导致审计 IP/位置不准确。该风险**仅影响登录审计 IP/位置，不影响认证与授权**；需要精确审计时，应将 `app.security.trusted-proxies` 收窄为仅实际 nginx 地址/网段，不要包含客户端所在私网段。
 - 生产建议：若后端可能被不可信内网客户端直达，将 `app.security.trusted-proxies` 收窄为仅 nginx 地址（如 `10.0.0.5/32` 或 `172.18.0.0/16`）。
 - nginx 侧保持 `proxy_set_header X-Real-IP $remote_addr;` 与 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` 即可；无需前端改动。
 
@@ -312,17 +314,20 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 3. **admin 可重置非 super_admin 用户密码**（含其他 admin）：既有 `updateUser` 行为，未改动；如需要更细粒度（仅 super_admin 可重置 admin 密码），需产品确认后另行收紧。
 4. **SSE `accessToken` 查询参数**：EventSource 无法自定义请求头，仅精确 `/admin/monitor/stream` 且 super_admin 可用；URL 可能进入 nginx/代理访问日志。建议部署时对该路径日志脱敏或禁用查询串访问日志；本次未改变该兼容机制。
 5. **CORS `*` 配置**：`app.cors.allowed-origins=*` 会以 `allowedOriginPatterns("*")` + 凭据运行；默认和部署模板为白名单，禁止生产使用 `*`。
-6. **IP 审计可信范围**：默认信任私网段（适配 Docker/LXC nginx）。若后端端口对内网不可信客户端直接开放，可通过 `app.security.trusted-proxies` 收窄；伪造头仅影响登录审计 IP/位置，不影响认证与授权。
+6. **IP 审计可信范围**：默认信任私网段（适配 Docker/LXC nginx）。若后端端口对内网不可信客户端直接开放，可通过 `app.security.trusted-proxies` 收窄；伪造头仅影响登录审计 IP/位置，不影响认证与授权。**反代场景**：若真实客户端本身在私网，默认信任私网段会把它当作可信代理跳过，XFF 最左端（可能为客户端伪造值）可能被保留；同样仅影响审计 IP/位置，需要精确审计时应将可信代理收窄为仅反代地址/网段。
 7. **Cookie 默认 `SameSite=None; Secure` + Path `/api/v1/auth/refresh`**：匹配当前 nginx `/api/v1` 去前缀部署；本地 HTTP 调试需关闭 Secure 或走 HTTPS 反代；同源部署可将 `AUTH_REFRESH_COOKIE_SAME_SITE=Lax` 降低 CSRF 面。
 8. **JWT 默认占位密钥**：`application.yml` 的 `JWT_SECRET` 默认值为占位符；生产必须通过环境变量覆盖（既有部署要求，本次未验证实际环境）。`FILE_RECEIPT_SECRET` 同理。
 9. **登录/刷新无限流**：本次未引入暴力破解限流/锁定（超出本 issue 范围）；建议后续在网关或应用层增加。
 10. **`endProject` 与状态兜底**：测试中发现 `POST /projects/{id}/end` 只把 `status` 置为 `ended`、未调整 `end_date`，随后 `reconcileProjectStatuses` 会按 `end_date`（未来）把状态回写为 `ongoing`。这是既有项目状态逻辑问题，**非认证/授权问题**，未在本任务修改；建议另开 issue 处理（如结束项目时同步 `end_date` 或让手动结束不可被兜底覆盖）。
 11. **服务层直调残留**：`ReviewerGroupServiceImpl` 的 list/detail 无角色校验、`MenuServiceImpl` 的 `isAdmin` 允许 admin、`GroupServiceImpl.getAllGroups` 允许 scorer；HTTP 层已由 `SecurityConfig` 收紧，但直接调用服务层不受保护。当前无其它入口，记录为纵深防御待改进项（本次不改服务逻辑以免扩大变更面）。
 12. **`submissions` 未限制仅 normal 提交**：管理员/评审也可作为提交人，属既有行为；若产品要求仅学生提交，需另行确认。
+13. **认证阶段 DB 异常采用 fail-closed 401（未改为 5xx）**：`TokenAuthenticationFilter` 在认证阶段查询 `sys_user` 遇到 DB 异常时记录错误日志并放弃建立认证（`SecurityContext` 为空，测试 `TokenAuthenticationFilterTest#databaseExceptionDoesNotAuthenticate`）；受保护接口随后由 `RestAuthenticationEntryPoint` 统一返回与未认证相同的 401，而不是 5xx。**后果**：数据库短暂不可用时，已登录用户可能被前端按“登录失效”清理本地会话，数据库恢复后需要重新登录（期间业务读写同样会失败）；好处是认证状态不确定时默认拒绝、不泄露内部错误，并保持前端既有 401 处理契约。这是有意的 fail-closed 取舍，本次确认保留、**不改为 5xx**；若后续需要区分“会话失效”与“依赖故障”，可评估返回 5xx/`retryable` 并同步前端避免误清会话（需前后端协同，另行设计）。
 
 ## 11. 未验证 / 未覆盖
 
 - 真实生产 nginx/LXC 环境下的 Cookie Path/Secure/SameSite 行为与 HTTPS 配置（本次使用 MockMvc + 测试库验证逻辑；部署拓扑由 nginx 配置决定）。
+- 真实 nginx 反代下客户端位于私网时的 XFF 解析结果与审计 IP 准确性（默认信任私网段会跳过私网客户端，见 §6.4/§10.6；仅影响审计与位置，不影响鉴权）。
+- DB 短暂故障时认证 fail-closed 401 对前端会话清理/重新登录体验的实际影响（§10.13；“不建立认证”有单元测试，未做真实 DB 故障注入）。
 - 生产 `APP_CORS_ALLOWED_ORIGINS`、`AUTH_REFRESH_COOKIE_*`、`JWT_SECRET`、`FILE_RECEIPT_SECRET` 实际取值。
 - 多标签并发 refresh 的真实浏览器行为（服务端语义已测试；前端串行化逻辑由前端任务验证）。
 - 登录/刷新暴力破解限流、审计日志集中收集与告警。
@@ -401,3 +406,10 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-auth TEST_DB=gameeval_test_auth RED
 | `service/impl/ProjectServiceImpl.java` | `getProjectDetail` 管理员或 `project_scorer` 归属校验 |
 | `service/impl/UserServiceImpl.java` + `models/DTO/User/UserCreateDTO.java` | 创建用户角色白名单 + admin 不可创建 super_admin |
 | `docs/security/rbac-matrix.md`（本文件） | 权限矩阵与审计结论 |
+
+## 13. Wave 3 补充（2026-12-23）
+
+- F07-B（#33）：OpenAPI 文档路径仅 `ROLE_super_admin`；`OPENAPI_ENABLED=false` 关闭生成/UI（404）；契约快照 `docs/api/openapi.json` 由 `OpenApiContractTest` 在 `clean verify` 校验。
+- G06-B（#35）：`RequestIdFilter` 先于安全链为所有响应写入 `X-Request-Id` 与 MDC；CORS 暴露该头；未改动响应体与既有 401/403/404 结构。
+- B08（#32）：统计/缓存一致性测试见 `docs/operations/statistics-consistency.md`；并发摘要重建死锁为已知未修项。
+- B09（#26 / PR #44）：补充认证阶段 DB 异常 fail-closed 401（未改为 5xx）与反代下私网客户端 IP 审计风险说明（仅文档澄清，未改安全行为）。

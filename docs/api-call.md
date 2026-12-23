@@ -632,6 +632,7 @@
   - 该模块仅超级管理员可见。
   - 用于在后台查看数据库、Redis、JVM、主机资源和最近告警日志的轻量级状态。
   - 返回配置摘要时会自动脱敏，不返回密码明文。
+  - 响应示例中的主机名/IP/端口为演示数据（数据库地址为本地隔离环境示例，如 `127.0.0.1:13306`），不代表真实环境；实际值以部署配置为准。
 
 ##### 1.5.5.1 查询监控总览
 
@@ -648,7 +649,7 @@
       "generatedAt": "2026-05-08 10:00:00",
       "overview": {
         "hostName": "gameeval-prod-01",
-        "hostAddress": "10.10.10.21",
+        "hostAddress": "192.0.2.10",
         "serverPort": 8080,
         "timeZone": "Asia/Shanghai",
         "appVersion": "1.4.2",
@@ -668,7 +669,7 @@
         "status": "UP",
         "message": "连接正常",
         "jdbcType": "mariadb",
-        "jdbcUrlMasked": "jdbc:mariadb://172.30.165.41:10306/gameeval_test",
+        "jdbcUrlMasked": "jdbc:mariadb://127.0.0.1:13306/gameeval_test",
         "driverClassName": "org.mariadb.jdbc.Driver",
         "usernameMasked": "r***t",
         "activeConnections": 1,
@@ -720,9 +721,9 @@
         "diskUsagePercent": 50.0
       },
       "config": {
-        "datasourceUrlMasked": "jdbc:mariadb://172.30.165.41:10306/gameeval_test",
-        "datasourceHost": "172.30.165.41",
-        "datasourcePort": 10306,
+        "datasourceUrlMasked": "jdbc:mariadb://127.0.0.1:13306/gameeval_test",
+        "datasourceHost": "127.0.0.1",
+        "datasourcePort": 13306,
         "datasourceDatabase": "gameeval_test",
         "datasourceDriverClassName": "org.mariadb.jdbc.Driver",
         "datasourceUsernameMasked": "r***t",
@@ -903,7 +904,7 @@
         "name": "新用户01",
         "role": "scorer",
         "isEnabled": true,
-        "password": "qwert123",
+        "password": "<user-password>",
         "reviewerGroupIds": [1, 2, 6]
       }
     ]

@@ -209,9 +209,10 @@ X-Request-Id: cors-probe-0001
 ## 6. 构建版本、部署版本与数据库 Schema 版本现状
 
 - **构建/部署版本**：`app.version`（`APP_VERSION` 环境变量，默认 `0.0.1-SNAPSHOT`）在 `/admin/monitor/overview.appVersion` 返回；`deploy/docker-single` 与 `deploy/lxc-multi-ct/ct-backend` 的 compose 已透传 `APP_VERSION`。生产发布时应把 `APP_VERSION` 设为发布标签/提交（具体以部署记录与镜像标签为准）；仓库当前**未**生成 `git commit`/`build-info` 字段，也未将其放入监控响应。
-- **数据库 Schema 版本**：由 Flyway 管理（`V1__baseline_schema.sql` 基线、`V2__upgrade_from_legacy_deploy_schema.sql` 旧部署升级；`spring.flyway` 配置见 `application.yml`）。查询方式：
+- **数据库 Schema 版本**：由 Flyway 管理（`V1__baseline_schema.sql` 基线、`V2__upgrade_from_legacy_deploy_schema.sql` 旧部署升级；`spring.flyway` 配置见 `application.yml`）。查询前**必须先选择数据库**（连接时指定库名如 `mariadb -D gameeval` / `mariadb ... gameeval`，或在语句前执行 `USE gameeval;`）；否则 MariaDB 会报 `ERROR 1046 (3D000): No database selected`。查询方式：
 
   ```sql
+  USE gameeval;
   SELECT installed_rank, version, description, type, success, installed_on
   FROM flyway_schema_history
   ORDER BY installed_rank;

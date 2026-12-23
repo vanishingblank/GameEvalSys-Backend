@@ -310,10 +310,12 @@
 
 | 组件 | 配置 |
 |------|------|
-| 数据库 | MariaDB, `jdbc:mariadb://172.30.165.41:10306/gameeval_test` |
-| Redis | `172.30.165.41:6379`, database 1 |
+| 数据库 | MariaDB, `jdbc:mariadb://127.0.0.1:13306/gameeval_test`（本地隔离环境示例，实际以环境变量覆盖） |
+| Redis | `127.0.0.1:16380`, database 1（本地隔离环境示例，实际以环境变量覆盖） |
 | 连接池 | Hikari, max=5, min-idle=2 |
 | 缓存调度 | `enabled: false`（避免干扰测试） |
+
+> 上表为本地隔离测试环境示例（`deploy/test` 默认端口 13306/16380）；真实凭据不得写入仓库，请通过环境变量/本地 `.env` 注入。
 
 ---
 
@@ -425,7 +427,7 @@ mvn verify
 |------|------|------|
 | ⚠️ | `AuthServiceImplTest`（现有） | 预存在的6个测试失败（非本次引入） |
 | ⚠️ | `SystemMonitorIntegrationTest` | 需要真实数据库和 Redis 环境 |
-| ⚠️ | `application.yml` | 数据库密码 `root123456` 在版本控制中 |
+| ⚠️ | `application.yml` | 数据库密码曾以明文配置在版本控制中（历史问题；当前已改为环境变量注入，旧口令需轮换） |
 
 ### 8.3 改进建议
 
