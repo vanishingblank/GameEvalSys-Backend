@@ -401,3 +401,9 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-auth TEST_DB=gameeval_test_auth RED
 | `service/impl/ProjectServiceImpl.java` | `getProjectDetail` 管理员或 `project_scorer` 归属校验 |
 | `service/impl/UserServiceImpl.java` + `models/DTO/User/UserCreateDTO.java` | 创建用户角色白名单 + admin 不可创建 super_admin |
 | `docs/security/rbac-matrix.md`（本文件） | 权限矩阵与审计结论 |
+
+## 13. Wave 3 补充（2026-12-23）
+
+- F07-B（#33）：OpenAPI 文档路径仅 `ROLE_super_admin`；`OPENAPI_ENABLED=false` 关闭生成/UI（404）；契约快照 `docs/api/openapi.json` 由 `OpenApiContractTest` 在 `clean verify` 校验。
+- G06-B（#35）：`RequestIdFilter` 先于安全链为所有响应写入 `X-Request-Id` 与 MDC；CORS 暴露该头；未改动响应体与既有 401/403/404 结构。
+- B08（#32）：统计/缓存一致性测试见 `docs/operations/statistics-consistency.md`；并发摘要重建死锁为已知未修项。
