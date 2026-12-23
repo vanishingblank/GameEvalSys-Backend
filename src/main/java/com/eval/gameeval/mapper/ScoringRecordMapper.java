@@ -32,6 +32,50 @@ public interface ScoringRecordMapper {
             @Param("userId") Long userId
     );
 
+    /**
+     * 锁定读：按唯一键查询评分主记录（读取最新已提交版本，不受 REPEATABLE READ 快照影响）。
+     *
+     * <p>与 {@link #lockProjectGroupForUpdate} 配合，保证同一评分用户对同一项目-小组的
+     * 首次提交/修改被串行化：后到事务等待行锁释放后能读到先到事务已提交的记录，从而转为修改。</p>
+     */
+    @Select("SELECT id, project_id AS projectId, group_info_id AS groupInfoId, user_id AS userId, " +
+            "total_score AS totalScore, is_malicious AS isMalicious, create_time AS createTime, update_time AS updateTime " +
+            "FROM scoring_record " +
+            "WHERE project_id = #{projectId} AND group_info_id = #{groupInfoId} AND user_id = #{userId} " +
+            "FOR UPDATE")
+    ScoringRecord selectByUniqueKeyForUpdate(
+            @Param("projectId") Long projectId,
+            @Param("groupInfoId") Long groupInfoId,
+            @Param("userId") Long userId
+    );
+
+    /**
+     * 锁定项目-小组关联行，用于串行化同一项目下同一小组的所有评分写入（首次提交与修改）。
+     *
+     * <p>锁顺序：先锁 project_group 行，再锁/写 scoring_record 与其明细，避免首次提交时
+     * InnoDB 唯一索引 gap lock 互等造成死锁；不同小组、不同项目之间互不阻塞。</p>
+     *
+     * @return 关联记录 ID；关联不存在时返回 null
+     */
+    @Select("SELECT id FROM project_group WHERE project_id = #{projectId} AND group_info_id = #{groupInfoId} FOR UPDATE")
+    Long lockProjectGroupForUpdate(
+            @Param("projectId") Long projectId,
+            @Param("groupInfoId") Long groupInfoId
+    );
+
+    /**
+     * 锁定读：查询指定项目-小组下所有评分记录的总分（读取最新已提交数据），
+     * 用于 AUTO 规则事务内重算当前记录的恶意标记。
+     */
+    @Select("SELECT id AS recordId, user_id AS userId, total_score AS totalScore, is_malicious AS isMalicious, " +
+            "create_time AS scoreTime " +
+            "FROM scoring_record WHERE project_id = #{projectId} AND group_info_id = #{groupId} " +
+            "ORDER BY user_id ASC FOR UPDATE")
+    List<Map<String, Object>> selectGroupScoresForUpdate(
+            @Param("projectId") Long projectId,
+            @Param("groupId") Long groupId
+    );
+
     @Select("<script>" +
             "SELECT id, project_id AS projectId, group_info_id AS groupInfoId, user_id AS userId, " +
             "total_score AS totalScore, is_malicious AS isMalicious, create_time AS createTime, update_time AS updateTime " +

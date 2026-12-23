@@ -1,5 +1,6 @@
 package com.eval.gameeval.models.VO;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -27,6 +28,7 @@ public class ResponseVO<T> implements Serializable {
      * 401: 未授权
      * 403: 权限不足
      * 404: 资源不存在
+     * 409: 并发冲突（可重试）
      * 500: 服务器错误
      */
     private Integer code;
@@ -40,6 +42,15 @@ public class ResponseVO<T> implements Serializable {
      * 响应数据
      */
     private T data;
+
+    /**
+     * 是否可安全重试（仅冲突类响应会显式返回；为空时不在 JSON 中输出，保持既有响应结构兼容）。
+     *
+     * <p>约定：code=409 且 retryable=true 表示同一请求可以安全重试（评分提交为幂等 upsert，
+     * 重试不会产生重复记录）；retryable=false 表示需要刷新/修正数据后再操作。</p>
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean retryable;
 
     /**
      * 构造方法
@@ -111,5 +122,26 @@ public class ResponseVO<T> implements Serializable {
      */
     public static <T> ResponseVO<T> notFound(String message) {
         return new ResponseVO<>(404, message, null);
+    }
+
+    /**
+     * 并发冲突响应（默认可重试）
+     *
+     * <p>返回 HTTP 200 + 业务码 409，与评分接口既有“HTTP 200 + 业务码”的错误返回风格保持一致；
+     * 调用方可通过 {@code code=409} 与 {@code retryable} 判断是否重试。</p>
+     */
+    public static <T> ResponseVO<T> conflict(String message) {
+        return conflict(message, true);
+    }
+
+    /**
+     * 并发冲突响应
+     *
+     * @param retryable 同一请求是否可以安全重试
+     */
+    public static <T> ResponseVO<T> conflict(String message, boolean retryable) {
+        ResponseVO<T> response = new ResponseVO<>(409, message, null);
+        response.setRetryable(retryable);
+        return response;
     }
 }
