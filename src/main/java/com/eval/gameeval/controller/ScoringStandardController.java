@@ -11,12 +11,14 @@ import com.eval.gameeval.models.VO.ScoringStandardVO;
 import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.IScoringStandardService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @Slf4j
+@Tag(name = "scoring-standards", description = "打分标准与指标管理（写操作与概览仅 admin/super_admin）")
 @RestController
 @RequestMapping("/scoring-standards")
 public class ScoringStandardController {

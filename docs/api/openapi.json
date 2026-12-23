@@ -1,0 +1,5727 @@
+{
+  "components" : {
+    "schemas" : {
+      "AdminOnlineUserQueryDTO" : {
+        "properties" : {
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "keyWords" : {
+            "type" : "string"
+          },
+          "onlineOnly" : {
+            "type" : "boolean"
+          },
+          "page" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "size" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "AuthProfileVO" : {
+        "properties" : {
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "permissions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "roles" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CategoryDTO" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "indicators" : {
+            "items" : {
+              "$ref" : "#/components/schemas/IndicatorDTO"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
+      "CategoryVO" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "indicators" : {
+            "items" : {
+              "$ref" : "#/components/schemas/IndicatorVO"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "sort" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ConfigVO" : {
+        "properties" : {
+          "cacheSchedulerEnabled" : {
+            "type" : "boolean"
+          },
+          "datasourceDatabase" : {
+            "type" : "string"
+          },
+          "datasourceDriverClassName" : {
+            "type" : "string"
+          },
+          "datasourceHost" : {
+            "type" : "string"
+          },
+          "datasourcePort" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "datasourceUrlMasked" : {
+            "type" : "string"
+          },
+          "datasourceUsernameMasked" : {
+            "type" : "string"
+          },
+          "redisDatabase" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "redisHost" : {
+            "type" : "string"
+          },
+          "redisPoolMaxActive" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "redisPoolMaxIdle" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "redisPoolMaxWaitMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "redisPoolMinIdle" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "redisPort" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "redisTimeoutMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "serverPort" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "timeZone" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DataSourceVO" : {
+        "properties" : {
+          "activeConnections" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "driverClassName" : {
+            "type" : "string"
+          },
+          "idleConnections" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "jdbcType" : {
+            "type" : "string"
+          },
+          "jdbcUrlMasked" : {
+            "type" : "string"
+          },
+          "maximumPoolSize" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "minimumIdle" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "threadsAwaitingConnection" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalConnections" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "usernameMasked" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupAddToProjectDTO" : {
+        "properties" : {
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "projectId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "groupId", "projectId" ],
+        "type" : "object"
+      },
+      "GroupAverageVO" : {
+        "properties" : {
+          "abnormalCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "averageScore" : {
+            "type" : "number"
+          },
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "groupName" : {
+            "type" : "string"
+          },
+          "normalizedAverageScore" : {
+            "type" : "number"
+          },
+          "processedAverageScore" : {
+            "type" : "number"
+          },
+          "rawAverageScore" : {
+            "type" : "number"
+          },
+          "sampleSize" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "validSampleSize" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupBatchCreateDTO" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "endIndex" : {
+            "pattern" : "^\\d*$",
+            "type" : "string"
+          },
+          "isEnabled" : {
+            "format" : "int32",
+            "maximum" : 1,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "prefixName" : {
+            "type" : "string"
+          },
+          "startIndex" : {
+            "pattern" : "^\\d+$",
+            "type" : "string"
+          }
+        },
+        "required" : [ "name", "prefixName", "startIndex" ],
+        "type" : "object"
+      },
+      "GroupBatchCreateVO" : {
+        "properties" : {
+          "list" : {
+            "items" : {
+              "$ref" : "#/components/schemas/GroupItemVO"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupCreateDTO" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "isEnabled" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
+      "GroupIndicatorStatisticsVO" : {
+        "properties" : {
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "groupName" : {
+            "type" : "string"
+          },
+          "indicatorAverage" : {
+            "items" : {
+              "$ref" : "#/components/schemas/IndicatorAverageVO"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupItemVO" : {
+        "properties" : {
+          "createTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "isEnabled" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "updateTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupOverviewVO" : {
+        "properties" : {
+          "activeGroups" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "avgGroupSize" : {
+            "type" : "number"
+          },
+          "totalGroups" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalMembers" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupPageVO" : {
+        "properties" : {
+          "list" : {
+            "items" : {
+              "$ref" : "#/components/schemas/GroupVO"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupQueryDTO" : {
+        "properties" : {
+          "keyWords" : {
+            "type" : "string"
+          },
+          "page" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupUpdateDTO" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "isEnabled" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "name" ],
+        "type" : "object"
+      },
+      "GroupVO" : {
+        "properties" : {
+          "createTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "isEnabled" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "projectId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "relationId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "updateTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "HealthVO" : {
+        "properties" : {
+          "datasourceStatus" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "overallStatus" : {
+            "type" : "string"
+          },
+          "redisStatus" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "IndicatorAverageVO" : {
+        "properties" : {
+          "abnormalCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "averageScore" : {
+            "type" : "number"
+          },
+          "indicatorId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "indicatorName" : {
+            "type" : "string"
+          },
+          "normalizedAverageScore" : {
+            "type" : "number"
+          },
+          "processedAverageScore" : {
+            "type" : "number"
+          },
+          "rawAverageScore" : {
+            "type" : "number"
+          },
+          "sampleSize" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalAbnormalCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "validSampleSize" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "IndicatorDTO" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "maxScore" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "minScore" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "maxScore", "minScore", "name" ],
+        "type" : "object"
+      },
+      "IndicatorVO" : {
+        "properties" : {
+          "categoryId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "maxScore" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "minScore" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "JvmVO" : {
+        "properties" : {
+          "daemonThreadCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "gcCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "gcTimeMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "heapCommittedBytes" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "heapMaxBytes" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "heapUsedBytes" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "nonHeapCommittedBytes" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "nonHeapUsedBytes" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "peakThreadCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "threadCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "LogVO" : {
+        "properties" : {
+          "content" : {
+            "type" : "string"
+          },
+          "level" : {
+            "type" : "string"
+          },
+          "time" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LoginRequestDTO" : {
+        "properties" : {
+          "password" : {
+            "maxLength" : 100,
+            "minLength" : 6,
+            "type" : "string"
+          },
+          "username" : {
+            "maxLength" : 50,
+            "minLength" : 3,
+            "pattern" : "^[a-zA-Z0-9_]{3,50}$",
+            "type" : "string"
+          }
+        },
+        "required" : [ "password", "username" ],
+        "type" : "object"
+      },
+      "LoginResponseVO" : {
+        "properties" : {
+          "expireTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "sid" : {
+            "type" : "string"
+          },
+          "token" : {
+            "type" : "string"
+          },
+          "userInfo" : {
+            "$ref" : "#/components/schemas/UserInfoVO"
+          }
+        },
+        "type" : "object"
+      },
+      "MenuSqlVO" : {
+        "properties" : {
+          "fullSql" : {
+            "type" : "string"
+          },
+          "generatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "menuCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "sql" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MenuUpsertDTO" : {
+        "properties" : {
+          "componentCode" : {
+            "type" : "string"
+          },
+          "hidden" : {
+            "type" : "boolean"
+          },
+          "icon" : {
+            "type" : "string"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "menuCode" : {
+            "type" : "string"
+          },
+          "menuType" : {
+            "type" : "string"
+          },
+          "parentId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "path" : {
+            "type" : "string"
+          },
+          "roleCodes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "routeName" : {
+            "type" : "string"
+          },
+          "sortNum" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "menuCode", "menuType", "path", "routeName", "title" ],
+        "type" : "object"
+      },
+      "MenuVO" : {
+        "properties" : {
+          "componentCode" : {
+            "type" : "string"
+          },
+          "hidden" : {
+            "type" : "boolean"
+          },
+          "icon" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "isDeleted" : {
+            "type" : "boolean"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "menuCode" : {
+            "type" : "string"
+          },
+          "menuType" : {
+            "type" : "string"
+          },
+          "parentId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "path" : {
+            "type" : "string"
+          },
+          "roleCodes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "routeName" : {
+            "type" : "string"
+          },
+          "sortNum" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OnlineUserOverviewVO" : {
+        "properties" : {
+          "activeSessionCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "disabledUserCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "onlineUserCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalUsers" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OnlineUserPageVO" : {
+        "properties" : {
+          "list" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OnlineUserVO"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OnlineUserVO" : {
+        "properties" : {
+          "device" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "ip" : {
+            "type" : "string"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "lastActiveAt" : {
+            "type" : "string"
+          },
+          "lastLoginAt" : {
+            "type" : "string"
+          },
+          "loginLocation" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "onlineCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OsVO" : {
+        "properties" : {
+          "availableProcessors" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "diskFreeBytes" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "diskTotalBytes" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "diskUsagePercent" : {
+            "type" : "number"
+          },
+          "diskUsedBytes" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "freePhysicalMemoryBytes" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "memoryUsagePercent" : {
+            "type" : "number"
+          },
+          "osArch" : {
+            "type" : "string"
+          },
+          "osName" : {
+            "type" : "string"
+          },
+          "osVersion" : {
+            "type" : "string"
+          },
+          "processCpuLoadPercent" : {
+            "type" : "number"
+          },
+          "systemCpuLoadPercent" : {
+            "type" : "number"
+          },
+          "totalPhysicalMemoryBytes" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "usedPhysicalMemoryBytes" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OverviewVO" : {
+        "properties" : {
+          "appVersion" : {
+            "type" : "string"
+          },
+          "hostAddress" : {
+            "type" : "string"
+          },
+          "hostName" : {
+            "type" : "string"
+          },
+          "javaVendor" : {
+            "type" : "string"
+          },
+          "javaVersion" : {
+            "type" : "string"
+          },
+          "serverPort" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "startTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "timeZone" : {
+            "type" : "string"
+          },
+          "uptimeMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "uptimeText" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PlatformStatisticsVO" : {
+        "properties" : {
+          "averageScoreTrend" : {
+            "items" : {
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "dates" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "projectTrend" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "scoreTrend" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ProjectCreateDTO" : {
+        "properties" : {
+          "allowSubmission" : {
+            "type" : "boolean"
+          },
+          "description" : {
+            "maxLength" : 1000,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "enableAiScoring" : {
+            "type" : "boolean"
+          },
+          "enableResubmit" : {
+            "type" : "boolean"
+          },
+          "endDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "groupIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "maxItems" : 2147483647,
+            "minItems" : 1,
+            "type" : "array"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "maliciousRuleType" : {
+            "pattern" : "^(AUTO|THRESHOLD)$",
+            "type" : "string"
+          },
+          "maliciousScoreLower" : {
+            "type" : "number"
+          },
+          "maliciousScoreUpper" : {
+            "type" : "number"
+          },
+          "name" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "reviewerGroupId" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "standardId" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "startDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "submissionEndDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "submissionFileTypes" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "submissionMaxSize" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "submissionPptMaxSize" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "submissionPptTypes" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "submissionRequired" : {
+            "type" : "boolean"
+          },
+          "submissionStartDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "required" : [ "endDate", "groupIds", "name", "reviewerGroupId", "standardId", "startDate" ],
+        "type" : "object"
+      },
+      "ProjectCreateVO" : {
+        "properties" : {
+          "allowSubmission" : {
+            "type" : "boolean"
+          },
+          "createTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "creatorId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "enableAiScoring" : {
+            "type" : "boolean"
+          },
+          "enableResubmit" : {
+            "type" : "boolean"
+          },
+          "endDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "groupIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "maliciousRuleType" : {
+            "type" : "string"
+          },
+          "maliciousScoreLower" : {
+            "type" : "number"
+          },
+          "maliciousScoreUpper" : {
+            "type" : "number"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "reviewerGroupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "scorerIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "standardId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "startDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "submissionEndDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "submissionFileTypes" : {
+            "type" : "string"
+          },
+          "submissionMaxSize" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "submissionPptMaxSize" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "submissionPptTypes" : {
+            "type" : "string"
+          },
+          "submissionRequired" : {
+            "type" : "boolean"
+          },
+          "submissionStartDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updateTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProjectOverviewVO" : {
+        "properties" : {
+          "endedProjects" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "notStartedProjects" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "ongoingProjects" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalProjects" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ProjectPageVO" : {
+        "properties" : {
+          "list" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProjectVO"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ProjectQueryDTO" : {
+        "properties" : {
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "keyWords" : {
+            "type" : "string"
+          },
+          "page" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProjectStatisticsVO" : {
+        "properties" : {
+          "groupAverage" : {
+            "items" : {
+              "$ref" : "#/components/schemas/GroupAverageVO"
+            },
+            "type" : "array"
+          },
+          "indicatorAverage" : {
+            "items" : {
+              "$ref" : "#/components/schemas/IndicatorAverageVO"
+            },
+            "type" : "array"
+          },
+          "scorerDistribution" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ScorerDistributionVO"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ProjectUpdateDTO" : {
+        "properties" : {
+          "allowSubmission" : {
+            "type" : "boolean"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "enableAiScoring" : {
+            "type" : "boolean"
+          },
+          "enableResubmit" : {
+            "type" : "boolean"
+          },
+          "endDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "groupIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "maliciousRuleType" : {
+            "pattern" : "^(AUTO|THRESHOLD)$",
+            "type" : "string"
+          },
+          "maliciousScoreLower" : {
+            "type" : "number"
+          },
+          "maliciousScoreUpper" : {
+            "type" : "number"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "scorerIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "standardId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "startDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "submissionEndDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "submissionFileTypes" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "submissionMaxSize" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "submissionPptMaxSize" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "submissionPptTypes" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "submissionRequired" : {
+            "type" : "boolean"
+          },
+          "submissionStartDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProjectVO" : {
+        "properties" : {
+          "allowSubmission" : {
+            "type" : "boolean"
+          },
+          "createTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "creatorId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "enableAiScoring" : {
+            "type" : "boolean"
+          },
+          "enableResubmit" : {
+            "type" : "boolean"
+          },
+          "endDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "groupIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "maliciousRuleType" : {
+            "type" : "string"
+          },
+          "maliciousScoreLower" : {
+            "type" : "number"
+          },
+          "maliciousScoreUpper" : {
+            "type" : "number"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "scorerIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "standardId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "startDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "submissionEndDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "submissionFileTypes" : {
+            "type" : "string"
+          },
+          "submissionMaxSize" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "submissionPptMaxSize" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "submissionPptTypes" : {
+            "type" : "string"
+          },
+          "submissionRequired" : {
+            "type" : "boolean"
+          },
+          "submissionStartDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updateTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RedisVO" : {
+        "properties" : {
+          "database" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "host" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "ping" : {
+            "type" : "string"
+          },
+          "poolMaxActive" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "poolMaxIdle" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "poolMaxWaitMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "poolMinIdle" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "port" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "timeoutMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "RefreshRequestDTO" : {
+        "properties" : {
+          "sid" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "sid" ],
+        "type" : "object"
+      },
+      "RefreshResponseVO" : {
+        "properties" : {
+          "expireTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "sid" : {
+            "type" : "string"
+          },
+          "token" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOAuthProfileVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/AuthProfileVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOConfigVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ConfigVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVODataSourceVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/DataSourceVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOGroupBatchCreateVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GroupBatchCreateVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOGroupIndicatorStatisticsVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GroupIndicatorStatisticsVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOGroupOverviewVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GroupOverviewVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOGroupPageVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GroupPageVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOGroupVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GroupVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOHealthVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/HealthVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOJvmVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/JvmVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOListGroupVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/GroupVO"
+            },
+            "type" : "array"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOListLogVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LogVO"
+            },
+            "type" : "array"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOListMenuVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MenuVO"
+            },
+            "type" : "array"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOListRouteNodeVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RouteNodeVO"
+            },
+            "type" : "array"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOListSessionInfoVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SessionInfoVO"
+            },
+            "type" : "array"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOListSubmissionProjectVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SubmissionProjectVO"
+            },
+            "type" : "array"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOListUserDetailVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/UserDetailVO"
+            },
+            "type" : "array"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOListUserWithGroupVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/UserWithGroupVO"
+            },
+            "type" : "array"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOLoginResponseVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/LoginResponseVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOMenuSqlVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/MenuSqlVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOMenuVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/MenuVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOOnlineUserOverviewVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OnlineUserOverviewVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOOnlineUserPageVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OnlineUserPageVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOOsVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OsVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOOverviewVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/OverviewVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOPlatformStatisticsVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PlatformStatisticsVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOProjectCreateVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ProjectCreateVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOProjectOverviewVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ProjectOverviewVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOProjectPageVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ProjectPageVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOProjectStatisticsVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ProjectStatisticsVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOProjectVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ProjectVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVORedisVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/RedisVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVORefreshResponseVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/RefreshResponseVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOReviewerGroupOverviewVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ReviewerGroupOverviewVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOReviewerGroupPageVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ReviewerGroupPageVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOReviewerGroupVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ReviewerGroupVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOScoringOverviewVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ScoringOverviewVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOScoringRecordPageVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ScoringRecordPageVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOScoringRecordVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ScoringRecordVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOScoringStandardOverviewVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ScoringStandardOverviewVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOScoringStandardPageVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ScoringStandardPageVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOScoringStandardVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ScoringStandardVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOSubmissionHistoryPageVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/SubmissionHistoryPageVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOSubmissionRecordVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/SubmissionRecordVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOSubmissionScoreVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/SubmissionScoreVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOSystemMonitorVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/SystemMonitorVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOUserBatchOperationResultVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/UserBatchOperationResultVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOUserOverviewVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/UserOverviewVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOUserPageVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/UserPageVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOVoid" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "type" : "object"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ReviewerGroupCreateDTO" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "memberIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "memberIds", "name" ],
+        "type" : "object"
+      },
+      "ReviewerGroupInfoVO" : {
+        "properties" : {
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReviewerGroupOverviewVO" : {
+        "properties" : {
+          "activeGroups" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "avgGroupSize" : {
+            "type" : "number"
+          },
+          "totalGroups" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalMembers" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ReviewerGroupPageVO" : {
+        "properties" : {
+          "list" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReviewerGroupVO"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ReviewerGroupQueryDTO" : {
+        "properties" : {
+          "keyWords" : {
+            "type" : "string"
+          },
+          "page" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ReviewerGroupUpdateDTO" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "memberIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReviewerGroupVO" : {
+        "properties" : {
+          "createTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "creatorId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "memberIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "updateTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RouteNodeVO" : {
+        "properties" : {
+          "componentCode" : {
+            "type" : "string"
+          },
+          "hidden" : {
+            "type" : "boolean"
+          },
+          "icon" : {
+            "type" : "string"
+          },
+          "menuCode" : {
+            "type" : "string"
+          },
+          "path" : {
+            "type" : "string"
+          },
+          "permissionCodes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "roles" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "routeName" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ScoreDTO" : {
+        "properties" : {
+          "indicatorId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "score" : {
+            "type" : "number"
+          }
+        },
+        "required" : [ "indicatorId", "score" ],
+        "type" : "object"
+      },
+      "ScoreVO" : {
+        "properties" : {
+          "indicatorId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "score" : {
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "ScorerDistributionVO" : {
+        "properties" : {
+          "count" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "scoreRange" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "userName" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ScoringOverviewVO" : {
+        "properties" : {
+          "completedProjects" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "ongoingProjects" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "pendingProjects" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalProjects" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ScoringRecordCreateDTO" : {
+        "properties" : {
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "projectId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "scores" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ScoreDTO"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "groupId", "projectId", "scores" ],
+        "type" : "object"
+      },
+      "ScoringRecordPageQueryDTO" : {
+        "properties" : {
+          "isMalicious" : {
+            "format" : "int32",
+            "maximum" : 1,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "page" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ScoringRecordPageVO" : {
+        "properties" : {
+          "list" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ScoringRecordVO"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ScoringRecordQueryDTO" : {
+        "properties" : {
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "projectId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "groupId", "projectId" ],
+        "type" : "object"
+      },
+      "ScoringRecordVO" : {
+        "properties" : {
+          "createTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "isMalicious" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "projectId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "scores" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ScoreVO"
+            },
+            "type" : "array"
+          },
+          "totalScore" : {
+            "type" : "number"
+          },
+          "updateTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "userId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ScoringStandardCreateDTO" : {
+        "properties" : {
+          "categories" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CategoryDTO"
+            },
+            "type" : "array"
+          },
+          "indicators" : {
+            "items" : {
+              "$ref" : "#/components/schemas/IndicatorDTO"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
+      "ScoringStandardOverviewVO" : {
+        "properties" : {
+          "enabledStandards" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalStandards" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ScoringStandardPageVO" : {
+        "properties" : {
+          "list" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ScoringStandardVO"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ScoringStandardQueryDTO" : {
+        "properties" : {
+          "keyWords" : {
+            "type" : "string"
+          },
+          "page" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ScoringStandardUpdateDTO" : {
+        "properties" : {
+          "categories" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CategoryDTO"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ScoringStandardVO" : {
+        "properties" : {
+          "categories" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CategoryVO"
+            },
+            "type" : "array"
+          },
+          "createTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "indicators" : {
+            "items" : {
+              "$ref" : "#/components/schemas/IndicatorVO"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SessionInfoVO" : {
+        "properties" : {
+          "device" : {
+            "type" : "string"
+          },
+          "ip" : {
+            "type" : "string"
+          },
+          "lastActiveAt" : {
+            "type" : "string"
+          },
+          "loginAt" : {
+            "type" : "string"
+          },
+          "loginLocation" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "sid" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SseEmitter" : {
+        "properties" : {
+          "timeout" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SubmissionCreateDTO" : {
+        "properties" : {
+          "description" : {
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "fileHash" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "fileOriginalName" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "filePath" : {
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "fileReceipt" : {
+            "maxLength" : 4096,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "fileSize" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "pptHash" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "pptOriginalName" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "pptPath" : {
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "pptReceipt" : {
+            "maxLength" : 4096,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "pptSize" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "projectId" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "fileHash", "fileOriginalName", "filePath", "fileReceipt", "fileSize", "pptHash", "pptOriginalName", "pptPath", "pptReceipt", "pptSize", "projectId" ],
+        "type" : "object"
+      },
+      "SubmissionHistoryPageVO" : {
+        "properties" : {
+          "list" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SubmissionRecordVO"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SubmissionHistoryQueryDTO" : {
+        "properties" : {
+          "page" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "projectId" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SubmissionProjectVO" : {
+        "properties" : {
+          "allowSubmission" : {
+            "type" : "boolean"
+          },
+          "enableAiScoring" : {
+            "type" : "boolean"
+          },
+          "enableResubmit" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "submissionEndDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "submissionFileTypes" : {
+            "type" : "string"
+          },
+          "submissionMaxSize" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "submissionPptMaxSize" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "submissionPptTypes" : {
+            "type" : "string"
+          },
+          "submissionRequired" : {
+            "type" : "boolean"
+          },
+          "submissionStartDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SubmissionQueryDTO" : {
+        "properties" : {
+          "projectId" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "projectId" ],
+        "type" : "object"
+      },
+      "SubmissionRecordVO" : {
+        "properties" : {
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "fileHash" : {
+            "type" : "string"
+          },
+          "fileOriginalName" : {
+            "type" : "string"
+          },
+          "filePath" : {
+            "type" : "string"
+          },
+          "fileSize" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "finalScore" : {
+            "type" : "number"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "pptHash" : {
+            "type" : "string"
+          },
+          "pptOriginalName" : {
+            "type" : "string"
+          },
+          "pptPath" : {
+            "type" : "string"
+          },
+          "pptSize" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "projectId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "projectName" : {
+            "type" : "string"
+          },
+          "reviewComment" : {
+            "type" : "string"
+          },
+          "reviewerId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "submitCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SubmissionScoreQueryDTO" : {
+        "properties" : {
+          "submissionId" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "submissionId" ],
+        "type" : "object"
+      },
+      "SubmissionScoreVO" : {
+        "properties" : {
+          "maxScore" : {
+            "type" : "number"
+          },
+          "reviewComment" : {
+            "type" : "string"
+          },
+          "scoredAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "submissionId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalScore" : {
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "SubmissionUploadCallbackDTO" : {
+        "properties" : {
+          "fileHash" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "fileId" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "fileName" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "filePath" : {
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "fileType" : {
+            "maxLength" : 32,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "originalFileName" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "projectId" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "userId" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "fileHash", "filePath", "fileType", "originalFileName", "projectId", "size" ],
+        "type" : "object"
+      },
+      "SystemMonitorVO" : {
+        "properties" : {
+          "config" : {
+            "$ref" : "#/components/schemas/ConfigVO"
+          },
+          "datasource" : {
+            "$ref" : "#/components/schemas/DataSourceVO"
+          },
+          "generatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "health" : {
+            "$ref" : "#/components/schemas/HealthVO"
+          },
+          "jvm" : {
+            "$ref" : "#/components/schemas/JvmVO"
+          },
+          "logs" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LogVO"
+            },
+            "type" : "array"
+          },
+          "os" : {
+            "$ref" : "#/components/schemas/OsVO"
+          },
+          "overview" : {
+            "$ref" : "#/components/schemas/OverviewVO"
+          },
+          "redis" : {
+            "$ref" : "#/components/schemas/RedisVO"
+          }
+        },
+        "type" : "object"
+      },
+      "UserBatchDeleteDTO" : {
+        "properties" : {
+          "userIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "maxItems" : 100,
+            "minItems" : 1,
+            "type" : "array"
+          }
+        },
+        "required" : [ "userIds" ],
+        "type" : "object"
+      },
+      "UserBatchOperationResultVO" : {
+        "properties" : {
+          "failCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "failedIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "successCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "UserBatchQueryDTO" : {
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "maxItems" : 100,
+            "minItems" : 1,
+            "type" : "array"
+          },
+          "includeDisabled" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "ids" ],
+        "type" : "object"
+      },
+      "UserBatchStatusDTO" : {
+        "properties" : {
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "userIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "maxItems" : 100,
+            "minItems" : 1,
+            "type" : "array"
+          }
+        },
+        "required" : [ "isEnabled", "userIds" ],
+        "type" : "object"
+      },
+      "UserCreateDTO" : {
+        "properties" : {
+          "users" : {
+            "items" : {
+              "$ref" : "#/components/schemas/UserDTO"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "users" ],
+        "type" : "object"
+      },
+      "UserDTO" : {
+        "properties" : {
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "password" : {
+            "type" : "string"
+          },
+          "reviewerGroupIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "role" : {
+            "pattern" : "^(super_admin|admin|scorer|normal)$",
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "name", "password", "role", "username" ],
+        "type" : "object"
+      },
+      "UserDetailVO" : {
+        "properties" : {
+          "createTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UserInfoVO" : {
+        "properties" : {
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UserOverviewVO" : {
+        "properties" : {
+          "adminUsers" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "normalUsers" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "scorerUsers" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalUsers" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "UserPageVO" : {
+        "properties" : {
+          "list" : {
+            "items" : {
+              "$ref" : "#/components/schemas/UserVO"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "UserPasswordUpdateDTO" : {
+        "properties" : {
+          "newPassword" : {
+            "maxLength" : 100,
+            "minLength" : 6,
+            "type" : "string"
+          },
+          "oldPassword" : {
+            "maxLength" : 100,
+            "minLength" : 6,
+            "type" : "string"
+          }
+        },
+        "required" : [ "newPassword", "oldPassword" ],
+        "type" : "object"
+      },
+      "UserQueryDTO" : {
+        "properties" : {
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "keyWords" : {
+            "type" : "string"
+          },
+          "page" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "size" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "UserUpdateDTO" : {
+        "properties" : {
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "pattern" : "^.{1,50}$",
+            "type" : "string"
+          },
+          "newPassword" : {
+            "pattern" : "^.{6,100}$",
+            "type" : "string"
+          },
+          "role" : {
+            "pattern" : "^(super_admin|admin|scorer|normal)$",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UserVO" : {
+        "properties" : {
+          "createTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "reviewerGroupIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UserWithGroupVO" : {
+        "properties" : {
+          "createTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "reviewerGroups" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReviewerGroupInfoVO"
+            },
+            "type" : "array"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      }
+    },
+    "securitySchemes" : {
+      "bearerAuth" : {
+        "bearerFormat" : "JWT",
+        "description" : "通过 POST /auth/login 获取 accessToken，请求头携带 Authorization: Bearer <accessToken>",
+        "scheme" : "bearer",
+        "type" : "http"
+      }
+    }
+  },
+  "info" : {
+    "description" : "GameEvalSys 后端 REST 接口契约（由 springdoc 从 Controller / DTO / VO 自动生成）。\n\n统一响应结构 ResponseVO：{ code, message, data, retryable? }。\n- HTTP 状态码语义：401 未认证、403 权限不足、404 资源不存在（含未知路由）；\n  业务成功/失败通常返回 HTTP 200，并在 code 字段给出 200/400/401/403/404/409/500。\n- 评分并发冲突：HTTP 200 + code=409，retryable=true 表示同一请求可安全重试。\n- 认证：除 /auth/login、/auth/refresh 外，接口需要 Authorization: Bearer <accessToken>；\n  角色与路径的访问矩阵见 docs/security/rbac-matrix.md（以 SecurityConfig 为准）。\n\n本契约快照位于 docs/api/openapi.json，由 OpenApiContractTest 校验；更新方式见 docs/api/README.md。\n",
+    "title" : "GameEvalSys API",
+    "version" : "0.0.1-SNAPSHOT"
+  },
+  "openapi" : "3.0.1",
+  "paths" : {
+    "/admin/menus" : {
+      "get" : {
+        "operationId" : "listMenus",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOListMenuVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-menus" ]
+      },
+      "post" : {
+        "operationId" : "createMenu",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MenuUpsertDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOMenuSqlVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-menus" ]
+      }
+    },
+    "/admin/menus/sql" : {
+      "get" : {
+        "operationId" : "getMenuSql",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOMenuSqlVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-menus" ]
+      }
+    },
+    "/admin/menus/{id}" : {
+      "delete" : {
+        "operationId" : "deleteMenu",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOVoid"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-menus" ]
+      },
+      "get" : {
+        "operationId" : "getMenu",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOMenuVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-menus" ]
+      },
+      "put" : {
+        "operationId" : "updateMenu",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MenuUpsertDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOMenuSqlVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-menus" ]
+      }
+    },
+    "/admin/monitor/config" : {
+      "get" : {
+        "operationId" : "getConfig",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOConfigVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-monitor" ]
+      }
+    },
+    "/admin/monitor/dashboard" : {
+      "get" : {
+        "operationId" : "getDashboard",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSystemMonitorVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-monitor" ]
+      }
+    },
+    "/admin/monitor/datasource" : {
+      "get" : {
+        "operationId" : "getDataSource",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVODataSourceVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-monitor" ]
+      }
+    },
+    "/admin/monitor/health" : {
+      "get" : {
+        "operationId" : "getHealth",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOHealthVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-monitor" ]
+      }
+    },
+    "/admin/monitor/jvm" : {
+      "get" : {
+        "operationId" : "getJvm",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOJvmVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-monitor" ]
+      }
+    },
+    "/admin/monitor/logs" : {
+      "get" : {
+        "operationId" : "getLogs",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "default" : 5,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOListLogVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-monitor" ]
+      }
+    },
+    "/admin/monitor/os" : {
+      "get" : {
+        "operationId" : "getOs",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOOsVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-monitor" ]
+      }
+    },
+    "/admin/monitor/overview" : {
+      "get" : {
+        "operationId" : "getOverview",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOOverviewVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-monitor" ]
+      }
+    },
+    "/admin/monitor/redis" : {
+      "get" : {
+        "operationId" : "getRedis",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVORedisVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-monitor" ]
+      }
+    },
+    "/admin/monitor/stream" : {
+      "get" : {
+        "operationId" : "stream",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SseEmitter"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-monitor" ]
+      }
+    },
+    "/admin/online-users" : {
+      "get" : {
+        "operationId" : "getOnlineUsers",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/AdminOnlineUserQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOOnlineUserPageVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-sessions" ]
+      }
+    },
+    "/admin/online-users/overview" : {
+      "get" : {
+        "operationId" : "getOnlineUsersOverview",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "isEnabled",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "onlineOnly",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "role",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOOnlineUserOverviewVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-sessions" ]
+      }
+    },
+    "/admin/sessions" : {
+      "get" : {
+        "operationId" : "getUserSessions",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOListSessionInfoVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-sessions" ]
+      }
+    },
+    "/admin/sessions/{sid}/kick" : {
+      "post" : {
+        "operationId" : "kickSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "sid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOVoid"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-sessions" ]
+      }
+    },
+    "/admin/users/{userId}/kick-all" : {
+      "post" : {
+        "operationId" : "kickAll",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOVoid"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "admin-sessions" ]
+      }
+    },
+    "/auth/login" : {
+      "post" : {
+        "operationId" : "login",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LoginRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOLoginResponseVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "security" : [ ],
+        "tags" : [ "auth" ]
+      }
+    },
+    "/auth/logout" : {
+      "post" : {
+        "operationId" : "logout",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Authorization",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOVoid"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "auth" ]
+      }
+    },
+    "/auth/me" : {
+      "get" : {
+        "operationId" : "getCurrentUserProfile",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOAuthProfileVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "auth" ]
+      }
+    },
+    "/auth/refresh" : {
+      "post" : {
+        "operationId" : "refresh",
+        "parameters" : [ {
+          "in" : "cookie",
+          "name" : "refreshToken",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RefreshRequestDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVORefreshResponseVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "security" : [ ],
+        "tags" : [ "auth" ]
+      }
+    },
+    "/auth/routes" : {
+      "get" : {
+        "operationId" : "getCurrentUserRoutes",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOListRouteNodeVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "auth" ]
+      }
+    },
+    "/auth/sessions/me" : {
+      "get" : {
+        "operationId" : "getMySessions",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOListSessionInfoVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "auth" ]
+      }
+    },
+    "/groups" : {
+      "get" : {
+        "operationId" : "getAllGroups",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/GroupQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOGroupPageVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "groups" ]
+      },
+      "post" : {
+        "operationId" : "createGroup",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupCreateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOGroupVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "groups" ]
+      }
+    },
+    "/groups/batch-create" : {
+      "post" : {
+        "operationId" : "batchCreateGroups",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupBatchCreateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOGroupBatchCreateVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "groups" ]
+      }
+    },
+    "/groups/overview" : {
+      "get" : {
+        "operationId" : "getGroupOverview",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOGroupOverviewVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "groups" ]
+      }
+    },
+    "/groups/{groupId}" : {
+      "put" : {
+        "operationId" : "updateGroup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupUpdateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOGroupVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "groups" ]
+      }
+    },
+    "/groups/{groupId}/add-to-project" : {
+      "post" : {
+        "operationId" : "addGroupToProject",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupAddToProjectDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOGroupVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "groups" ]
+      }
+    },
+    "/projects" : {
+      "get" : {
+        "operationId" : "getProjectList",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/ProjectQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOProjectPageVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "projects" ]
+      },
+      "post" : {
+        "operationId" : "createProject",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProjectCreateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOProjectCreateVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "projects" ]
+      }
+    },
+    "/projects/authorized" : {
+      "get" : {
+        "operationId" : "getAuthorizedProjects",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/ProjectQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOProjectPageVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "projects" ]
+      }
+    },
+    "/projects/overview" : {
+      "get" : {
+        "operationId" : "getProjectOverview",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOProjectOverviewVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "projects" ]
+      }
+    },
+    "/projects/{projectId}" : {
+      "get" : {
+        "operationId" : "getProjectDetail",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOProjectVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "projects" ]
+      },
+      "put" : {
+        "operationId" : "updateProject",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProjectUpdateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOVoid"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "projects" ]
+      }
+    },
+    "/projects/{projectId}/end" : {
+      "post" : {
+        "operationId" : "endProject",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOVoid"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "projects" ]
+      }
+    },
+    "/projects/{projectId}/export" : {
+      "get" : {
+        "description" : "format=excel（默认）返回 xlsx，format=csv 返回 CSV 附件；成功时响应为二进制文件流（非 ResponseVO），文件名在 Content-Disposition 中。",
+        "operationId" : "exportProjectData",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "format",
+          "required" : false,
+          "schema" : {
+            "default" : "excel",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : { },
+              "text/csv" : { }
+            },
+            "description" : "二进制文件流（xlsx 或 csv）"
+          }
+        },
+        "summary" : "导出项目打分数据",
+        "tags" : [ "project-statistics" ]
+      }
+    },
+    "/projects/{projectId}/export/abnormal-scores" : {
+      "get" : {
+        "description" : "固定返回 xlsx 二进制文件流（非 ResponseVO），文件名在 Content-Disposition 中。",
+        "operationId" : "exportAbnormalScoringRecords",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : { }
+            },
+            "description" : "xlsx 二进制文件流"
+          }
+        },
+        "summary" : "导出项目内异常打分记录",
+        "tags" : [ "project-statistics" ]
+      }
+    },
+    "/projects/{projectId}/export/group-indicator-items" : {
+      "get" : {
+        "description" : "format=excel（默认）返回 xlsx，format=csv 返回 CSV 附件；成功时响应为二进制文件流（非 ResponseVO）。",
+        "operationId" : "exportProjectGroupIndicatorItemScores",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "format",
+          "required" : false,
+          "schema" : {
+            "default" : "excel",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : { },
+              "text/csv" : { }
+            },
+            "description" : "二进制文件流（xlsx 或 csv）"
+          }
+        },
+        "summary" : "导出项目内各小组评分汇总",
+        "tags" : [ "project-statistics" ]
+      }
+    },
+    "/projects/{projectId}/groups" : {
+      "get" : {
+        "operationId" : "getProjectGroups",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOListGroupVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "projects" ]
+      }
+    },
+    "/projects/{projectId}/records" : {
+      "get" : {
+        "operationId" : "getUserProjectRecords",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/ScoringRecordPageQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOScoringRecordPageVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "projects" ]
+      }
+    },
+    "/projects/{projectId}/statistics" : {
+      "get" : {
+        "operationId" : "getProjectStatistics",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOProjectStatisticsVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "project-statistics" ]
+      }
+    },
+    "/projects/{projectId}/statistics/groups/{groupId}" : {
+      "get" : {
+        "operationId" : "getGroupIndicatorStatistics",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOGroupIndicatorStatisticsVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "project-statistics" ]
+      }
+    },
+    "/reviewer-groups" : {
+      "get" : {
+        "operationId" : "getReviewerGroupList",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/ReviewerGroupQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOReviewerGroupPageVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "reviewer-groups" ]
+      },
+      "post" : {
+        "operationId" : "createReviewerGroup",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReviewerGroupCreateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOReviewerGroupVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "reviewer-groups" ]
+      }
+    },
+    "/reviewer-groups/overview" : {
+      "get" : {
+        "operationId" : "getReviewerGroupOverview",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOReviewerGroupOverviewVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "reviewer-groups" ]
+      }
+    },
+    "/reviewer-groups/{groupId}" : {
+      "get" : {
+        "operationId" : "getReviewerGroupDetail",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOReviewerGroupVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "reviewer-groups" ]
+      },
+      "put" : {
+        "operationId" : "updateReviewerGroup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReviewerGroupUpdateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOReviewerGroupVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "reviewer-groups" ]
+      }
+    },
+    "/scoring-standards" : {
+      "get" : {
+        "operationId" : "getStandardList",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/ScoringStandardQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOScoringStandardPageVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "scoring-standards" ]
+      },
+      "post" : {
+        "operationId" : "createStandard",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ScoringStandardCreateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOScoringStandardVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "scoring-standards" ]
+      }
+    },
+    "/scoring-standards/overview" : {
+      "get" : {
+        "operationId" : "getStandardOverview",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOScoringStandardOverviewVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "scoring-standards" ]
+      }
+    },
+    "/scoring-standards/{standardId}" : {
+      "get" : {
+        "operationId" : "getStandardDetail",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "standardId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOScoringStandardVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "scoring-standards" ]
+      },
+      "put" : {
+        "operationId" : "updateStandard",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "standardId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ScoringStandardUpdateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOVoid"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "scoring-standards" ]
+      }
+    },
+    "/scoring/overview" : {
+      "get" : {
+        "operationId" : "getScoringOverview",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOScoringOverviewVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "scoring-overview" ]
+      }
+    },
+    "/scoring/records" : {
+      "get" : {
+        "operationId" : "getScoreRecord",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/ScoringRecordQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOScoringRecordVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "scoring-records" ]
+      },
+      "post" : {
+        "operationId" : "submitScore",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ScoringRecordCreateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOScoringRecordVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "scoring-records" ]
+      }
+    },
+    "/statistics/platform" : {
+      "get" : {
+        "operationId" : "getPlatformStatistics",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOPlatformStatisticsVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "platform-statistics" ]
+      }
+    },
+    "/submissions" : {
+      "post" : {
+        "operationId" : "createSubmission",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SubmissionCreateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionRecordVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submissions" ]
+      }
+    },
+    "/submissions/callback" : {
+      "post" : {
+        "operationId" : "handleUploadCallback",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SubmissionUploadCallbackDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionRecordVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submissions" ]
+      }
+    },
+    "/submissions/my" : {
+      "get" : {
+        "operationId" : "getMySubmission",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/SubmissionQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionRecordVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submissions" ]
+      }
+    },
+    "/submissions/my/history" : {
+      "get" : {
+        "operationId" : "getMySubmissionHistory",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/SubmissionHistoryQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionHistoryPageVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submissions" ]
+      }
+    },
+    "/submissions/my/projects" : {
+      "get" : {
+        "operationId" : "getMySubmissionProjects",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOListSubmissionProjectVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submissions" ]
+      }
+    },
+    "/submissions/my/score" : {
+      "get" : {
+        "operationId" : "getMySubmissionScore",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/SubmissionScoreQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionScoreVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submissions" ]
+      }
+    },
+    "/users" : {
+      "get" : {
+        "operationId" : "getUserList",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UserQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOUserPageVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "users" ]
+      },
+      "post" : {
+        "operationId" : "createUsers",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UserCreateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOListUserWithGroupVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "users" ]
+      }
+    },
+    "/users/batch-delete" : {
+      "delete" : {
+        "operationId" : "batchDeleteUsers",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UserBatchDeleteDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOUserBatchOperationResultVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "users" ]
+      }
+    },
+    "/users/batch-query" : {
+      "post" : {
+        "operationId" : "batchQueryUsers",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UserBatchQueryDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOListUserDetailVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "users" ]
+      }
+    },
+    "/users/batch-status" : {
+      "put" : {
+        "operationId" : "batchUpdateUserStatus",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UserBatchStatusDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOUserBatchOperationResultVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "users" ]
+      }
+    },
+    "/users/me/password" : {
+      "put" : {
+        "operationId" : "updateSelfPassword",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UserPasswordUpdateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOVoid"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "users" ]
+      }
+    },
+    "/users/overview" : {
+      "get" : {
+        "operationId" : "getUserOverview",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOUserOverviewVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "users" ]
+      }
+    },
+    "/users/{userId}" : {
+      "delete" : {
+        "operationId" : "deleteUser",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOVoid"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "users" ]
+      },
+      "put" : {
+        "operationId" : "updateUser",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UserUpdateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOVoid"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "users" ]
+      }
+    }
+  },
+  "security" : [ {
+    "bearerAuth" : [ ]
+  } ],
+  "tags" : [ {
+    "description" : "动态菜单与路由配置（super_admin）",
+    "name" : "admin-menus"
+  }, {
+    "description" : "系统监控、日志与 SSE 事件流（super_admin）",
+    "name" : "admin-monitor"
+  }, {
+    "description" : "在线用户与会话管理（admin/super_admin）",
+    "name" : "admin-sessions"
+  }, {
+    "description" : "登录、登出、令牌刷新、当前用户资料与动态路由",
+    "name" : "auth"
+  }, {
+    "description" : "小组管理（admin/super_admin）",
+    "name" : "groups"
+  }, {
+    "description" : "平台维度统计（admin/super_admin）",
+    "name" : "platform-statistics"
+  }, {
+    "description" : "项目统计与导出（admin/super_admin；导出接口返回 xlsx/csv 二进制流）",
+    "name" : "project-statistics"
+  }, {
+    "description" : "项目管理与项目内评分记录",
+    "name" : "projects"
+  }, {
+    "description" : "评审组管理（admin/super_admin）",
+    "name" : "reviewer-groups"
+  }, {
+    "description" : "打分配置概览（admin/super_admin）",
+    "name" : "scoring-overview"
+  }, {
+    "description" : "评分记录提交与查询（scorer 仅能读写自己的记录）",
+    "name" : "scoring-records"
+  }, {
+    "description" : "打分标准与指标管理（写操作与概览仅 admin/super_admin）",
+    "name" : "scoring-standards"
+  }, {
+    "description" : "作品提交记录、历史与上传回调",
+    "name" : "submissions"
+  }, {
+    "description" : "用户管理（admin/super_admin；修改本人密码对所有已认证角色开放）",
+    "name" : "users"
+  } ]
+}

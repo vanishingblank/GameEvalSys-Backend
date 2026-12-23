@@ -14,6 +14,7 @@ import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.IGroupService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
  * 小组管理控制器
  */
 @Slf4j
+@Tag(name = "groups", description = "小组管理（admin/super_admin）")
 @RestController
 @RequestMapping("/groups")
 public class GroupController {

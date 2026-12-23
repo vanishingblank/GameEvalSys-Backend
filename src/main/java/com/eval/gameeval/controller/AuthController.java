@@ -14,6 +14,8 @@ import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.IAuthService;
 import com.eval.gameeval.util.IpLocationService;
 import com.eval.gameeval.util.TokenUtil;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.annotation.Resource;
@@ -30,6 +32,7 @@ import java.util.List;
 
 
 @Slf4j
+@Tag(name = "auth", description = "登录、登出、令牌刷新、当前用户资料与动态路由")
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
@@ -56,6 +59,7 @@ public class AuthController {
     private ClientIpResolver clientIpResolver;
 
     @PostMapping("/login")
+    @SecurityRequirements
     public ResponseEntity<ResponseVO<LoginResponseVO>> login(
             @Valid @RequestBody LoginRequestDTO loginRequest,
             HttpServletRequest request,
@@ -91,6 +95,7 @@ public class AuthController {
     }
 
     @PostMapping("/refresh")
+    @SecurityRequirements
     public ResponseEntity<ResponseVO<RefreshResponseVO>> refresh(
             @Valid @RequestBody RefreshRequestDTO request,
             @CookieValue(value = "${auth.refresh-cookie.name:refreshToken}", required = false) String refreshToken,

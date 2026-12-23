@@ -7,6 +7,7 @@ import com.eval.gameeval.models.VO.ScoringRecordVO;
 import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.IScoringRecordService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
  * 打分记录控制器
  */
 @Slf4j
+@Tag(name = "scoring-records", description = "评分记录提交与查询（scorer 仅能读写自己的记录）")
 @RestController
 @RequestMapping("/scoring/records")
 public class ScoringRecordController {

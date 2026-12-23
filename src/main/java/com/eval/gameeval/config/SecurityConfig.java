@@ -52,6 +52,12 @@ public class SecurityConfig {
                                 "/auth/logout",
                                 "/auth/refresh"
                         ).permitAll()
+                        // F07-B（#33）：OpenAPI 契约（/v3/api-docs）与 Swagger UI 仅超级管理员可访问；
+                        // 不需要文档的环境可通过 OPENAPI_ENABLED=false 关闭生成与 UI（此时返回 404）。
+                        .requestMatchers(
+                                "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
+                                "/swagger-ui.html", "/swagger-ui/**"
+                        ).hasAnyAuthority("ROLE_super_admin")
                         .requestMatchers("/actuator/**").hasAnyAuthority("ROLE_super_admin")
                         // 监控与菜单管理仅超级管理员
                         .requestMatchers("/admin/monitor/**").hasAnyAuthority("ROLE_super_admin")

@@ -9,11 +9,13 @@ import com.eval.gameeval.models.DTO.User.AdminOnlineUserQueryDTO;
 import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.IAuthService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+@Tag(name = "admin-sessions", description = "在线用户与会话管理（admin/super_admin）")
 @RestController
 @RequestMapping("/admin")
 public class AdminSessionController {

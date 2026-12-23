@@ -42,6 +42,18 @@
         <mariadb.version>3.3.7</mariadb.version>
         <netty.version>4.1.137.Final</netty.version>
         <jackson-bom.version>2.18.13</jackson-bom.version>
+        <!-- F07-B（#33）：OpenAPI 契约生成（/v3/api-docs + Swagger UI）。
+             springdoc 2.5.0 是官方兼容矩阵中对应 Spring Boot 3.2.x 的最新 2.5.x 版本
+             （3.2.x → 2.3.x–2.5.x；3.3.x → 2.6.x；3.4.x → 2.7.x–2.8.x；3.5.x → 2.8.x–2.10.x）。
+             传递依赖：swagger-core-jakarta 2.2.21、swagger-ui 5.13.0；Maven Central metadata 与 OSV 查询无已知公告（2026-12-23）。
+             升级注意：Boot 升到 3.3+ 需同步升到 2.6+；Boot 4.x 需改用 springdoc 3.x（Jackson 3），
+             且契约快照 docs/api/openapi.json 需按 docs/api/README.md 重新生成并评审差异。 -->
+        <springdoc.version>2.5.0</springdoc.version>
+        <!-- F07-B（#33）：springdoc 2.5.0 → swagger-core-jakarta 2.2.21 传递引入 commons-lang3 3.13.0
+             （Spring Boot 3.2.12 托管版本），OSV GHSA-j288-q9x7-2f5v（ClassUtils.getClass 处理超长输入时
+             不可控递归，< 3.18.0 受影响）。该依赖仅由 swagger-core 使用，覆盖为已修复的 3.18.0
+             （Java 8+，API 兼容）；后续随 Boot/springdoc 升级可重新评估并移除。 -->
+        <commons-lang3.version>3.18.0</commons-lang3.version>
     </properties>
     <dependencies>
         <dependency>
@@ -63,6 +75,13 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <!-- F07-B：运行时生成 /v3/api-docs（OpenAPI 3 JSON）与 Swagger UI；
+             访问受 SecurityConfig 限制（仅 ROLE_super_admin），可用 OPENAPI_ENABLED=false 关闭 -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
         </dependency>
 
         <dependency>

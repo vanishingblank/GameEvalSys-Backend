@@ -11,6 +11,7 @@ import com.eval.gameeval.models.VO.ReviewerGroupPageVO;
 import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.IReviewerGroupService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
  * 评审组控制器
  */
 @Slf4j
+@Tag(name = "reviewer-groups", description = "评审组管理（admin/super_admin）")
 @RestController
 @RequestMapping("/reviewer-groups")
 public class ReviewerGroupController {

@@ -34,7 +34,7 @@
 
 ```text
 permitAll:            POST /auth/login, /auth/logout, /auth/refresh
-super_admin:          /actuator/**, /admin/monitor/**, /admin/menus/**
+super_admin:          /actuator/**, /admin/monitor/**, /admin/menus/**, /v3/api-docs/**, /swagger-ui/**（OPENAPI_ENABLED 控制）
 admin | super_admin:  /admin/sessions, /admin/sessions/**, /admin/online-users, /admin/online-users/**,
                       /admin/users/**, /admin/**
 authenticated:        PUT /users/me/password
@@ -175,6 +175,7 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 | `GET /admin/monitor/**`（含 SSE `/stream`） | ✓ | ✗ SEC | ✗ SEC | ✗ SEC | 服务器监控仅 super_admin；SSE 允许 `accessToken` 查询参数回退（仅精确路径 `/admin/monitor/stream`，仍受 super_admin 约束） |
 | `GET/POST/PUT/DELETE /admin/menus/**` | ✓ | ✗ SEC | ✗ SEC | ✗ SEC | 修复前 admin 可访问 `/admin/menus`；现仅 super_admin（与菜单管理功能定位一致） |
 | `/actuator/**` | ✓ | ✗ SEC | ✗ SEC | ✗ SEC | 未认证 401；默认仅 health 暴露；无公开 `/health` 端点（健康检查走 `/admin/monitor/health`，super_admin） |
+| `/v3/api-docs`、`/v3/api-docs/**`、`/v3/api-docs.yaml`、`/swagger-ui.html`、`/swagger-ui/**`（F07-B） | ✓ | ✗ SEC | ✗ SEC | ✗ SEC | 仅 `super_admin`；`OPENAPI_ENABLED=false` 时全部 404（`OpenApiContractTest`/`OpenApiDisabledTest`）；未认证 `/swagger-ui/index.html` 为 404（既有未知路由语义，不泄露内容） |
 
 ## 4. 资源归属与数据隔离
 
