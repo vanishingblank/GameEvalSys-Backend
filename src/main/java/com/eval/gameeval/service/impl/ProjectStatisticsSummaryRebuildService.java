@@ -342,6 +342,11 @@ public class ProjectStatisticsSummaryRebuildService {
         if (obj == null) {
             return 0;
         }
+        // MariaDB JDBC 将 tinyint(1)（is_malicious）映射为 Boolean：必须显式转换，
+        // 否则会落入 parseInt("true") 失败分支返回 0，导致异常数恒为 0、处理后均分未剔除异常样本。
+        if (obj instanceof Boolean bool) {
+            return bool ? 1 : 0;
+        }
         if (obj instanceof Number) {
             return ((Number) obj).intValue();
         }

@@ -61,6 +61,7 @@ public class ProjectMaliciousRebuildTaskService {
                 if (scoreLower != null && scoreUpper != null && scoreLower.compareTo(scoreUpper) <= 0) {
                     recordMapper.markMaliciousByThreshold(projectId, scoreLower, scoreUpper);
                     projectCacheUtil.clearProjectStatisticsCache(projectId);
+                    refreshStatisticsSummary(projectId);
                     log.info("【异步重算】项目阈值恶意标记完成: projectId={}", projectId);
                     return;
                 }
@@ -72,6 +73,7 @@ public class ProjectMaliciousRebuildTaskService {
             recordMapper.clearMaliciousFlagByProjectId(projectId);
             if (groupScoreRows == null || groupScoreRows.isEmpty()) {
                 projectCacheUtil.clearProjectStatisticsCache(projectId);
+                refreshStatisticsSummary(projectId);
                 log.info("【异步重算】项目无评分数据，已清空恶意标记: projectId={}", projectId);
                 return;
             }
@@ -103,12 +105,27 @@ public class ProjectMaliciousRebuildTaskService {
                 recordMapper.markMaliciousByRecordIds(new ArrayList<>(maliciousRecordIds));
             }
             projectCacheUtil.clearProjectStatisticsCache(projectId);
-            projectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummaryAsync(projectId);
+            refreshStatisticsSummary(projectId);
             log.info("【异步重算】项目恶意标记完成: projectId={}, maliciousCount={}", projectId, maliciousRecordIds.size());
         } catch (Exception e) {
             log.error("【异步重算】项目恶意标记失败: projectId={}", projectId, e);
             throw e;
         }
+    }
+
+    /**
+     * 标记变更后同步刷新统计摘要（项目/小组/指标/评委）。
+     *
+     * <p>为什么必须同步且在所有分支调用：</p>
+     * <ul>
+     *   <li>统计接口优先读取摘要表，若标记变化后不刷新摘要，会继续返回旧的异常数/处理后均分；</li>
+     *   <li>阈值分支、无离群（清空旧标记）、项目无评分数据（需删除旧摘要）同样会改变统计口径；</li>
+     *   <li>同步调用使摘要重建失败能被本任务的重试/FAILED 状态观测到（异步触发会静默丢失失败），
+     *       因此任务状态 SUCCESS 表示“恶意标记与统计摘要均已刷新”。</li>
+     * </ul>
+     */
+    private void refreshStatisticsSummary(Long projectId) {
+        projectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummary(projectId);
     }
 
     private void updateTaskStatus(Long projectId, String status, String message, int retryCount) {
