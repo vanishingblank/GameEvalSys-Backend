@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.2.5</version>
+        <version>3.2.12</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>com.Eval</groupId>
@@ -28,11 +28,20 @@
     </scm>
     <properties>
         <java.version>17</java.version>
-        <!-- 新增：统一声明 Lombok 版本（方便维护） -->
-        <lombok.version>1.18.30</lombok.version>
+        <lombok.version>1.18.36</lombok.version>
         <!-- B07：覆盖 Spring Boot 管理的 Flyway 9.22.3（官方仅支持到 MariaDB 10.11），
              11.8.1+ 才正式支持部署基线 MariaDB 11.4；flyway-core 与 flyway-mysql 需同版本 -->
         <flyway.version>11.8.2</flyway.version>
+        <!-- G04-B 批 1a（2026-12-23）：Boot 3.2.5 → 3.2.12 为 3.2 线最后补丁（仍 EOL，仅止血）；
+             并覆盖 Boot 3.2.12 托管版本以修复 OSV 公告中的可触达问题：
+             Tomcat 10.1.33→10.1.63（请求走私/DoS）、MariaDB Connector/J 3.3.3→3.3.7（凭据泄露）、
+             Netty 4.1.115→4.1.137.Final、Jackson 2.15.4→2.18.13（解析器 DoS，2.15 线无修复）。
+             升级路线与残余风险见 docs/dependencies/dependency-audit-2026-12-23.md；
+             后续桥接 Boot 3.5.16 / 目标 Boot 4.2.1 需单独验证，不在本次提交内。 -->
+        <tomcat.version>10.1.63</tomcat.version>
+        <mariadb.version>3.3.7</mariadb.version>
+        <netty.version>4.1.137.Final</netty.version>
+        <jackson-bom.version>2.18.13</jackson-bom.version>
     </properties>
     <dependencies>
         <dependency>
@@ -243,7 +252,9 @@
                                     <element>BUNDLE</element>
                                     <limits>
                                         <!-- B01 基线实测行覆盖约 13%，曾临时降至 0.10 解除阻塞；
-                                             B02–B05 补充测试后行覆盖已超过 30%，现恢复原有 30% 行覆盖门禁并保持不低于该水平。 -->
+                                             B02–B05 测试合入后恢复原有 30% 行覆盖门禁；
+                                             G04-B 将 Lombok 升至 1.18.36 后生成方法带 @lombok.Generated 被 JaCoCo 过滤，
+                                             此处统计口径为手写代码行覆盖（后续 B08 后最终 280 tests 实测 66.0%）。 -->
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
