@@ -30,6 +30,9 @@
         <java.version>17</java.version>
         <!-- 新增：统一声明 Lombok 版本（方便维护） -->
         <lombok.version>1.18.30</lombok.version>
+        <!-- B07：覆盖 Spring Boot 管理的 Flyway 9.22.3（官方仅支持到 MariaDB 10.11），
+             11.8.1+ 才正式支持部署基线 MariaDB 11.4；flyway-core 与 flyway-mysql 需同版本 -->
+        <flyway.version>11.8.2</flyway.version>
     </properties>
     <dependencies>
         <dependency>
@@ -80,6 +83,15 @@
             <groupId>org.mariadb.jdbc</groupId>
             <artifactId>mariadb-java-client</artifactId>
             <scope>runtime</scope>
+        </dependency>
+        <!-- B07：数据库版本化迁移（版本由 ${flyway.version} 覆盖；MariaDB 需要 flyway-mysql） -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-mysql</artifactId>
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
