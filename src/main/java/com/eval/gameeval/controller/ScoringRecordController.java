@@ -26,7 +26,19 @@ public class ScoringRecordController {
     private IScoringRecordService scoringRecordService;
 
     /**
-     * 提交/修改打分
+     * 提交/修改打分（幂等 upsert：同一用户对同一项目-小组只存在一条评分记录）。
+     *
+     * <p>响应契约：</p>
+     * <ul>
+     *   <li>成功：HTTP 200，{@code code=200}，{@code data} 为评分记录（总分由服务端按明细汇总）。</li>
+     *   <li>业务校验失败（空/重复/缺失/无效指标、越界、精度、项目状态/时间窗口、小组归属、评审资格）：
+     *       HTTP 200 + {@code code=400/401/403/404}，数据库零变更。</li>
+     *   <li>请求体结构校验失败（Bean Validation，如 scores 缺失/为空、字段为 null）：
+     *       沿用既有全局约定，HTTP 400 + {@code code=400} + {@code data.errorCode=VALIDATION_ERROR}。</li>
+     *   <li>并发冲突：HTTP 200 + {@code code=409} + {@code retryable=true}；事务已完整回滚，
+     *       前端可重试同一请求或刷新后重试。</li>
+     *   <li>非预期服务端/数据库错误：HTTP 500 + {@code code=500} + {@code retryable=false}。</li>
+     * </ul>
      */
     @PostMapping
     public ResponseEntity<ResponseVO<ScoringRecordVO>> submitScore(@Valid @RequestBody ScoringRecordCreateDTO request) {
