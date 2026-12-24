@@ -84,9 +84,12 @@ public interface AiGenerationMapper {
         """)
     void addUsage(long id, long input, long output, double seconds);
 
+    @Select(TIMED + "SELECT id FROM ai_generation_run WHERE id=#{id} AND status='RUNNING' FOR UPDATE")
+    Long lockRunning(long id, double seconds);
+
     @Update(TIMED + """
         UPDATE ai_generation_run SET status=#{state},error_code=#{error},ended_at=#{now},lease_until=NULL
-        WHERE id=#{id} AND status='RUNNING'
+        WHERE id=#{id} AND status='RUNNING' AND (#{state}='FAILED' OR lease_until>#{now})
         """)
     int finish(long id, String state, String error, LocalDateTime now, double seconds);
 
