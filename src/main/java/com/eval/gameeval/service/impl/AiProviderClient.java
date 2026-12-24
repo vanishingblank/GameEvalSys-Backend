@@ -32,8 +32,12 @@ public class AiProviderClient {
 
     byte[] request(String instructions, String input, JsonNode schema, boolean repair) {
         String system = repair ? instructions + "\n校验失败：请重新检查完整 JSON 结构、总分、分档连续性及名称唯一性。" : instructions;
+        return encode(system, input, schema, AiRunLedger.SCHEMA_VERSION);
+    }
+
+    byte[] encode(String system, String input, JsonNode schema, String schemaName) {
         var format = Map.of("type", "json_schema", "json_schema",
-                Map.of("strict", true, "schema", schema, "name", AiRunLedger.SCHEMA_VERSION));
+                Map.of("strict", true, "schema", schema, "name", schemaName));
         try {
             return json.writeValueAsBytes(Map.of(
                     "model", settings.getModel(), "max_tokens", settings.getMaxOutputTokens(),

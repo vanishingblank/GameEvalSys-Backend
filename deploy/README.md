@@ -30,17 +30,17 @@
 
 ## 3. 数据库初始化与 Schema（B07 / #31）
 
-- **权威来源**：`shared/mariadb/01-schema.sql`（20 张表 + 索引/外键 + 菜单/角色菜单种子 + 事件 `update_project_status`）为全新安装权威 Schema；`lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（实测 `diff` 为空，修改时需保持同步）。
-- **Flyway 版本化迁移（默认启用）**：`pom.xml` 引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`，覆盖 Spring Boot 管理的 9.22.3 以支持 MariaDB 11.4）；`application.yml` 配置 `spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。迁移脚本：`V1__baseline_schema.sql`（与权威 schema 主体一致的基线，供空库直接建表）与 `V2__upgrade_from_legacy_deploy_schema.sql`（旧版 deploy schema → 当前的幂等增量升级，只新增不删除）。
+- **权威来源**：`shared/mariadb/01-schema.sql`（24 张业务表 + 索引/外键 + 菜单/角色菜单种子 + 事件 `update_project_status`）为全新安装权威 Schema；`lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（实测 `diff` 为空，修改时需保持同步）。
+- **Flyway 版本化迁移（默认启用）**：`pom.xml` 引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`，覆盖 Spring Boot 管理的 9.22.3 以支持 MariaDB 11.4）；`application.yml` 配置 `spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。迁移链从 V1 空库基线开始。V2 补齐旧部署结构，V3 新增 AI 审计与预算，V4 加入可空评分分档，V5 新增统计报告表和运行租约字段。
 - **全新安装**：
-  - `docker-single`：MariaDB 首次启动（数据目录为空）由 initdb 导入 `shared/mariadb/01-schema.sql`；后端启动时 Flyway 记录基线 V1，再执行幂等 V2（无操作）。
-  - LXC：可手工导入 `lxc-multi-ct/ct-mariadb/01-schema.sql` 后启动后端（同样 baseline V1 + 幂等 V2）；或仅创建空库 `gameeval`（utf8mb4），由后端启动时 Flyway 依次执行 V1+V2。
-- **既有库升级**：旧版部署库启动新版后端时，Flyway 以 `baseline-version=1` 记录基线（不重放 V1）并执行 V2+ 增量；已是最新结构时 V2 为无操作。升级前必须备份（见 §5 与 `docs/operations/backup-restore.md`）；升级步骤、失败恢复、验证记录与账号权限以 [../docs/operations/database-migration.md](../docs/operations/database-migration.md)、`deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md` 与 [../docs/adr/0002-schema-authority-and-migrations.md](../docs/adr/0002-schema-authority-and-migrations.md) 为准。
+  - `docker-single`：MariaDB 首次启动（数据目录为空）由 initdb 导入 `shared/mariadb/01-schema.sql`；后端启动时 Flyway 记录基线 V1，再执行幂等的 V2–V5。
+  - LXC：可手工导入 `lxc-multi-ct/ct-mariadb/01-schema.sql` 后启动后端（同样记录 V1 基线并执行 V2–V5）；或仅创建空库 `gameeval`（utf8mb4），由后端启动时 Flyway 依次执行 V1–V5。
+- **既有库升级**：旧版部署库启动新版后端时，Flyway 以 `baseline-version=1` 记录基线（不重放 V1）并执行待迁移版本；已迁移至 V4 的库仅追加 V5。升级前必须备份（见 §5 与 `docs/operations/backup-restore.md`）；升级步骤、失败恢复、验证记录与账号权限以 [../docs/operations/database-migration.md](../docs/operations/database-migration.md)、`deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md` 与 [../docs/adr/0002-schema-authority-and-migrations.md](../docs/adr/0002-schema-authority-and-migrations.md) 为准。
 - **账号权限**：Flyway 需要 DDL 与 `EVENT` 权限（V1/V2 会创建事件）。`docker-single` 的 `MARIADB_USER` 被授予业务库全部权限，可直接迁移；LXC 可按 B07 建议拆分“迁移账号（DDL/EVENT）+ 运行账号（DML）”，不要长期用 root 作为应用账号。
 - **禁止**直接对生产库执行临时 DDL 或手工修补汇总表；`FLYWAY_ENABLED=false` 仅限排障/特殊迁移（需自行确保 Schema 已迁移到位）。
 - `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 为历史脚本/手工迁移（已标注废弃/归档），**不再作为新环境初始化依据**，不要据此建库。
 - 修改 Schema 后必须同步：新增 `src/main/resources/db/migration/V{N}__*.sql`（已发布迁移不可改）、权威 `01-schema.sql`（shared 与 LXC 副本）、测试夹具、`docs/operations/database-migration.md` 与备份/恢复说明，并在旧版 schema 副本上演练升级。
-- **验证与同步检查**：应用启动后 `gameeval` 共 **21** 张表（20 张业务表 + `flyway_schema_history`，历史表含 `1 BASELINE` 与 `2 SQL`；仅导入 schema 未启动时为 20）；事件 `update_project_status` 存在且 `@@event_scheduler=1`。权威 schema / LXC 副本 / Flyway V1 的一致性检查：`./deploy/shared/mariadb/check-schema-sync.sh`（2026-12-23 实测 `Schema sync check PASSED`）。 CI（`.github/workflows/ci.yml`）已接入该检查（初始化测试库前运行）。
+- **验证与同步检查**：应用启动后 `gameeval` 共 **25** 张表（24 张业务表及 `flyway_schema_history`，历史表含 V1 与 V2–V5 成功记录；仅导入 schema 未启动时为 24）；事件 `update_project_status` 存在且 `@@event_scheduler=1`。权威 schema、LXC 副本与 Flyway 迁移的一致性检查使用 `./deploy/shared/mariadb/check-schema-sync.sh`。 CI（`.github/workflows/ci.yml`）已接入该检查（初始化测试库前运行）。
 
 ## 4. 数据库事件管理（项目状态自动更新）
 
@@ -100,7 +100,7 @@ STARTS TIMESTAMP(CURRENT_DATE + INTERVAL 1 DAY, '03:00:00');
 1. **`APP_REDIS_USER*` 为可选 ACL 预置**：`redis-init.sh` 仅在 `APP_REDIS_USER_PASSWORD` 非空时执行 `ACL SETUSER`；当前后端使用默认用户 + `REDIS_PASSWORD` 认证，不消费该 ACL 用户；ACL 用户为运行时创建，不随 RDB/AOF 持久化（Redis 重启后需重新初始化）。保持 `APP_REDIS_USER_PASSWORD` 为空即可。
 2. **Refresh Cookie 路径**：默认 `/api/v1/auth/refresh` 依赖反代前缀；后端直连根路径时改为 `/auth/refresh`；`Secure=true` + `SameSite=None` 需 HTTPS。
 3. **初始管理员默认值**：`.env.example` 中的 `APP_ADMIN_INIT_PASSWORD_HASH` 对应公开示例口令 `admin123`，仅用于首次初始化演示；生产必须替换或关闭初始化。
-4. **B07 Schema/迁移（Flyway）**：Flyway 默认在应用启动时运行（`FLYWAY_ENABLED` 可临时关闭）；`docker-single` 仍由 MariaDB initdb 导入 `01-schema.sql`，随后 Flyway baseline V1 + 幂等 V2；LXC 可选择导入 schema 或空库交由 Flyway V1+V2。迁移/失败恢复/权限细节与验证记录以 [../docs/operations/database-migration.md](../docs/operations/database-migration.md)、`deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md` 与 ADR-0002 为准；若后续 compose 的数据库初始化方式调整（例如完全由 Flyway 接管），同步更新本目录下各 README。
+4. **B07 Schema/迁移（Flyway）**：Flyway 默认在应用启动时运行（`FLYWAY_ENABLED` 可临时关闭）；`docker-single` 仍由 MariaDB initdb 导入 `01-schema.sql`，随后 Flyway 记录 V1 基线并执行 V2–V5；LXC 可选择导入 schema 或空库交由 Flyway 执行 V1–V5。迁移/失败恢复/权限细节与验证记录以 [../docs/operations/database-migration.md](../docs/operations/database-migration.md)、`deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md` 与 ADR-0002 为准；若后续 compose 的数据库初始化方式调整（例如完全由 Flyway 接管），同步更新本目录下各 README。
 5. **应用数据库账号权限**：Flyway 由应用启动执行时，应用账号需要相应 DDL/`EVENT` 权限；docker-single 的 `MARIADB_USER` 已具备业务库全部权限；LXC 建议按 B07 的迁移账号/运行账号拆分建议配置，不要长期使用 root。
 
 ## 7. 监控与排障入口
@@ -110,21 +110,57 @@ STARTS TIMESTAMP(CURRENT_DATE + INTERVAL 1 DAY, '03:00:00');
 - 应用监控（需 `super_admin` 登录）：`GET /admin/monitor/health`、`/admin/monitor/dashboard`、`/admin/monitor/datasource`、`/admin/monitor/redis`、`/admin/monitor/logs`；SSE：`/admin/monitor/stream?accessToken=<accessToken>`（仅该路径允许查询参数令牌）。
 - 健康检查：MariaDB/Redis 由 Compose healthcheck 保障；`backend` 依赖 `mariadb` 健康 + `redis-init` 成功完成后启动。`/actuator/health` 受 `ROLE_super_admin` 保护。
 
-## 评分标准草稿（P0）
+## AI 评分辅助
 
-默认关闭。Docker 和 LXC 的后端 Compose 使用相同的环境变量，见对应的 `.env.example`。仅在数据范围、模型服务和预算已经获批后启用。前端不配置模型地址、凭据或密钥。测试只用合成简述和本机模拟的模型服务。
+评分标准草稿和统计报告均默认关闭。Docker 和 LXC 的后端 Compose 使用相同的环境变量，见对应的 `.env.example`。启用前须审批数据范围、模型服务和预算。验证使用合成数据和隔离的本机模拟服务。
 
-| 变量 | 生效条件 |
+| 变量 | 默认值与生效条件 |
 | --- | --- |
-| `AI_ENABLED`、`AI_RUBRIC_ENABLED` | 两者均为 true 才能生成和调整。报告与作品预审未开放 |
+| `AI_ENABLED` | 总开关，默认 `false` |
+| `AI_RUBRIC_ENABLED`、`AI_REPORT_ENABLED` | 草稿与报告各自的开关，均默认 `false`。各功能需同时打开总开关、配置对应预算及模型服务 |
+| `AI_REPORT_WORKER_ENABLED` | 默认 `true`，控制该实例是否领取任务。API 能力由功能开关和配置决定，启用报告时至少要有一个实例运行工作线程 |
+| `AI_REPORT_WORKERS` | 每实例工作线程数，默认 2，允许 1–16 |
+| `AI_REPORT_QUEUE_LIMIT` | 全局排队上限，仅计待领取报告。默认 100，允许 1–10000，队列满时拒绝新任务 |
+| `AI_REPORT_LEASE_SECONDS` | 默认 60，下限为 `AI_TIMEOUT_SECONDS + 5`，上限 600 |
 | `AI_ENDPOINT` | 完整 HTTPS Chat Completions 地址，须支持结构化 JSON Schema。仅本机回环允许 HTTP，不跟随重定向 |
 | `AI_PROVIDER`、`AI_MODEL` | 只用于识别的供应商代号（默认 openai-compatible）及实际模型名。两者写入运行审计 |
 | `AI_API_KEY` | 仅在后端运行时注入。禁止提交环境文件、输出解析后的容器配置或记录上游请求 |
-| `AI_DAILY_TOKENS`、`AI_REQUESTS_PER_MINUTE` | 整个草稿功能按上海自然日的 token 上限、单用户每自然分钟调用上限。默认 0，不允许外呼 |
-| `AI_MAX_OUTPUT_TOKENS`、`AI_TIMEOUT_SECONDS` | 每次输出默认 4096，允许 1–32768。同步生成含一次修复，共用 1–25 秒时限，默认 25 秒。反向代理读超时须留出余量 |
+| `AI_DAILY_TOKENS`、`AI_REPORT_DAILY_TOKENS` | 草稿与报告各自按上海自然日计量的全局 token 上限。均默认 0 |
+| `AI_REQUESTS_PER_MINUTE` | 共享同一个限额值，草稿与报告按功能分别计单用户每自然分钟调用次数。默认 0 |
+| `AI_MAX_OUTPUT_TOKENS`、`AI_TIMEOUT_SECONDS` | 每次输出默认 4096，允许 1–32768。同次生成的首调和一次可能的修复共用 1–25 秒，默认 25 秒。同步草稿的代理读超时须留出余量 |
+
+### 评分标准草稿
 
 每次首调和修复都预留请求 JSON 的 UTF-8 字节数加 1024 余量及最大输出 token，按实际用量结算。该上界按字节分词模型估算，需先与获准供应商的实际计量核对。用量缺失、总量矛盾、结算失败或请求结果未知时保留占用，以调用明细的 UNKNOWN 状态人工核查，不自动补发。仅在收到完整候选正文且草稿校验失败时允许一次修复。错误体、缺失候选或截断不触发修复。若截断响应附有一致的用量，按实际值结算并返回 503。关闭能力后仍会清理超时租约。不得把本地估算当成供应商硬性账单上限。
 
 每个实例最多同时执行 20 个同步生成请求。不排队，饱和时返回 503。连接池等待、预留、外呼、结算和成功写回共用剩余时限，其中预留 100 毫秒供收尾及返回错误。预留超时回滚两个额度桶。预留提交后若能确认尚未发送，标记 NOT_SENT 并退回对应分钟及当日额度。超时后不再调用供应商或交付草稿。失败收尾的 SQL 使用单独的 1 秒上限，调用方不等待超出请求时限的清理。收尾失败由到期租约兜底，未能确认的计量仍需人工核对。
 
-停用时关闭对应开关并滚动重启后端。配置按实例启动时读取，重启前先停止该入口的新流量并等在途请求结束。验证 `GET /ai/capabilities` 返回禁用，人工标准读写与分档继续可用。保留 V3/V4 和审计数据，按[备份恢复手册](../docs/operations/backup-restore.md)处理版本回退。
+### 统计报告
+
+- 管理员提交后由后台队列生成，历史和详情可轮询。可重试的失败由管理员显式发起，已冻结的快照随报告复用。已完成报告可导出 DOCX 或 PDF，文件由后端离线渲染。PDFBox 从应用包加载 `fonts/GameEvalReportSC-Regular.ttf`，许可证随包放在 `fonts/OFL.txt`，渲染无需联网或安装宿主字体。
+- 每次调用按请求 JSON 的 UTF-8 字节数加 1024 余量及最大输出 token 预留预算。收到有效用量时记实际值，确认未发送时退还分钟与当日占用，未知用量保留预留值。槽位在任务被领取时释放。模型输出校验失败且首调用量明确时，生成可进行一次修复。
+- 外呼输入限于后端生成的去标识化候选句与限制说明，供应商仅选择候选键。姓名、原始账号和业务 ID、评分原始记录、链接与附件应留在业务系统。冻结快照仍含内部 ID 的别名映射，聚合内容也可能经小样本关联识别个人。按业务个人数据保护数据库、备份和下载件。限制读取与分发范围，按获批的保留期限处置，排障只看汇总状态及错误码。
+
+#### 统计线索阈值
+
+所有实例使用同一组配置。只在新快照采集时读取，冻结版本、报告限制说明、重试以及两种导出均沿用当次口径。变更后重启后端。配置无效时任务报 `REPORT_THRESHOLDS_INVALID`，修正后可显式重试，历史与原统计仍可读取。
+
+| 环境变量 | 默认值及允许范围 |
+| --- | --- |
+| AI_REPORT_MIN_VALID | 小组排名和比较所需有效样本数，默认 3，整数 3–10000 |
+| AI_REPORT_MIN_POPULATED_GROUPS | 同指标至少有有效样本的小组数，默认 2，整数 2–10000 |
+| AI_REPORT_BELOW_POINTS | 低于项目同指标的百分点数，默认 15 |
+| AI_REPORT_SPREAD_PERCENT、AI_REPORT_SPREAD_MIN | 极差须同时满足满分的 20% 和 2 分，绝对分值范围 0.01–99999999.99 |
+| AI_REPORT_MIN_GAP_GROUPS | 评委同一指标最少配对组数，默认 3，整数 3–10000 |
+| AI_REPORT_DIRECTION_RATIO | 同向组占全部配对组的比例。默认 2/3，取 2/3 至 1 的分数，分子分母均为 1–10000 的整数 |
+| AI_REPORT_GAP_PERCENT | 有符号均差绝对值占满分的百分比，默认 10 |
+| AI_REPORT_MIN_ABNORMAL_COUNT | 触发复核线索的异常数，默认 1，整数 1–10000，实际异常数始终展示 |
+
+百分比、百分点均输入 0.01 至 100 的数值，省略百分号。百分比、百分点和绝对分值最多两位小数。
+
+### 停用与收尾
+
+1. 收口对应入口的新流量，等待在途调用结束。报告队列仍可由已启用的工作实例消化，先完成或核对待处理任务。切换供应商或模型之前也应先做此检查。
+2. 将对应功能开关设为 `false`。若停用全部 AI，再将 `AI_ENABLED` 设为 `false`。在所有实例应用配置并重建容器（Compose 使用 `docker compose up -d backend`）。以管理员验证 `GET /ai/capabilities` 中对应字段为 `false`。停用报告后历史、详情和导出入口也会关闭。
+3. 保持新版后端运行以清理遗留任务。禁用报告但保留报告工作线程时，每 60 秒尝试收尾。关闭工作线程也有每分钟一次的超时清理，逐条处理到期至少 15 分钟的任务。检查 `ai_generation_run` 中 `REPORT` 的 `QUEUED`、`RUNNING` 与 `ai_statistics_report` 的 `GENERATING` 是否清零。对 `ai_generation_call` 中的 `UNKNOWN` 仅做人工计量核对，避免重发。
+4. 保留 V3–V5 结构和审计数据。涉及恢复旧版产物或数据库时，按[备份恢复手册](../docs/operations/backup-restore.md)确认回退顺序。

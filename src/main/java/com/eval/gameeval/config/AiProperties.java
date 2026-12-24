@@ -17,6 +17,12 @@ import java.util.Set;
 public class AiProperties {
     private boolean enabled;
     private boolean rubricEnabled;
+    private boolean reportEnabled;
+    private boolean reportWorkerEnabled = true;
+    private long reportDailyTokens;
+    private int reportLeaseSeconds = 60;
+    private int reportQueueLimit = 100;
+    private int reportWorkers = 2;
     private String endpoint;
     private String apiKey;
     private String provider = "openai-compatible";
@@ -32,7 +38,18 @@ public class AiProperties {
     }
 
     public boolean available() {
-        if (!enabled || !rubricEnabled || dailyTokens < 1 || requestsPerMinute < 1
+        return rubricEnabled && dailyTokens > 0 && configured();
+    }
+
+    public boolean reportAvailable() {
+        return reportEnabled && reportDailyTokens > 0 && configured()
+                && reportLeaseSeconds >= timeoutSeconds + 5 && reportLeaseSeconds <= 600
+                && reportQueueLimit > 0 && reportQueueLimit <= 10000
+                && reportWorkers > 0 && reportWorkers <= 16;
+    }
+
+    private boolean configured() {
+        if (!enabled || requestsPerMinute < 1
                 || maxOutputTokens < 1 || maxOutputTokens > 32768 || timeoutSeconds < 1 || timeoutSeconds > 25
                 || model == null || !model.matches("[a-zA-Z0-9_./:-]{1,128}")
                 || provider == null || !provider.matches("[a-zA-Z0-9_.-]{1,64}")

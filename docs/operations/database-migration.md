@@ -15,7 +15,7 @@
 | 全新安装权威 Schema | `deploy/shared/mariadb/01-schema.sql`；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为**字节一致**的同步副本（`sha256` 相同） |
 | 版本化迁移 | 引入 **Flyway 11.8.2**（`flyway-core` + `flyway-mysql`，在 `pom.xml` 覆盖 Spring Boot 3.2.5 管理的 9.22.3） |
 | 已有库基线 | `baseline-on-migrate=true`、`baseline-version=1`：已有非空库首次接入时记为 V1 基线，随后执行 V2 及后续迁移 |
-| 迁移文件 | `src/main/resources/db/migration/` 包含 V1 基线、V2 旧部署补齐、V3 AI 运行审计与预算、V4 可空评分分档 |
+| 迁移文件 | `src/main/resources/db/migration/` 包含 V1 基线、V2 旧部署补齐、V3 AI 运行审计与预算、V4 可空评分分档、V5 统计报告及运行租约 |
 | 全新库两条路径 | 路径 A 先导入 `01-schema.sql`，然后由 Flyway 标记 V1 并执行 V2 及后续迁移。路径 B 由 Flyway 在空库执行 V1 起的完整迁移链。 |
 | 历史脚本 | `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 已废弃/归档，不再作为初始化或迁移依据（保留，未删除） |
 | 事件调度器 | 权威 schema 与 V1/V2 只创建事件 `update_project_status`（`CREATE EVENT IF NOT EXISTS`）；**不执行 `SET GLOBAL event_scheduler`**，调度器由服务配置开启（Docker `--event-scheduler=ON`，LXC `event_scheduler=ON`） |
@@ -82,7 +82,7 @@ sha256sum deploy/shared/mariadb/01-schema.sql deploy/lxc-multi-ct/ct-mariadb/01-
 
 ### 3.2 表、字符集与事件
 
-- 当前安装有 23 张业务表，Flyway 另建历史表，合计 24 张。V1 的 20 张业务表包括：`sys_user`、`sys_menu`、`sys_role_menu`、`scoring_standard`、`scoring_indicator_category`、`scoring_indicator`、`project`、`project_group_info`、`project_group`、`project_scorer`、`scoring_record`、`scoring_record_detail`、`submission_record`、`submission_score`、`project_statistics_project_summary`、`project_statistics_group_summary`、`project_statistics_indicator_summary`、`project_statistics_scorer_distribution_summary`、`reviewer_group`、`reviewer_group_member`。
+- 当前安装有 24 张业务表，Flyway 另建历史表，合计 25 张。V1 的 20 张业务表包括：`sys_user`、`sys_menu`、`sys_role_menu`、`scoring_standard`、`scoring_indicator_category`、`scoring_indicator`、`project`、`project_group_info`、`project_group`、`project_scorer`、`scoring_record`、`scoring_record_detail`、`submission_record`、`submission_score`、`project_statistics_project_summary`、`project_statistics_group_summary`、`project_statistics_indicator_summary`、`project_statistics_scorer_distribution_summary`、`reviewer_group`、`reviewer_group_member`。
 - 种子：20 条 `sys_menu`、35 条 `sys_role_menu`（与旧 schema/`sql.sql` 一致；已有库 baseline 时不会重复插入）。
 - 事件：`update_project_status`（每天 00:01 按 `start_date`/`end_date` 重算 `project.status`）。`01-schema.sql`、V1 使用 `DELIMITER $$ ... BEGIN ... END$$ ... DELIMITER ;`，V2 使用 `CREATE EVENT IF NOT EXISTS`（已有事件不覆盖）。
 - **调度器开关**：schema/V1/V2 不再执行 `SET GLOBAL event_scheduler=ON`。Docker Compose 已通过 `--event-scheduler=ON` 开启；LXC 原生 MariaDB 需在配置文件中设置 `event_scheduler=ON` 并重启（见 §6）。应用内 `CacheMaintenanceScheduler` 会定时纠偏项目状态，作为双保险。
@@ -179,6 +179,7 @@ spring:
 | 旧版 deploy schema 库（无历史表，含旧数据） | 记为 V1 基线，经 V2 补齐旧结构，再执行已发布的后续迁移 | `1 BASELINE`、`2 SQL` 及后续版本 |
 | `sql.sql` 初始化的库（无历史表、无事件） | 记为 V1 基线，由 V2 补建事件，再执行已发布的后续迁移 | `1 BASELINE`、`2 SQL` 及后续版本 |
 | 已迁移到 V2 的库 | 校验已有历史，执行 V2 之后的待应用迁移 | 已有历史保留，追加新版本 |
+| 已迁移到 V4 的库 | 校验已有历史，执行 V5 | 保留已有记录，追加 `5 SQL` |
 | 已迁移到最新版本的库 | 校验通过，无迁移 | 不变 |
 | 2026-04-21 软删除改造之前的极老库 | **不保证**：V2 需要已存在当前基础表/列（可能因缺列/表失败） | 见 §4.4 |
 
@@ -217,9 +218,14 @@ spring:
 
 - 使用 `ADD COLUMN IF NOT EXISTS` 追加可空的 `scoring_indicator.rubric_levels` JSON 列。旧指标的分档为 NULL。
 
+#### V5 `V5__ai_statistics_report.sql`
+
+- 创建 `ai_statistics_report`，保存报告状态、冻结快照、成品和当前运行关联。外键限制直接删除被报告引用的项目和运行记录。
+- 为 `ai_generation_run` 增加可空的 `report_id`、默认 0 的 `lease_token` 和报告索引。新表、字段和索引使用 `IF NOT EXISTS`，V4 既有数据无需回填。停用报告流程见 [AI 部署说明](../../deploy/README.md#停用与收尾)。
+
 ### 4.6 手工执行迁移（应用启动之外）
 
-**首选**：升级后端镜像并启动（Docker/LXC 均适用），Flyway 在应用启动时自动执行。日志中确认：
+**首选**：升级后端镜像并启动（Docker/LXC 均适用），Flyway 在应用启动时自动执行。日志中确认。以下为 B07 隔离验证时的日志示例，当前版本应以 V5 历史为准。
 
 ```text
 Flyway ... Database: jdbc:mariadb://.../gameeval (MariaDB 11.4)
@@ -288,7 +294,7 @@ SELECT @@event_scheduler;
 SQL
 ```
 
-当前预期 `tables=24`（23 张业务表及 `flyway_schema_history`），安装路径的历史含 `1 BASELINE` 及 V2–V4 的成功记录，事件存在且 `event_scheduler=ON`。空库由 Flyway 建库时，V1 的记录类型为 `SQL`。
+当前预期 `tables=25`（24 张业务表及 `flyway_schema_history`），安装路径的历史含 `1 BASELINE` 及 V2–V5 的成功记录，事件存在且 `event_scheduler=ON`。空库由 Flyway 建库时，V1 的记录类型为 `SQL`。
 
 > 注意：MariaDB entrypoint 只在数据目录为空时导入 `01-schema.sql`；**已存在数据目录不会因更换 `01-schema.sql` 而自动升级**，升级走 §5.2。
 > 若希望完全由 Flyway 建库（路径 B）：保持数据目录为空，先创建空 `gameeval` 库并授权（或临时移除 schema 挂载），启动后 Flyway 从 V1 执行至当前版本。三路结构等价由 §5.3 的集成测试验证。模板默认采用路径 A。
@@ -368,7 +374,7 @@ SQL
 
 - **升级前必须备份**并校验；没有可恢复备份不动生产库。
 - 迁移失败时 Flyway 会中止应用启动（fail-fast），在 `flyway_schema_history` 写入 `success=0` 的记录；MariaDB 的 DDL 非事务性，失败前已执行的语句**不会自动回滚**。
-- V2–V4 可在修复根因后重跑。不要手工删除历史表或直接改 `flyway_schema_history`。
+- V2–V5 可在修复根因后重跑。不要手工删除历史表或直接改 `flyway_schema_history`。
 - `flyway clean` 已禁用；任何情况下不要在共享/生产库执行 `DROP DATABASE`/`TRUNCATE`。
 
 ### 7.2 常见失败与处理
@@ -389,7 +395,7 @@ SQL
 
 1. 停止后端，保留日志与 `flyway_schema_history` 现场。
 2. 定位根因（SQL 错误、缺表、权限、版本不匹配）；修复脚本/账号/环境。
-3. 若失败的 V2–V4 只应用了部分 DDL，先核对已执行的变更并修复根因，再清理失败记录：
+3. 若失败的 V2–V5 只应用了部分 DDL，先核对已执行的变更并修复根因，再清理失败记录：
 
    ```bash
    # 将 <...> 替换为实际连接信息；Flyway CLI 镜像已实测

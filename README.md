@@ -6,10 +6,11 @@
 
 > 文档导航：系统架构见 [ARCHITECTURE.md](./ARCHITECTURE.md)；工程规范与 Agent 约束见 [AGENTS.md](./AGENTS.md)；RBAC 权限矩阵与会话安全审计见 [docs/security/rbac-matrix.md](./docs/security/rbac-matrix.md)；部署见 [deploy/README.md](./deploy/README.md)；备份/恢复与演练见 [docs/operations/backup-restore.md](./docs/operations/backup-restore.md)；架构决策见 [docs/adr/README.md](./docs/adr/README.md)；依赖审计见 [docs/dependencies/dependency-audit-2026-12-23.md](./docs/dependencies/dependency-audit-2026-12-23.md)。
 
-## AI 评分标准草稿
+## AI 评分辅助
 
 管理员可在新建标准时生成、预览并调整草稿。功能默认关闭，只有手动确认才保存标准。原有标准支持可选分档，不提供整份生成。详见 [接口](docs/api/README.md)、[配置与限额](deploy/README.md) 和 [权限](docs/security/rbac-matrix.md)。
 
+管理员可按项目异步生成统计报告，浏览历史并导出已完成报告的 DOCX 或 PDF。报告默认关闭，使用生成时冻结的统计快照。配置、数据范围和停用流程见 [AI 部署说明](deploy/README.md#ai-评分辅助)。
 
 ## 技术栈
 
@@ -79,7 +80,7 @@
 
 ### 2. 初始化数据库
 
-应用启动时由 **Flyway** 管理 Schema（默认启用：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`baseline-on-migrate=true`、`baseline-version=1`、`clean-disabled=true`；迁移脚本在 `src/main/resources/db/migration/`）。权威全新安装 Schema 为 [deploy/shared/mariadb/01-schema.sql](./deploy/shared/mariadb/01-schema.sql)（23 张业务表、菜单/角色菜单种子及 `update_project_status` 事件）。安装文件依次包含建库头部、V1 原文与 V3+ 安装片段。V3 新增 AI 运行审计与预算三张表，V4 新增可空评分分档 JSON。
+应用启动时由 **Flyway** 管理 Schema（默认启用：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`baseline-on-migrate=true`、`baseline-version=1`、`clean-disabled=true`；迁移脚本在 `src/main/resources/db/migration/`）。权威全新安装 Schema 为 [deploy/shared/mariadb/01-schema.sql](./deploy/shared/mariadb/01-schema.sql)（24 张业务表、菜单/角色菜单种子及 `update_project_status` 事件）。安装文件依次包含建库头部、V1 原文与 V3+ 安装片段。V3 新增 AI 运行审计与预算三张表，V4 新增可空评分分档 JSON，V5 新增统计报告表与运行租约字段。
 
 本地开发二选一：
 
@@ -94,7 +95,7 @@ mariadb -uroot -p < deploy/shared/mariadb/01-schema.sql
 ```
 
 - 脚本内含 `CREATE DATABASE IF NOT EXISTS gameeval` 与 `USE gameeval;`；如使用自定义库名，请改写库名后导入（参考 `deploy/test/init-test-db.sh`）。
-- 初始化/启动完成后确认：事件已创建且调度器已开启：`SHOW EVENTS FROM gameeval; SELECT @@event_scheduler;`；Flyway 历史表应包含 V1（空库为 SQL，预装库为 BASELINE）以及 V2–V4 的成功记录，库内共 **24** 张表（23 张业务表及 `flyway_schema_history`）。MariaDB 需在服务配置中设置 `event_scheduler=ON`（`SET GLOBAL` 仅临时生效、重启即失效；Docker 单机通过 `--event-scheduler=ON`，LXC 见部署 README；权威 schema/V1/V2 不执行 `SET GLOBAL`）。
+- 初始化/启动完成后确认：事件已创建且调度器已开启：`SHOW EVENTS FROM gameeval; SELECT @@event_scheduler;`；Flyway 历史表应包含 V1（空库为 SQL，预装库为 BASELINE）以及 V2–V5 的成功记录，库内共 **25** 张表（24 张业务表及 `flyway_schema_history`）。MariaDB 需在服务配置中设置 `event_scheduler=ON`（`SET GLOBAL` 仅临时生效、重启即失效；Docker 单机通过 `--event-scheduler=ON`，LXC 见部署 README；权威 schema/V1/V2 不执行 `SET GLOBAL`）。
 - Schema 同步自检：`./deploy/shared/mariadb/check-schema-sync.sh`（校验 shared 与 LXC 副本、V1/V2 摘要和 V3+ 安装片段）；B07 交付说明见 `deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md`。
 - **Schema 变更与既有库升级**：遵循 B07（#31）的版本化迁移机制（新增 `V{N}__*.sql`，同步权威 schema 与测试夹具；既有旧版库从 V2 起按顺序应用待执行的迁移），不要直接改生产库或手工修补汇总表；`FLYWAY_ENABLED=false` 仅用于排障/特殊迁移，正常发布不要关闭。详见 [docs/operations/database-migration.md](./docs/operations/database-migration.md) 与 [docs/adr/0002-schema-authority-and-migrations.md](./docs/adr/0002-schema-authority-and-migrations.md)。
 - `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 已标为历史/废弃，**不再作为新环境初始化依据**（见 `src/main/resources/db/README.md`）。
