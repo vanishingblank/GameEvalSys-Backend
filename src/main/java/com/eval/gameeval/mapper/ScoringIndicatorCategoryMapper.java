@@ -22,6 +22,10 @@ public interface ScoringIndicatorCategoryMapper {
             "update_time AS updateTime FROM scoring_indicator_category WHERE standard_id = #{standardId} ORDER BY sort ASC, id ASC")
     List<ScoringIndicatorCategory> selectByStandardId(@Param("standardId") Long standardId);
 
+    @Select("SELECT id, standard_id AS standardId, name, description, sort, create_time AS createTime, " +
+            "update_time AS updateTime FROM scoring_indicator_category WHERE standard_id = #{standardId} FOR UPDATE")
+    List<ScoringIndicatorCategory> selectByStandardIdForUpdate(@Param("standardId") Long standardId);
+
     @Insert("INSERT INTO scoring_indicator_category(standard_id, name, description, sort, create_time, update_time) " +
             "VALUES(#{standardId}, #{name}, #{description}, #{sort}, #{createTime}, #{updateTime})")
     @Options(useGeneratedKeys = true, keyProperty = "id")

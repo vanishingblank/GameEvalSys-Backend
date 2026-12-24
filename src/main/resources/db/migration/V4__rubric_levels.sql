@@ -1,0 +1,1 @@
+ALTER TABLE scoring_indicator ADD COLUMN IF NOT EXISTS rubric_levels JSON DEFAULT NULL;

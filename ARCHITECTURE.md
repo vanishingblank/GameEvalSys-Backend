@@ -418,15 +418,15 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 
 ## 8. 数据模型与 Schema 约定
 
-**权威来源**：`deploy/shared/mariadb/01-schema.sql`（20 张业务表：业务表 + `submission_record`/`submission_score` + 4 张统计汇总表；2 组种子 `INSERT`：菜单/角色菜单；1 个事件 `update_project_status`；应用启动后 Flyway 另建 `flyway_schema_history`，库内共 **21** 张表）是全新安装的权威 Schema；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（2026-12-23 实测 `diff` 为空）。历史脚本 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql` 与 `db/devDataTransfer/*.sql` 已标为历史/废弃，不再作为初始化或迁移来源（见 `src/main/resources/db/README.md`、`devDataTransfer/README.md`）。
+**权威来源**：`deploy/shared/mariadb/01-schema.sql`（23 张业务表、2 组菜单与角色菜单种子及 `update_project_status` 事件。应用启动后 Flyway 另建 `flyway_schema_history`，库内共 **24** 张表）是全新安装的权威 Schema；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（2026-12-23 实测 `diff` 为空）。历史脚本 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql` 与 `db/devDataTransfer/*.sql` 已标为历史/废弃，不再作为初始化或迁移来源（见 `src/main/resources/db/README.md`、`devDataTransfer/README.md`）。
 
-**版本化迁移（B07 #31）**：引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`），迁移脚本位于 `src/main/resources/db/migration/`：`V1__baseline_schema.sql`（与 `01-schema.sql` 主体一致，不含 `CREATE DATABASE/USE`，供空库直接建表）与 `V2__upgrade_from_legacy_deploy_schema.sql`（旧 deploy schema → 当前结构的幂等增量升级，只新增不删除）。`application.yml` 配置：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。
+**版本化迁移（B07 #31）**：引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`），迁移脚本位于 `src/main/resources/db/migration/`：`V1__baseline_schema.sql` 是空库基线，`V2__upgrade_from_legacy_deploy_schema.sql` 补齐旧版 deploy schema。V3 新增 AI 运行、调用和预算三张审计与计量表，V4 新增可空的 `scoring_indicator.rubric_levels` JSON 列。`application.yml` 配置：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。
 
-- 空库：应用启动时 Flyway 依次执行 V1、V2。
-- 已有库（旧版或当前 `01-schema.sql` 初始化的库）：启动时 Flyway 以 `baseline-version=1` 记录基线（不重放 V1），再执行 V2+ 增量迁移；已是最新结构时 V2 为无操作。
-- `docker-single` 的 MariaDB 首次启动仍由 initdb 导入 `01-schema.sql`，后端启动时 Flyway 记录基线 V1 并执行幂等 V2；`deploy/test` 测试库同样先由 `deploy/test/init-test-db.sh` 导入 schema，再在应用启动时经过 Flyway baseline/V2。
+- 空库由 Flyway 从 V1 起依次执行到当前版本。
+- 已有库若尚无迁移历史，Flyway 以 `baseline-version=1` 记录基线，再执行 V2 及后续迁移。最新安装 SQL 已含 V3+ 片段，Flyway 会幂等执行并记录这些版本。
+- `docker-single` 的 MariaDB 首次启动仍由 initdb 导入 `01-schema.sql`，后端启动时 Flyway 记录基线 V1 并执行 V2 及后续迁移。`deploy/test` 测试库同样先用 `deploy/test/init-test-db.sh` 导入安装 SQL，再由应用启动 Flyway。
 - 迁移需要应用账号具备相应 DDL/`EVENT` 权限；B07 建议的迁移账号/运行账号拆分与权限以 `docs/operations/database-migration.md` 为准。`FLYWAY_ENABLED=false` 仅用于排障/特殊迁移，正常发布不要关闭。
-- 迁移机制、升级/失败恢复、验证记录与权限建议以 `docs/operations/database-migration.md`、`deploy/shared/mariadb/README.md` 与 `docs/adr/0002-schema-authority-and-migrations.md` 为准；新增结构变更使用 `V{N}__*.sql` 并同步权威 schema、LXC 副本、测试夹具与文档；一致性检查用 `./deploy/shared/mariadb/check-schema-sync.sh`（shared == LXC 副本、`01-schema.sql` 主体 == V1、V1 不含 `CREATE DATABASE/USE`）。 CI（`.github/workflows/ci.yml`）已在初始化测试库前运行该检查（2026-12-23 已接入）。
+- 迁移机制、升级/失败恢复、验证记录与权限建议以 `docs/operations/database-migration.md`、`deploy/shared/mariadb/README.md` 与 `docs/adr/0002-schema-authority-and-migrations.md` 为准；新增结构变更使用 `V{N}__*.sql` 并同步权威 schema、LXC 副本、测试夹具与文档；一致性检查用 `./deploy/shared/mariadb/check-schema-sync.sh`（校验 shared/LXC 副本、V1/V2 摘要与建库头部之后的 V1 原文及 V3+ 安装片段）。 CI（`.github/workflows/ci.yml`）已在初始化测试库前运行该检查（2026-12-23 已接入）。
 
 数据约定：
 
@@ -440,7 +440,7 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 
 ### 9.1 启动初始化顺序与副作用
 
-0. **Flyway 迁移**：数据源初始化后、`ApplicationRunner` 之前执行 `classpath:db/migration`（空库 V1+V2；已有库 baseline V1 + V2+）；`FLYWAY_ENABLED=false` 时跳过（仅排障/特殊迁移，需确保 Schema 已由外部迁移完成）。
+0. **Flyway 迁移**：数据源初始化后、`ApplicationRunner` 之前执行 `classpath:db/migration`（空库执行完整迁移链，已有库执行待迁移版本）；`FLYWAY_ENABLED=false` 时跳过（仅排障/特殊迁移，需确保 Schema 已由外部迁移完成）。
 1. `AdminInitializer`（`app.admin.init.enabled`，默认 true）：仅当 `sys_user` 为空且提供了 `username` 与 `password`/`password-hash` 时创建初始账号；`password-hash` 必须是 `$2a$/$2b$/$2y$` 开头的 BCrypt；并发启动遇到 `DuplicateKeyException` 会跳过。**已有用户时不会修改/重置任何账号**。
 2. `ProjectStatisticsSummaryInitializer`（`app.statistics.summary.backfill.enabled`，默认 true）：四张汇总表全空时逐项目回填。
 3. `CacheMaintenanceScheduler`：按 `app.cache.scheduler.*` 延迟启动纠偏与预热；测试/低资源环境可通过 `APP_CACHE_SCHEDULER_ENABLED=false` 关闭。
@@ -464,7 +464,7 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 
 ### 9.3 部署拓扑关键差异
 
-- **docker-single**：`backend` 通过 `SPRING_PROFILES_ACTIVE=docker` + `/app/config/application-docker.yml` 加载配置；`SPRING_CONFIG_ADDITIONAL_LOCATION=/app/config/`；仅 `backend` 暴露端口（`BACKEND_PORT:8080`），MariaDB 默认仅映射宿主机回环 `127.0.0.1:13306:3306`（如需远程访问需显式改绑定并配置防火墙/VPN），Redis 不映射到宿主机。数据卷默认 `./data/mariadb`、`./data/redis`，可用 `MARIADB_DATA_DIR`、`REDIS_DATA_DIR` 覆盖。数据库首次初始化执行挂载的 `../shared/mariadb/01-schema.sql`，后端启动时 Flyway 记录基线 V1 并执行幂等 V2；`redis-init` 一次性初始化 `system:bootstrap:timestamp`，若设置 `APP_REDIS_USER_PASSWORD` 还会创建 ACL 用户（注：后端当前以 `REDIS_PASSWORD` 认证默认用户，`APP_REDIS_USER*` 仅作可选 ACL 预置，后端配置未消费）。
+- **docker-single**：`backend` 通过 `SPRING_PROFILES_ACTIVE=docker` + `/app/config/application-docker.yml` 加载配置；`SPRING_CONFIG_ADDITIONAL_LOCATION=/app/config/`；仅 `backend` 暴露端口（`BACKEND_PORT:8080`），MariaDB 默认仅映射宿主机回环 `127.0.0.1:13306:3306`（如需远程访问需显式改绑定并配置防火墙/VPN），Redis 不映射到宿主机。数据卷默认 `./data/mariadb`、`./data/redis`，可用 `MARIADB_DATA_DIR`、`REDIS_DATA_DIR` 覆盖。数据库首次初始化执行挂载的 `../shared/mariadb/01-schema.sql`，后端启动时 Flyway 记录基线 V1 并执行 V2 及后续迁移。`redis-init` 一次性初始化 `system:bootstrap:timestamp`，若设置 `APP_REDIS_USER_PASSWORD` 还会创建 ACL 用户（注：后端当前以 `REDIS_PASSWORD` 认证默认用户，`APP_REDIS_USER*` 仅作可选 ACL 预置，后端配置未消费）。
 - **LXC 多 CT**：`CT-DB` 原生 MariaDB（导入 `ct-mariadb/01-schema.sql` 或空库交由 Flyway 初始化，并创建应用/迁移账号；见 LXC README 与迁移文档）；`CT-REDIS` 原生 Redis（使用 `ct-redis/redis.conf`，`appendonly yes` + RDB save + 可配置 `requirepass`，运行 `redis-init.sh`）；`CT-APP` 只跑 `backend` 容器，`.env` 中 `DB_HOST`/`REDIS_HOST` 指向 DB/Redis CT 的 IP，挂载 `application-lxc.yml`。生产不建议把 MariaDB 与 backend 合并在同一 CT（低流量场景除外）。
 - **测试隔离**：`deploy/test/docker-compose.yml` 只绑定 `127.0.0.1`；测试 Redis 默认不启用 AOF/RDB 持久化（与生产 `redis.conf` 不同，见 `docs/operations/backup-restore.md`），测试数据可随时丢弃。
 
@@ -494,3 +494,9 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 - 可观测性与部署诊断（G06-B #35）：[docs/operations/observability.md](./docs/operations/observability.md)
 - 统计/异常标记/缓存一致性（B08 #32）：[docs/operations/statistics-consistency.md](./docs/operations/statistics-consistency.md)
 - OpenAPI 契约（F07-B #33）：[docs/api/README.md](./docs/api/README.md)、快照 [docs/api/openapi.json](./docs/api/openapi.json)、更新脚本 `./scripts/export-openapi.sh`
+
+## P0 新建标准与分档
+
+`AiCapabilityController` 和 `AiRubricController` 负责读取能力、生成与调整。草稿服务限定 JSON 字段、纯文本、分类和指标数量、分档及目标总分。模型只接收当前输入，不能写入标准。`AiGenerationService` 通过独立的 `AiRunLedger` 短事务登记请求，按键去重，竞争预算和结算。外呼使用有界的 `AiProviderClient`，脱离数据库事务。输出仅允许校验失败时再生成一次，两个调用共享截止时间。进程中断后运行记录按两分钟租期收尾，结果不明的调用仍占预算。
+
+标准创建和更新在事务内先校验目标树。更新按标准、分类、指标锁定读取，保留未提交的原分档，成功提交后才失效详情、列表和概览缓存。历史评分明细的外键保护仍然生效。接口见 [API 契约](docs/api/README.md)，配置见 [部署说明](deploy/README.md)。

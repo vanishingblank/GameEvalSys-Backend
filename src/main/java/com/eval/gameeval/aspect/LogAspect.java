@@ -42,7 +42,7 @@ public class LogAspect {
             // 记录方法开始
             log.info("【{}】{} - 方法开始执行: {}.{}，参数: {}",
                     module, operation, className, methodName,
-                    SensitiveDataMasker.mask(joinPoint.getArgs()));
+                    logRecord.includePayload() ? SensitiveDataMasker.mask(joinPoint.getArgs()) : "[omitted]");
 
             // 执行方法
             Object result = joinPoint.proceed();
@@ -53,7 +53,7 @@ public class LogAspect {
 
             log.info("【{}】{} - 方法执行完成: {}.{}，耗时: {}ms，返回值: {}",
                     module, operation, className, methodName,
-                    duration, SensitiveDataMasker.mask(result));
+                    duration, logRecord.includePayload() ? SensitiveDataMasker.mask(result) : "[omitted]");
 
             return result;
 
@@ -62,6 +62,11 @@ public class LogAspect {
             long endTime = System.currentTimeMillis();
             long duration = endTime - startTime;
 
+            if (!logRecord.includePayload()) {
+                log.error("【{}】{} - 方法执行异常: {}.{}，耗时: {}ms，类型: {}",
+                        module, operation, className, methodName, duration, e.getClass().getSimpleName());
+                throw e;
+            }
             log.error("【{}】{} - 方法执行异常: {}.{}，耗时: {}ms，异常信息: {}",
                     module, operation, className, methodName,
                     duration, e.getMessage(), e);

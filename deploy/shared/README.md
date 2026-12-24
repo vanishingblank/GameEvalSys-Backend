@@ -8,8 +8,8 @@
 
 | 路径 | 内容 | 使用方 |
 |---|---|---|
-| `mariadb/01-schema.sql` | **全新安装权威 Schema**：创建 `gameeval` 库（`utf8mb4`/`utf8mb4_unicode_ci`）、20 张业务表（含 `submission_record`、`submission_score`、4 张统计汇总表）、索引/外键、菜单与角色菜单种子数据（2 组 `INSERT`）、事件 `update_project_status`；不执行 `SET GLOBAL event_scheduler` | `deploy/docker-single`（挂载到 MariaDB `/docker-entrypoint-initdb.d/`）；`deploy/test/init-test-db.sh`（改写库名后导入 `gameeval_test`）；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（字节一致，`check-schema-sync.sh` 校验） |
-| `mariadb/check-schema-sync.sh` | 校验 shared 与 LXC 副本字节一致、`01-schema.sql` 主体与 Flyway `V1__baseline_schema.sql` 一致、V1 不含 `CREATE DATABASE/USE` | 修改 Schema 后运行：`./deploy/shared/mariadb/check-schema-sync.sh`（B07 交付） |
+| `mariadb/01-schema.sql` | **全新安装权威 Schema**：创建 `gameeval` 库（`utf8mb4`/`utf8mb4_unicode_ci`）、23 张业务表（含 V3 新增的 AI 运行、调用和预算表）及 V4 可空评分分档列、索引/外键、菜单与角色菜单种子数据（2 组 `INSERT`）、事件 `update_project_status`；不执行 `SET GLOBAL event_scheduler` | `deploy/docker-single`（挂载到 MariaDB `/docker-entrypoint-initdb.d/`）；`deploy/test/init-test-db.sh`（改写库名后导入 `gameeval_test`）；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（字节一致，`check-schema-sync.sh` 校验） |
+| `mariadb/check-schema-sync.sh` | 校验 shared 与 LXC 副本字节一致、V1/V2 摘要、V1 原文与按数值排序的 V3+ 安装片段 | 修改 Schema 后运行：`./deploy/shared/mariadb/check-schema-sync.sh` |
 | `mariadb/README.md` | 权威 Schema 文件、全新安装/升级、事件与账号权限说明 | B07（#31）交付，详见 [mariadb/README.md](./mariadb/README.md) |
 | `redis/redis.conf` | Redis 持久化与运行配置：`bind 0.0.0.0`、`protected-mode yes`、`appendonly yes`、`appendfsync everysec`、RDB `save 900 1 / 300 10 / 60 10000`、`dir /data` | `deploy/docker-single`（挂载到 `/usr/local/etc/redis/redis.conf`）；`deploy/lxc-multi-ct/ct-redis/redis.conf` 为同步副本（实测 `diff` 为空） |
 | `redis/redis-init.sh` | Redis 一次性初始化：等待可达（最多 30 次×1s）→ 若 `APP_REDIS_USER_PASSWORD` 非空则 `ACL SETUSER` → 写入 `system:bootstrap:timestamp` | `deploy/docker-single` 的 `redis-init` 服务（一次性容器）；LXC 在 `CT-REDIS` 上手工执行 |
@@ -24,7 +24,7 @@
 
 - **Docker 单机（`../docker-single`）**：MariaDB 首次启动且数据目录为空时自动执行挂载的 `mariadb/01-schema.sql`；Redis 启动后用 `redis/redis.conf` 加载配置，`redis-init` 根据 `APP_REDIS_USER_PASSWORD` 决定是否创建 ACL 用户，并写入 `system:bootstrap:timestamp`。
 - **LXC（`../lxc-multi-ct`）**：`CT-DB` 上 `mariadb -uroot -p < ct-mariadb/01-schema.sql` 导入（与 shared 保持一致的副本）；`CT-REDIS` 使用 `ct-redis/redis.conf` 并执行 `ct-redis/redis-init.sh`；`CT-APP` 只运行后端容器。
-- **B07 迁移机制（#31）**：`mariadb/01-schema.sql` 作为全新安装权威来源；Flyway 11.8.2 默认在后端启动时执行（`spring.flyway.enabled=${FLYWAY_ENABLED:true}`）：`src/main/resources/db/migration/V1__baseline_schema.sql`（与全新安装等价的基线，供空库直接执行）与 `V2__upgrade_from_legacy_deploy_schema.sql`（旧版 deploy schema 的幂等增量升级）；`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。由 `01-schema.sql` 初始化的库在启动时记录基线 V1 后执行幂等 V2；空库则执行 V1+V2；两条路径与旧库升级后的结构一致（B07 已实测）。应用启动后库内共 **21** 张表（20 张业务表 + `flyway_schema_history`）。既有库升级、失败恢复、迁移版本记录、Flyway 与 compose 初始化职责边界、以及应用/迁移账号权限以 [../../docs/operations/database-migration.md](../../docs/operations/database-migration.md)、[mariadb/README.md](./mariadb/README.md) 和 [../lxc-multi-ct/ct-mariadb/README.md](../lxc-multi-ct/ct-mariadb/README.md) 为准。**禁止直接修改生产库结构或手工执行 DDL；`FLYWAY_ENABLED=false` 仅限排障/特殊迁移。**
+- `mariadb/01-schema.sql` 依次包含建库头部、V1 原文和 V3+ 安装片段。Flyway 11.8.2 默认随应用启动，在非空且无历史的库记录 V1 基线，再执行 V2 及后续版本。空库从 V1 开始执行完整迁移链。应用启动后共 **24** 张表（23 张业务表及 `flyway_schema_history`）。既有库升级、失败恢复、迁移版本记录、Flyway 与 compose 初始化职责边界、以及应用/迁移账号权限以 [../../docs/operations/database-migration.md](../../docs/operations/database-migration.md)、[mariadb/README.md](./mariadb/README.md) 和 [../lxc-multi-ct/ct-mariadb/README.md](../lxc-multi-ct/ct-mariadb/README.md) 为准。**禁止直接修改生产库结构或手工执行 DDL；`FLYWAY_ENABLED=false` 仅限排障/特殊迁移。**
 - 历史脚本（`src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql`）已标为历史/废弃（见 `src/main/resources/db/README.md` 与 `db/devDataTransfer/README.md`），不再作为新环境初始化依据。
 
 ## 3. Redis 持久化与初始化说明
@@ -38,9 +38,9 @@
 
 Schema（`mariadb/01-schema.sql`）：
 
-1. 通过 B07 的迁移机制修改：新增 `src/main/resources/db/migration/V{N}__*.sql`（已发布的 V1/V2 不可修改），并同步权威 `01-schema.sql`，使“全新安装”与“升级后结构”一致。
+1. 新增 `src/main/resources/db/migration/V{N}__*.sql`，将其原文按数值版本和片段标记追加到权威 `01-schema.sql`。V1/V2 与其他已发布迁移均保留原文。
 2. 同步 `deploy/lxc-multi-ct/ct-mariadb/01-schema.sql`，确保与 `shared/mariadb/01-schema.sql` 字节一致（`diff -q` 为空）。
-3. 更新 `src/test/resources/db/test-fixtures.sql`（如测试依赖新结构）、`docs/operations/database-migration.md`、`docs/operations/backup-restore.md`（备份/恢复注意事项）、`docs/adr/0002-schema-authority-and-migrations.md`（如决策变化）与相关 README。
+3. 更新 `src/test/resources/db/test-fixtures.sql`（如测试依赖新结构）、`docs/operations/database-migration.md`、`docs/operations/backup-restore.md`（备份/恢复注意事项）、相关 ADR（如决策变化）与相关 README。
 4. 在隔离环境验证：全新库导入、旧版 schema 副本升级（幂等/重复执行）、测试夹具可运行、`mariadb-check` 与事件存在；保留命令与结果。
 5. 生产升级前备份；按 B07 流程执行迁移；不要在已有数据目录上直接重放 `01-schema.sql` 或 `DROP DATABASE`。
 
@@ -55,7 +55,7 @@ Redis（`redis/redis.conf` / `redis/redis-init.sh`）：
 
 ```bash
 cd GameEvalSys-Backend
-# Schema 三方同步（shared == LXC 副本；01-schema 主体 == Flyway V1；V1 不含 CREATE DATABASE/USE）
+# 校验两份安装文件、V1/V2 摘要、V1 原文及 V3+ 安装片段
 ./deploy/shared/mariadb/check-schema-sync.sh
 # 结构计数（2026-12-23 实测：20 张业务表、1 个事件、2 组种子 INSERT、493 行）
 grep -c '^CREATE TABLE' deploy/shared/mariadb/01-schema.sql
@@ -66,6 +66,6 @@ diff -q deploy/shared/redis/redis.conf deploy/lxc-multi-ct/ct-redis/redis.conf
 sh -n deploy/shared/redis/redis-init.sh && echo 'redis-init.sh syntax OK'
 ```
 
-> 应用启动（Flyway 执行后）在库内查询 `information_schema.tables` 应为 21（20 业务表 + `flyway_schema_history`），且 `flyway_schema_history` 含 `1 BASELINE` 与 `2 SQL`；仅导入 schema 未启动应用时为 20。
+> 当前仅导入安装 SQL 时有 23 张业务表。应用启动后有 24 张表，预装路径的历史表包含 `1 BASELINE` 及 V2–V4 的成功记录。空库由 Flyway 建库时，V1 记录类型为 `SQL`。
 
 > 共享资产不包含任何真实凭据或业务数据；禁止在此目录提交 `.env`、备份文件或生产数据。

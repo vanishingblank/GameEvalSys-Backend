@@ -28,6 +28,22 @@
         },
         "type" : "object"
       },
+      "AiRubricDraft" : {
+        "properties" : {
+          "categories" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Category"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "maxLength" : 30,
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "AuthProfileVO" : {
         "properties" : {
           "id" : {
@@ -58,14 +74,56 @@
         },
         "type" : "object"
       },
+      "Capabilities" : {
+        "properties" : {
+          "maxOutputTokens" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "requestsPerMinute" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "rubricDraft" : {
+            "type" : "boolean"
+          },
+          "statisticsReport" : {
+            "type" : "boolean"
+          },
+          "submissionReview" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "Category" : {
+        "properties" : {
+          "description" : {
+            "maxLength" : 200,
+            "type" : "string"
+          },
+          "indicators" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Indicator"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "maxLength" : 50,
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "CategoryDTO" : {
         "properties" : {
           "description" : {
             "type" : "string"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "indicators" : {
             "items" : {
@@ -86,8 +144,7 @@
             "type" : "string"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "type" : "string"
           },
           "indicators" : {
             "items" : {
@@ -170,6 +227,51 @@
         },
         "type" : "object"
       },
+      "CreateStandardCategory" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "indicators" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CreateStandardIndicator"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ],
+        "type" : "object"
+      },
+      "CreateStandardIndicator" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "maxScore" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "minScore" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "rubricLevels" : {
+            "description" : "可选评分分档，空数组表示无分档，启用时提供 2–5 个连续档位",
+            "items" : {
+              "$ref" : "#/components/schemas/RubricLevel"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "maxScore", "minScore", "name" ],
+        "type" : "object"
+      },
       "DataSourceVO" : {
         "properties" : {
           "activeConnections" : {
@@ -215,6 +317,28 @@
             "type" : "string"
           }
         },
+        "type" : "object"
+      },
+      "GenerateRequest" : {
+        "properties" : {
+          "brief" : {
+            "maxLength" : 2000,
+            "minLength" : 20,
+            "type" : "string"
+          },
+          "includeRubricLevels" : {
+            "default" : true,
+            "type" : "boolean"
+          },
+          "totalScore" : {
+            "default" : 100,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "brief" ],
         "type" : "object"
       },
       "GroupAddToProjectDTO" : {
@@ -501,6 +625,39 @@
         },
         "type" : "object"
       },
+      "Indicator" : {
+        "properties" : {
+          "description" : {
+            "maxLength" : 200,
+            "type" : "string"
+          },
+          "maxScore" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "minScore" : {
+            "format" : "int32",
+            "maximum" : 99,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "name" : {
+            "maxLength" : 50,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "rubricLevels" : {
+            "description" : "开启分档时为 2–5 个连续档位，关闭时为空数组",
+            "items" : {
+              "$ref" : "#/components/schemas/RubricLevel"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "IndicatorAverageVO" : {
         "properties" : {
           "abnormalCount" : {
@@ -547,8 +704,8 @@
             "type" : "string"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "maxScore" : {
             "format" : "int32",
@@ -560,6 +717,13 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "rubricLevels" : {
+            "description" : "缺失或 null 时保留已有分档，空数组清空，非空数组整体替换",
+            "items" : {
+              "$ref" : "#/components/schemas/RubricLevel"
+            },
+            "type" : "array"
           }
         },
         "required" : [ "maxScore", "minScore", "name" ],
@@ -568,15 +732,13 @@
       "IndicatorVO" : {
         "properties" : {
           "categoryId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "type" : "string"
           },
           "description" : {
             "type" : "string"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "type" : "string"
           },
           "maxScore" : {
             "format" : "int32",
@@ -588,6 +750,12 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "rubricLevels" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RubricLevel"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1571,6 +1739,24 @@
         },
         "type" : "object"
       },
+      "ResponseVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "type" : "object"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "ResponseVOAuthProfileVO" : {
         "properties" : {
           "code" : {
@@ -1579,6 +1765,24 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/AuthProfileVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOCapabilities" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Capabilities"
           },
           "message" : {
             "type" : "string"
@@ -2189,6 +2393,24 @@
         },
         "type" : "object"
       },
+      "ResponseVOResult" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Result"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "ResponseVOReviewerGroupOverviewVO" : {
         "properties" : {
           "code" : {
@@ -2495,6 +2717,21 @@
         },
         "type" : "object"
       },
+      "Result" : {
+        "properties" : {
+          "draft" : {
+            "$ref" : "#/components/schemas/AiRubricDraft"
+          },
+          "generationId" : {
+            "example" : "9007199254740993",
+            "type" : "string"
+          },
+          "validation" : {
+            "$ref" : "#/components/schemas/Validation"
+          }
+        },
+        "type" : "object"
+      },
       "ReviewerGroupCreateDTO" : {
         "properties" : {
           "description" : {
@@ -2648,6 +2885,31 @@
         },
         "type" : "object"
       },
+      "ReviseRequest" : {
+        "properties" : {
+          "draft" : {
+            "$ref" : "#/components/schemas/AiRubricDraft"
+          },
+          "includeRubricLevels" : {
+            "default" : true,
+            "type" : "boolean"
+          },
+          "instruction" : {
+            "maxLength" : 300,
+            "minLength" : 2,
+            "type" : "string"
+          },
+          "totalScore" : {
+            "default" : 100,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "draft", "instruction" ],
+        "type" : "object"
+      },
       "RouteNodeVO" : {
         "properties" : {
           "componentCode" : {
@@ -2682,6 +2944,32 @@
           },
           "title" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RubricLevel" : {
+        "description" : "开启分档时为 2–5 个连续档位，关闭时为空数组",
+        "properties" : {
+          "description" : {
+            "maxLength" : 200,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "label" : {
+            "maxLength" : 30,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "maxScore" : {
+            "description" : "档位整数上界，小数在下一档下界前归本档，末档含满分",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "minScore" : {
+            "description" : "档位整数下界，含该分",
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2875,13 +3163,13 @@
         "properties" : {
           "categories" : {
             "items" : {
-              "$ref" : "#/components/schemas/CategoryDTO"
+              "$ref" : "#/components/schemas/CreateStandardCategory"
             },
             "type" : "array"
           },
           "indicators" : {
             "items" : {
-              "$ref" : "#/components/schemas/IndicatorDTO"
+              "$ref" : "#/components/schemas/CreateStandardIndicator"
             },
             "type" : "array"
           },
@@ -2973,8 +3261,7 @@
             "type" : "string"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "type" : "string"
           },
           "indicators" : {
             "items" : {
@@ -3716,6 +4003,28 @@
           }
         },
         "type" : "object"
+      },
+      "Validation" : {
+        "properties" : {
+          "indicatorCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "rubricLevelsValid" : {
+            "type" : "boolean"
+          },
+          "totalMaxScore" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "warnings" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
       }
     },
     "securitySchemes" : {
@@ -4217,6 +4526,218 @@
           }
         },
         "tags" : [ "admin-sessions" ]
+      }
+    },
+    "/ai/capabilities" : {
+      "get" : {
+        "operationId" : "capabilities",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOCapabilities"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ai-capability-controller" ]
+      }
+    },
+    "/ai/scoring-standards/drafts" : {
+      "post" : {
+        "operationId" : "generate",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GenerateRequest"
+              }
+            }
+          },
+          "description" : "请求体最大 1 MiB",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOResult"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "请求校验失败，data.errorCode 与 data.errors 提供详情"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "未登录或登录已过期"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "当前角色没有草稿权限"
+          },
+          "422" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "生成结果未通过校验，data.errorCode 为 AI_OUTPUT_INVALID"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "生成额度或频率超限，data.errorCode 为 AI_QUOTA_EXCEEDED"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "能力关闭或服务不可用为 AI_UNAVAILABLE，生成超时为 AI_TIMEOUT，详见 data.errorCode"
+          }
+        },
+        "tags" : [ "ai-rubric-drafts" ]
+      }
+    },
+    "/ai/scoring-standards/drafts/revise" : {
+      "post" : {
+        "operationId" : "revise",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReviseRequest"
+              }
+            }
+          },
+          "description" : "请求体最大 1 MiB",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOResult"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "请求校验失败，data.errorCode 与 data.errors 提供详情"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "未登录或登录已过期"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "当前角色没有草稿权限"
+          },
+          "422" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "生成结果未通过校验，data.errorCode 为 AI_OUTPUT_INVALID"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "生成额度或频率超限，data.errorCode 为 AI_QUOTA_EXCEEDED"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "能力关闭或服务不可用为 AI_UNAVAILABLE，生成超时为 AI_TIMEOUT，详见 data.errorCode"
+          }
+        },
+        "tags" : [ "ai-rubric-drafts" ]
       }
     },
     "/auth/login" : {
@@ -5139,8 +5660,8 @@
           "name" : "standardId",
           "required" : true,
           "schema" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -5164,8 +5685,8 @@
           "name" : "standardId",
           "required" : true,
           "schema" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           }
         } ],
         "requestBody" : {
@@ -5690,6 +6211,9 @@
   }, {
     "description" : "在线用户与会话管理（admin/super_admin）",
     "name" : "admin-sessions"
+  }, {
+    "description" : "AI 评分标准草稿，仅 admin/super_admin",
+    "name" : "ai-rubric-drafts"
   }, {
     "description" : "登录、登出、令牌刷新、当前用户资料与动态路由",
     "name" : "auth"

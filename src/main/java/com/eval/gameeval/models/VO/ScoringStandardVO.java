@@ -1,6 +1,11 @@
 package com.eval.gameeval.models.VO;
 
+import com.eval.gameeval.models.DTO.Scoring.RubricLevel;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -17,6 +22,8 @@ public class ScoringStandardVO implements Serializable {
     /**
      * 标准ID
      */
+    @JsonSerialize(using = ToStringSerializer.class)
+    @Schema(type = "string")
     private Long id;
 
     private String name;
@@ -50,11 +57,15 @@ public class ScoringStandardVO implements Serializable {
         /**
          * 指标ID
          */
+        @JsonSerialize(using = ToStringSerializer.class)
+        @Schema(type = "string")
         private Long id;
 
         /**
          * 指标所属分类ID
          */
+        @JsonSerialize(using = ToStringSerializer.class)
+        @Schema(type = "string")
         private Long categoryId;
 
         /**
@@ -76,6 +87,9 @@ public class ScoringStandardVO implements Serializable {
          * 分值最大值
          */
         private Integer maxScore;
+
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private List<RubricLevel> rubricLevels;
     }
 
     /**
@@ -91,6 +105,8 @@ public class ScoringStandardVO implements Serializable {
         /**
          * 分类ID
          */
+        @JsonSerialize(using = ToStringSerializer.class)
+        @Schema(type = "string")
         private Long id;
 
         /**

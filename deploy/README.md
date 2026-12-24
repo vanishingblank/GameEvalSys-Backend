@@ -109,3 +109,20 @@ STARTS TIMESTAMP(CURRENT_DATE + INTERVAL 1 DAY, '03:00:00');
 - 日志：`docker compose logs -f backend`、`docker compose logs -f mariadb`、`docker compose logs -f redis`。
 - 应用监控（需 `super_admin` 登录）：`GET /admin/monitor/health`、`/admin/monitor/dashboard`、`/admin/monitor/datasource`、`/admin/monitor/redis`、`/admin/monitor/logs`；SSE：`/admin/monitor/stream?accessToken=<accessToken>`（仅该路径允许查询参数令牌）。
 - 健康检查：MariaDB/Redis 由 Compose healthcheck 保障；`backend` 依赖 `mariadb` 健康 + `redis-init` 成功完成后启动。`/actuator/health` 受 `ROLE_super_admin` 保护。
+
+## 评分标准草稿（P0）
+
+默认关闭。Docker 和 LXC 的后端 Compose 使用相同的环境变量，见对应的 `.env.example`。仅在数据范围、模型服务和预算已经获批后启用。前端不配置模型地址、凭据或密钥。测试只用合成简述和本机模拟的模型服务。
+
+| 变量 | 生效条件 |
+| --- | --- |
+| `AI_ENABLED`、`AI_RUBRIC_ENABLED` | 两者均为 true 才能生成和调整。报告与作品预审未开放 |
+| `AI_ENDPOINT` | 完整 HTTPS Chat Completions 地址，须支持结构化 JSON Schema。仅本机回环允许 HTTP，不跟随重定向 |
+| `AI_PROVIDER`、`AI_MODEL` | 只用于识别的供应商代号（默认 openai-compatible）及实际模型名。两者写入运行审计 |
+| `AI_API_KEY` | 仅在后端运行时注入。禁止提交环境文件、输出解析后的容器配置或记录上游请求 |
+| `AI_DAILY_TOKENS`、`AI_REQUESTS_PER_MINUTE` | 整个草稿功能按上海自然日的 token 上限、单用户每自然分钟调用上限。默认 0，不允许外呼 |
+| `AI_MAX_OUTPUT_TOKENS`、`AI_TIMEOUT_SECONDS` | 每次输出默认 4096，允许 1–32768。同步生成含一次修复，共用 1–25 秒时限，默认 25 秒。反向代理读超时须留出余量 |
+
+每次首调和修复都预留请求 JSON 的 UTF-8 字节数加 1024 余量及最大输出 token，按实际用量结算。该上界按字节分词模型估算，需先与获准供应商的实际计量核对。用量缺失、总量矛盾、结算失败或请求结果未知时保留占用，以调用明细的 UNKNOWN 状态人工核查，不自动补发。关闭能力后仍会清理超时租约。不得把本地估算当成供应商硬性账单上限。
+
+停用时关闭对应开关并滚动重启后端。配置按实例启动时读取，重启前先停止该入口的新流量并等在途请求结束。验证 `GET /ai/capabilities` 返回禁用，人工标准读写与分档继续可用。保留 V3/V4 和审计数据，按[备份恢复手册](../docs/operations/backup-restore.md)处理版本回退。

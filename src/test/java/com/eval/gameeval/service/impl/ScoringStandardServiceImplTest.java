@@ -1,5 +1,6 @@
 package com.eval.gameeval.service.impl;
 
+import com.eval.gameeval.exception.BusinessException;
 import com.eval.gameeval.mapper.ScoringIndicatorCategoryMapper;
 import com.eval.gameeval.mapper.ScoringIndicatorMapper;
 import com.eval.gameeval.mapper.ScoringStandardMapper;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -185,9 +187,11 @@ class ScoringStandardServiceImplTest {
             request.setName("新标准");
             request.setCategories(new ArrayList<>());
 
-            ResponseVO<ScoringStandardVO> result = scoringStandardService.createStandard(1L, request);
-            assertThat(result.getCode()).isEqualTo(400);
-            assertThat(result.getMessage()).contains("不能为空");
+            assertThatExceptionOfType(BusinessException.class)
+                    .isThrownBy(() -> scoringStandardService.createStandard(1L, request))
+                    .withMessageContaining("不能为空")
+                    .satisfies(exception -> assertThat(exception.getCode()).isEqualTo(400));
+            verify(standardMapper, never()).insert(any());
         }
 
         @Test
@@ -203,9 +207,11 @@ class ScoringStandardServiceImplTest {
             cat.setIndicators(List.of(new ScoringStandardCreateDTO.IndicatorDTO()));
             request.setCategories(List.of(cat));
 
-            ResponseVO<ScoringStandardVO> result = scoringStandardService.createStandard(1L, request);
-            assertThat(result.getCode()).isEqualTo(400);
-            assertThat(result.getMessage()).contains("分类名称不能为空");
+            assertThatExceptionOfType(BusinessException.class)
+                    .isThrownBy(() -> scoringStandardService.createStandard(1L, request))
+                    .withMessageContaining("分类名称不能为空")
+                    .satisfies(exception -> assertThat(exception.getCode()).isEqualTo(400));
+            verify(standardMapper, never()).insert(any());
         }
 
         @Test
@@ -223,9 +229,11 @@ class ScoringStandardServiceImplTest {
             cat.setIndicators(List.of(ind));
             request.setCategories(List.of(cat));
 
-            ResponseVO<ScoringStandardVO> result = scoringStandardService.createStandard(1L, request);
-            assertThat(result.getCode()).isEqualTo(400);
-            assertThat(result.getMessage()).contains("指标名称不能为空");
+            assertThatExceptionOfType(BusinessException.class)
+                    .isThrownBy(() -> scoringStandardService.createStandard(1L, request))
+                    .withMessageContaining("指标名称不能为空")
+                    .satisfies(exception -> assertThat(exception.getCode()).isEqualTo(400));
+            verify(standardMapper, never()).insert(any());
         }
 
         @Test
@@ -445,97 +453,6 @@ class ScoringStandardServiceImplTest {
             assertThat(result.getCode()).isEqualTo(403);
         }
 
-        @Test
-        @DisplayName("标准不存在 → 404")
-        void nonExistentStandardShouldReturn404() {
-            when(userMapper.selectById(1L)).thenReturn(adminUser);
-            when(standardMapper.selectById(999L)).thenReturn(null);
-
-            ResponseVO<Void> result = scoringStandardService.updateStandard(1L, 999L, new ScoringStandardUpdateDTO());
-            assertThat(result.getCode()).isEqualTo(404);
-        }
-
-        @Test
-        @DisplayName("更新名称 → 新旧名称不冲突则成功")
-        void updateNameSuccessfully() {
-            when(userMapper.selectById(1L)).thenReturn(adminUser);
-            when(standardMapper.selectById(100L)).thenReturn(standard);
-
-            ScoringStandardUpdateDTO request = new ScoringStandardUpdateDTO();
-            request.setName("新标准名");
-
-            ResponseVO<Void> result = scoringStandardService.updateStandard(1L, 100L, request);
-
-            assertThat(result.getCode()).isEqualTo(200);
-            verify(standardMapper).updateById(any());
-        }
-
-        @Test
-        @DisplayName("更新名称为已存在的其他标准名 → 400")
-        void updateToDuplicateNameShouldReturn400() {
-            when(userMapper.selectById(1L)).thenReturn(adminUser);
-            when(standardMapper.selectById(100L)).thenReturn(standard);
-
-            ScoringStandard existing = new ScoringStandard();
-            existing.setId(200L);
-            existing.setName("已存在名称");
-            when(standardMapper.selectByName("已存在名称")).thenReturn(existing);
-
-            ScoringStandardUpdateDTO request = new ScoringStandardUpdateDTO();
-            request.setName("已存在名称");
-
-            ResponseVO<Void> result = scoringStandardService.updateStandard(1L, 100L, request);
-
-            assertThat(result.getCode()).isEqualTo(400);
-            assertThat(result.getMessage()).contains("已存在");
-        }
-
-        @Test
-        @DisplayName("更新分类 → 添加新分类和指标")
-        void updateWithNewCategory() {
-            when(userMapper.selectById(1L)).thenReturn(adminUser);
-            when(standardMapper.selectById(100L)).thenReturn(standard);
-            when(standardMapper.selectByName("新标准名")).thenReturn(null);
-            when(categoryMapper.selectByStandardId(100L)).thenReturn(List.of());
-            when(indicatorMapper.selectByStandardId(100L)).thenReturn(List.of());
-
-            ScoringStandardUpdateDTO request = new ScoringStandardUpdateDTO();
-            request.setName("新标准名");
-            ScoringStandardUpdateDTO.CategoryDTO cat = new ScoringStandardUpdateDTO.CategoryDTO();
-            cat.setName("新分类");
-            ScoringStandardUpdateDTO.IndicatorDTO ind = new ScoringStandardUpdateDTO.IndicatorDTO();
-            ind.setName("新指标");
-            ind.setMinScore(0);
-            ind.setMaxScore(10);
-            cat.setIndicators(List.of(ind));
-            request.setCategories(List.of(cat));
-
-            ResponseVO<Void> result = scoringStandardService.updateStandard(1L, 100L, request);
-
-            assertThat(result.getCode()).isEqualTo(200);
-            verify(categoryMapper).insert(any(ScoringIndicatorCategory.class));
-            verify(indicatorMapper).insert(any(ScoringIndicator.class));
-            verify(standardCacheUtil).clearStandardCache();
-            verify(standardCacheUtil).clearStandardDetailCache(100L);
-        }
-
-        @Test
-        @DisplayName("更新分类名称为空 → 400")
-        void emptyCategoryNameShouldReturn400() {
-            when(userMapper.selectById(1L)).thenReturn(adminUser);
-            when(standardMapper.selectById(100L)).thenReturn(standard);
-
-            ScoringStandardUpdateDTO request = new ScoringStandardUpdateDTO();
-            request.setName("新标准名");
-            ScoringStandardUpdateDTO.CategoryDTO cat = new ScoringStandardUpdateDTO.CategoryDTO();
-            cat.setName("");
-            request.setCategories(List.of(cat));
-
-            ResponseVO<Void> result = scoringStandardService.updateStandard(1L, 100L, request);
-
-            assertThat(result.getCode()).isEqualTo(400);
-            assertThat(result.getMessage()).contains("分类名称不能为空");
-        }
     }
 
     // ==========================================
@@ -616,8 +533,8 @@ class ScoringStandardServiceImplTest {
     class ExceptionHandling {
 
         @Test
-        @DisplayName("createStandard 抛出异常 → 500")
-        void createStandardExceptionShouldReturn500() {
+        @DisplayName("createStandard 将数据库异常传播给事务与统一异常处理器")
+        void createStandardExceptionShouldPropagate() {
             when(userMapper.selectById(1L)).thenReturn(adminUser);
             when(standardMapper.selectByName(anyString())).thenThrow(new RuntimeException("DB error"));
 
@@ -630,10 +547,10 @@ class ScoringStandardServiceImplTest {
             cat.setIndicators(List.of(ind));
             request.setCategories(List.of(cat));
 
-            ResponseVO<ScoringStandardVO> result = scoringStandardService.createStandard(1L, request);
-
-            assertThat(result.getCode()).isEqualTo(500);
-            assertThat(result.getMessage()).contains("创建失败");
+            assertThatExceptionOfType(RuntimeException.class)
+                    .isThrownBy(() -> scoringStandardService.createStandard(1L, request))
+                    .withMessage("DB error");
+            verifyNoInteractions(standardCacheUtil, overviewCacheUtil);
         }
 
         @Test

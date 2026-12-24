@@ -10,6 +10,9 @@
 
 > 相关文档：架构 [../../ARCHITECTURE.md](../../ARCHITECTURE.md)；部署总览 [../README.md](../README.md)；备份/恢复与 Redis 持久化 [../../docs/operations/backup-restore.md](../../docs/operations/backup-restore.md)；Schema/迁移 [../../docs/operations/database-migration.md](../../docs/operations/database-migration.md) 与 `ct-mariadb/README.md`（B07 #31 交付）；共享资产 [../shared/README.md](../shared/README.md)；本目录内 `ct-backend/docker-compose.yml` 与 `ct-backend/.env.example` 为后端唯一 Compose 配置。
 
+评分标准生成功能默认关闭。后端的模型配置、额度和停用流程见[部署总览](../README.md)。仅修改本部署对应的后端环境文件。
+
+
 ## 1. 建议资源基线
 
 | CT | 角色 | 建议规格 | 说明 |
