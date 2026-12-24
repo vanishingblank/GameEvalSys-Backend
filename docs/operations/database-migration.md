@@ -98,6 +98,23 @@ sha256sum deploy/shared/mariadb/01-schema.sql deploy/lxc-multi-ct/ct-mariadb/01-
 5. 同步测试夹具（`src/test/resources/db/test-fixtures.sql`）、文档与必要的备份说明；在 PR 中说明变更与回滚方式。
 6. 迁移只做**可重复、向前兼容**的变更；删除列/表、改类型等破坏性变更须单独评审并走“扩展-回填-收缩”多版本流程。
 
+以下示例假设 V3 是下一份尚未追加的迁移，文件已通过人工审查且可重复执行。将文件名替换为实际版本后，仅在开发工作树执行一次。安装 SQL 会先执行该片段，Flyway 随后再次执行并写入历史。
+
+```bash
+name=V3__ai_generation.sql
+file="src/main/resources/db/migration/$name"
+shared=deploy/shared/mariadb/01-schema.sql
+test -s "$file" && ! grep -Fqx -- "-- BEGIN $name" "$shared" || exit 1
+{
+  printf '%s\n' "-- BEGIN $name"
+  cat "$file"
+  printf '%s\n' "-- END $name"
+} >> "$shared"
+cp "$shared" deploy/lxc-multi-ct/ct-mariadb/01-schema.sql
+./deploy/shared/mariadb/check-schema-sync.sh
+./deploy/shared/mariadb/test-check-schema-sync.sh
+```
+
 ## 4. 版本化迁移机制（Flyway）
 
 ### 4.1 版本选择与成本/风险评估
