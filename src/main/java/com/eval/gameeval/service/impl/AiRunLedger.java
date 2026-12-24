@@ -34,7 +34,16 @@ public class AiRunLedger {
         return LocalDateTime.ofInstant(time.instant(), ZONE);
     }
 
-    public record Reservation(long runId, int attempt, LocalDate day, long tokens) {}
+    public record Reservation(long runId, int attempt, long user, LocalDateTime minute, long tokens) {
+        public LocalDate day() { return minute.toLocalDate(); }
+    }
+
+    private static double secondsLeft(long deadline) {
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) throw AiException.timeout();
+        // MariaDB interprets a zero max_statement_time as unlimited.
+        return Math.max(0.000001, remaining / 1_000_000_000.0);
+    }
 
     // Keep client input out of both audit rows and the database driver's duplicate-key warnings.
     static String digest(String value) {
@@ -46,9 +55,9 @@ public class AiRunLedger {
         }
     }
 
-    public long start(long user, String key, String hash) {
+    public long start(long user, String key, String hash, long deadline) {
         LocalDateTime now = now();
-        mapper.insertRun(user, digest(key), hash, settings.getProvider(), settings.getModel(), PROMPT_VERSION, SCHEMA_VERSION, now);
+        mapper.insertRun(user, digest(key), hash, settings.getProvider(), settings.getModel(), PROMPT_VERSION, SCHEMA_VERSION, now, secondsLeft(deadline));
         return mapper.insertedId();
     }
 
@@ -56,38 +65,51 @@ public class AiRunLedger {
         return mapper.fingerprint(user, digest(key));
     }
 
-    public Reservation reserve(long run, int attempt, long user, long tokens) {
+    public Reservation reserve(long run, int attempt, long user, long tokens, long deadline) {
         LocalDateTime now = now();
-        if (mapper.nextAttempt(run, attempt) != 1) throw AiException.unavailable();
-        debit("MINUTE", now.truncatedTo(ChronoUnit.MINUTES), user, 1, settings.getRequestsPerMinute());
-        debit("DAY", now.toLocalDate().atStartOfDay(), 0, tokens, settings.getDailyTokens());
-        mapper.insertCall(run, attempt, now.toLocalDate(), tokens, now);
-        return new Reservation(run, attempt, now.toLocalDate(), tokens);
+        var call = new Reservation(run, attempt, user, now.truncatedTo(ChronoUnit.MINUTES), tokens);
+        if (mapper.nextAttempt(run, attempt, secondsLeft(deadline)) != 1) throw AiException.unavailable();
+        debit("MINUTE", call.minute(), user, 1, settings.getRequestsPerMinute(), deadline);
+        debit("DAY", call.day().atStartOfDay(), 0, tokens, settings.getDailyTokens(), deadline);
+        mapper.insertCall(run, attempt, call.day(), tokens, now, secondsLeft(deadline));
+        secondsLeft(deadline); // Roll back both debits if the last write exhausted the budget.
+        return call;
     }
 
-    private void debit(String period, LocalDateTime start, long user, long amount, long limit) {
-        mapper.ensureBucket(period, start, user);
-        if (mapper.reserve(period, start, user, amount, limit) != 1) throw AiException.quota();
+    private void debit(String period, LocalDateTime start, long user, long amount, long limit, long deadline) {
+        mapper.ensureBucket(period, start, user, secondsLeft(deadline));
+        if (mapper.reserve(period, start, user, amount, limit, secondsLeft(deadline)) != 1) throw AiException.quota();
     }
 
-    public void settle(Reservation call, Long input, Long output) {
-        boolean known = input != null && output != null;
-        int changed = mapper.settle(call.runId(), call.attempt(), known ? "SETTLED" : "UNKNOWN",
-                input, output, now());
-        if (changed == 0 || !known) return;
-        long delta = Math.subtractExact(Math.addExact(input, output), call.tokens());
-        if (delta != 0 && mapper.adjust(call.day().atStartOfDay(), delta) != 1) {
+    // Only the caller that knows the HTTP request was never submitted can release both debits.
+    public void cancelUnsent(Reservation call, long deadline) {
+        if (mapper.settle(call.runId(), call.attempt(), "NOT_SENT", null, null, now(), secondsLeft(deadline)) == 0) return;
+        if (mapper.adjust("MINUTE", call.minute(), call.user(), -1, secondsLeft(deadline)) != 1 ||
+                mapper.adjust("DAY", call.day().atStartOfDay(), 0, -call.tokens(), secondsLeft(deadline)) != 1) {
             throw new IllegalStateException("AI budget bucket missing");
         }
-        mapper.addUsage(call.runId(), input, output);
     }
 
-    public void finish(long id, String error) {
+    public void settle(Reservation call, Long input, Long output, long deadline) {
+        boolean known = input != null && output != null;
+        int changed = mapper.settle(call.runId(), call.attempt(), known ? "SETTLED" : "UNKNOWN",
+                input, output, now(), secondsLeft(deadline));
+        if (changed == 0 || !known) return;
+        long delta = Math.subtractExact(Math.addExact(input, output), call.tokens());
+        if (delta != 0 && mapper.adjust("DAY", call.day().atStartOfDay(), 0, delta, secondsLeft(deadline)) != 1) {
+            throw new IllegalStateException("AI budget bucket missing");
+        }
+        mapper.addUsage(call.runId(), input, output, secondsLeft(deadline));
+        secondsLeft(deadline);
+    }
+
+    public void finish(long id, String error, long deadline) {
         LocalDateTime endedAt = now();
-        int updated = mapper.finish(id, error == null ? "SUCCEEDED" : "FAILED", error, endedAt);
+        int updated = mapper.finish(id, error == null ? "SUCCEEDED" : "FAILED", error, endedAt, secondsLeft(deadline));
         // If settlement rolled back, close the unresolved attempt atomically without refunding it.
-        if (updated == 1 && error != null) mapper.markUnresolved(id, endedAt);
+        if (updated == 1 && error != null) mapper.markUnresolved(id, endedAt, secondsLeft(deadline));
         if (updated == 0 && error == null) throw AiException.unavailable();
+        secondsLeft(deadline);
     }
 
     @Scheduled(fixedDelay = 60000)

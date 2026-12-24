@@ -7,7 +7,10 @@ import java.time.LocalDateTime;
 
 @Mapper
 public interface AiGenerationMapper {
-    @Insert("""
+    // Applies only to this statement. Never leave a deadline on a pooled MariaDB connection.
+    String TIMED = "SET STATEMENT max_statement_time=CAST(#{seconds} AS DECIMAL(8,6)) FOR ";
+
+    @Insert(TIMED + """
         INSERT INTO ai_generation_run
           (requester_id,feature,idempotency_key,input_hash,provider,model,prompt_version,schema_version,
            status,started_at,lease_until)
@@ -15,7 +18,7 @@ public interface AiGenerationMapper {
                 'RUNNING',#{now},DATE_ADD(#{now},INTERVAL 2 MINUTE))
         """)
     int insertRun(long user, String key, String hash, String provider, String model,
-                  String promptVersion, String schemaVersion, LocalDateTime now);
+                  String promptVersion, String schemaVersion, LocalDateTime now, double seconds);
 
     @Select("SELECT LAST_INSERT_ID()")
     long insertedId();
@@ -26,60 +29,60 @@ public interface AiGenerationMapper {
         """)
     String fingerprint(long user, String key);
 
-    @Insert("""
+    @Insert(TIMED + """
         INSERT INTO ai_budget_bucket (period_type,period_start,requester_id,feature)
         VALUES (#{period},#{start},#{user},'RUBRIC') ON DUPLICATE KEY UPDATE amount=amount
         """)
-    void ensureBucket(String period, LocalDateTime start, long user);
+    void ensureBucket(String period, LocalDateTime start, long user, double seconds);
 
-    @Update("""
+    @Update(TIMED + """
         UPDATE ai_budget_bucket SET amount=amount+#{amount}
         WHERE period_type=#{period} AND period_start=#{start} AND requester_id=#{user}
           AND feature='RUBRIC' AND amount<=#{limit}-#{amount}
         """)
-    int reserve(String period, LocalDateTime start, long user, long amount, long limit);
+    int reserve(String period, LocalDateTime start, long user, long amount, long limit, double seconds);
 
-    @Insert("""
+    @Insert(TIMED + """
         INSERT INTO ai_generation_call (run_id,attempt,budget_day,reserved_tokens,status,started_at)
         VALUES (#{id},#{attempt},#{day},#{tokens},'RESERVED',#{now})
         """)
-    void insertCall(long id, int attempt, LocalDate day, long tokens, LocalDateTime now);
+    void insertCall(long id, int attempt, LocalDate day, long tokens, LocalDateTime now, double seconds);
 
-    @Update("""
+    @Update(TIMED + """
         UPDATE ai_generation_run SET attempts=#{attempt}
         WHERE id=#{id} AND status='RUNNING' AND attempts=#{attempt}-1
         """)
-    int nextAttempt(long id, int attempt);
+    int nextAttempt(long id, int attempt, double seconds);
 
-    @Update("""
+    @Update(TIMED + """
         UPDATE ai_generation_call SET status=#{state}, input_tokens=#{input}, output_tokens=#{output}, ended_at=#{now}
         WHERE run_id=#{id} AND batch_no=0 AND attempt=#{attempt} AND status='RESERVED'
         """)
-    int settle(long id, int attempt, String state, Long input, Long output, LocalDateTime now);
+    int settle(long id, int attempt, String state, Long input, Long output, LocalDateTime now, double seconds);
 
-    @Update("""
+    @Update(TIMED + """
         UPDATE ai_budget_bucket SET amount=amount+#{delta}
-        WHERE period_type='DAY' AND period_start=#{start} AND requester_id=0 AND feature='RUBRIC'
+        WHERE period_type=#{period} AND period_start=#{start} AND requester_id=#{user} AND feature='RUBRIC'
         """)
-    int adjust(LocalDateTime start, long delta);
+    int adjust(String period, LocalDateTime start, long user, long delta, double seconds);
 
-    @Update("""
+    @Update(TIMED + """
         UPDATE ai_generation_run SET input_tokens=input_tokens+#{input}, output_tokens=output_tokens+#{output}
         WHERE id=#{id}
         """)
-    void addUsage(long id, long input, long output);
+    void addUsage(long id, long input, long output, double seconds);
 
-    @Update("""
+    @Update(TIMED + """
         UPDATE ai_generation_run SET status=#{state},error_code=#{error},ended_at=#{now},lease_until=NULL
         WHERE id=#{id} AND status='RUNNING'
         """)
-    int finish(long id, String state, String error, LocalDateTime now);
+    int finish(long id, String state, String error, LocalDateTime now, double seconds);
 
-    @Update("""
+    @Update(TIMED + """
         UPDATE ai_generation_call SET status='UNKNOWN', ended_at=#{now}
         WHERE run_id=#{id} AND status='RESERVED'
         """)
-    void markUnresolved(long id, LocalDateTime now);
+    void markUnresolved(long id, LocalDateTime now, double seconds);
 
     @Update("""
         UPDATE ai_generation_run r LEFT JOIN ai_generation_call c

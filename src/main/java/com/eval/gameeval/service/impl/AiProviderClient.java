@@ -45,7 +45,19 @@ public class AiProviderClient {
         }
     }
 
-    Result send(byte[] body, long deadline) {
+    Result send(byte[] body, long deadline, Runnable cancelUnsent) {
+        CompletableFuture<HttpResponse<byte[]>> future;
+        try {
+            future = dispatch(body, deadline);
+        } catch (RuntimeException notSubmitted) {
+            cancelUnsent.run();
+            if (notSubmitted instanceof AiException ai) throw ai;
+            throw AiException.unavailable();
+        }
+        return read(future, deadline);
+    }
+
+    private CompletableFuture<HttpResponse<byte[]>> dispatch(byte[] body, long deadline) {
         long remaining = deadline - System.nanoTime();
         if (remaining <= 0) throw AiException.timeout();
         HttpRequest request = HttpRequest.newBuilder(URI.create(settings.getEndpoint()))
@@ -53,9 +65,13 @@ public class AiProviderClient {
                 .header("Content-Type", "application/json")
                 .timeout(Duration.ofNanos(remaining))
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
-        var future = client.sendAsync(request, info -> new LimitedBody());
+        if (deadline - System.nanoTime() <= 0) throw AiException.timeout();
+        return client.sendAsync(request, info -> new LimitedBody());
+    }
+
+    private Result read(CompletableFuture<HttpResponse<byte[]>> future, long deadline) {
         try {
-            var response = future.get(remaining, TimeUnit.NANOSECONDS);
+            var response = future.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
             if (response.statusCode() == 408 || response.statusCode() == 504) throw AiException.timeout();
             if (response.statusCode() == 429) throw AiException.quota();
             if (response.statusCode() != 200) throw AiException.unavailable();
@@ -63,14 +79,21 @@ public class AiProviderClient {
                     .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,
                             DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .readValue(response.body());
-            JsonNode choice = result.path("choices").path(0);
-            String text = "stop".equals(choice.path("finish_reason").asText("stop"))
-                    ? choice.path("message").path("content").textValue() : null;
+            JsonNode choices = result.path("choices");
+            JsonNode choice = choices.path(0);
+            String text = choice.path("message").path("content").textValue();
+            if (result.hasNonNull("error") || !choices.isArray() || choices.size() != 1
+                    || (choice.has("finish_reason") && !"stop".equals(choice.path("finish_reason").textValue()))
+                    || choice.path("message").hasNonNull("refusal") || text == null || text.isBlank()) {
+                // A truncated/non-deliverable answer can still carry billable usage.
+                // Only actual draft content is eligible for validation and repair.
+                text = null;
+            }
             JsonNode usage = result.path("usage");
             Long input = tokens(usage.path("prompt_tokens"));
             Long output = tokens(usage.path("completion_tokens"));
             // A nonempty prompt cannot cost zero tokens. Keep the reservation for ambiguous usage.
-            if (input == null || input == 0 || output == null || (text != null && !text.isEmpty() && output == 0)
+            if (input == null || input == 0 || output == null || output == 0
                     || (usage.has("total_tokens") && !Long.valueOf(input + output).equals(tokens(usage.path("total_tokens"))))) {
                 return new Result(text, null, null);
             }

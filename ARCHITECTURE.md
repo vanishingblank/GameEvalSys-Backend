@@ -497,6 +497,6 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 
 ## P0 新建标准与分档
 
-`AiCapabilityController` 和 `AiRubricController` 负责读取能力、生成与调整。草稿服务限定 JSON 字段、纯文本、分类和指标数量、分档及目标总分。模型只接收当前输入，不能写入标准。`AiGenerationService` 通过独立的 `AiRunLedger` 短事务登记请求，按键去重，竞争预算和结算。外呼使用有界的 `AiProviderClient`，脱离数据库事务。输出仅允许校验失败时再生成一次，两个调用共享截止时间。进程中断后运行记录按两分钟租期收尾，结果不明的调用仍占预算。
+`AiCapabilityController` 和 `AiRubricController` 负责读取能力、生成与调整。草稿服务限定 JSON 字段、纯文本、分类和指标数量、分档及目标总分。模型只接收当前输入，不能写入标准。`AiGenerationService` 通过独立的 `AiRunLedger` 短事务登记请求，按键去重，竞争预算和结算。入口提取当前用户 ID，在无排队的专用线程池同步等待生成结果。任务自行核对已提交的角色和开关，外呼使用有界的 `AiProviderClient`，脱离数据库事务。等待数据库连接与每条账本 SQL 均受请求截止时间限制。只有收到完整候选正文且校验失败时才允许修复一次，两个调用共享截止时间。用量结算与内容能否交付分开判断。进程中断后运行记录按两分钟租期收尾，结果不明的调用仍占预算。
 
 标准创建和更新在事务内先校验目标树。更新按标准、分类、指标锁定读取，保留未提交的原分档，成功提交后才失效详情、列表和概览缓存。历史评分明细的外键保护仍然生效。接口见 [API 契约](docs/api/README.md)，配置见 [部署说明](deploy/README.md)。

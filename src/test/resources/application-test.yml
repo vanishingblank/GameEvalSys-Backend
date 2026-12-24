@@ -54,6 +54,17 @@ server:
   port: 8080
 
 app:
+  ai:
+    enabled: false
+    rubric-enabled: false
+    endpoint: ""
+    api-key: ""
+    provider: openai-compatible
+    model: ""
+    daily-tokens: 0
+    requests-per-minute: 0
+    max-output-tokens: 4096
+    timeout-seconds: 25
   admin:
     init:
       # 测试环境不自动创建管理员，测试种子数据由测试夹具显式提供

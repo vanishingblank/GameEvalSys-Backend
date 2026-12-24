@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -56,7 +57,7 @@ class AiProviderClientTest {
     @Test
     void unknownUsageRemainsUnknown() {
         reply(200, "{\"choices\":[{\"message\":{\"content\":\"draft\"}}]}");
-        var result = client.send(request(), deadline());
+        var result = client.send(request(), deadline(), this::unexpectedCancellation);
         assertThat(result.text()).isEqualTo("draft");
         assertThat(result.inputTokens()).isNull();
         assertThat(result.outputTokens()).isNull();
@@ -69,18 +70,19 @@ class AiProviderClientTest {
     })
     void refusesAmbiguousUpstreamEnvelope(String response) {
         reply(200, response);
-        assertThatThrownBy(() -> client.send(request(), deadline()))
+        assertThatThrownBy(() -> client.send(request(), deadline(), this::unexpectedCancellation))
                 .isInstanceOf(AiException.class).hasNoCause().extracting("status").isEqualTo(503);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
             "{\"prompt_tokens\":0,\"completion_tokens\":0}",
+            "{\"prompt_tokens\":5,\"completion_tokens\":0}",
             "{\"prompt_tokens\":5,\"completion_tokens\":2,\"total_tokens\":10}"
     })
     void treatsImpossibleUsageAsUnknown(String usage) {
         reply(200, "{\"choices\":[{\"message\":{\"content\":\"draft\"}}],\"usage\":" + usage + "}");
-        var result = client.send(request(), deadline());
+        var result = client.send(request(), deadline(), this::unexpectedCancellation);
         assertThat(result.text()).isEqualTo("draft");
         assertThat(result.inputTokens()).isNull();
         assertThat(result.outputTokens()).isNull();
@@ -98,33 +100,45 @@ class AiProviderClientTest {
             }
         });
         provider.start();
-        assertThatThrownBy(() -> client.send(request(), System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(450)))
+        assertThatThrownBy(() -> client.send(request(), System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(450), this::unexpectedCancellation))
                 .isInstanceOf(AiException.class).extracting("errorCode").isEqualTo("AI_TIMEOUT");
     }
 
     @Test
     void upstreamErrorsAreSanitized(CapturedOutput output) {
         reply(500, MARKER);
-        assertThatThrownBy(() -> client.send(request(), deadline()))
+        assertThatThrownBy(() -> client.send(request(), deadline(), this::unexpectedCancellation))
                 .isInstanceOf(AiException.class).hasNoCause().hasMessageNotContaining(MARKER)
                 .extracting("status").isEqualTo(503);
         assertThat(output.getAll()).doesNotContain(MARKER);
     }
 
-    @Test
-    void refusesChunkedOverflow() {
-        reply(200, "{\"choices\":[]}" + " ".repeat(262144));
-        assertThatThrownBy(() -> client.send(request(), deadline()))
-                .isInstanceOf(AiException.class).extracting("status").isEqualTo(503);
+    @ParameterizedTest
+    @ValueSource(ints = {262144, 262145})
+    void enforcesChunkedResponseLimit(int bytes) {
+        String body = "{\"choices\":[{\"message\":{\"content\":\"draft\"}}]}";
+        reply(200, body + " ".repeat(bytes - body.length()));
+        if (bytes == 262144) {
+            assertThat(client.send(request(), deadline(), this::unexpectedCancellation).text()).isEqualTo("draft");
+        } else {
+            assertThatThrownBy(() -> client.send(request(), deadline(), this::unexpectedCancellation))
+                    .isInstanceOf(AiException.class).extracting("status").isEqualTo(503);
+        }
     }
 
     @Test
     void quotaAndExpiredDeadline() {
         reply(429, MARKER);
-        assertThatThrownBy(() -> client.send(request(), deadline()))
+        assertThatThrownBy(() -> client.send(request(), deadline(), this::unexpectedCancellation))
                 .isInstanceOf(AiException.class).extracting("status").isEqualTo(429);
-        assertThatThrownBy(() -> client.send(request(), System.nanoTime() - 1))
+        var cancellations = new AtomicInteger();
+        assertThatThrownBy(() -> client.send(request(), System.nanoTime() - 1, cancellations::incrementAndGet))
                 .isInstanceOf(AiException.class).extracting("errorCode").isEqualTo("AI_TIMEOUT");
+        assertThat(cancellations.get()).isEqualTo(1);
+    }
+
+    private void unexpectedCancellation() {
+        fail("Must not refund a dispatched request");
     }
 
     private byte[] request() { return client.request("strict", MARKER, json.createObjectNode(), false); }

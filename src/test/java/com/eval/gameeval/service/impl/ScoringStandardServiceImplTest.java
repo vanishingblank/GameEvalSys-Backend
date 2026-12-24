@@ -533,27 +533,6 @@ class ScoringStandardServiceImplTest {
     class ExceptionHandling {
 
         @Test
-        @DisplayName("createStandard 将数据库异常传播给事务与统一异常处理器")
-        void createStandardExceptionShouldPropagate() {
-            when(userMapper.selectById(1L)).thenReturn(adminUser);
-            when(standardMapper.selectByName(anyString())).thenThrow(new RuntimeException("DB error"));
-
-            ScoringStandardCreateDTO request = new ScoringStandardCreateDTO();
-            request.setName("标准");
-            ScoringStandardCreateDTO.CategoryDTO cat = new ScoringStandardCreateDTO.CategoryDTO();
-            cat.setName("分类");
-            ScoringStandardCreateDTO.IndicatorDTO ind = new ScoringStandardCreateDTO.IndicatorDTO();
-            ind.setName("指标");
-            cat.setIndicators(List.of(ind));
-            request.setCategories(List.of(cat));
-
-            assertThatExceptionOfType(RuntimeException.class)
-                    .isThrownBy(() -> scoringStandardService.createStandard(1L, request))
-                    .withMessage("DB error");
-            verifyNoInteractions(standardCacheUtil, overviewCacheUtil);
-        }
-
-        @Test
         @DisplayName("getStandardList 抛出异常 → 500")
         void getStandardListExceptionShouldReturn500() {
             when(standardCacheUtil.getStandardListCache()).thenThrow(new RuntimeException("Redis error"));

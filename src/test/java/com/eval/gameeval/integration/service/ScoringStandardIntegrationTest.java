@@ -21,6 +21,7 @@ import jakarta.annotation.Resource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -29,6 +30,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -76,6 +78,53 @@ class ScoringStandardIntegrationTest extends BaseIntegrationTest {
 
     @Resource
     private PlatformTransactionManager transactionManager;
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("创建第二项命中数据库长度约束后，主表、分类和首项回滚，缓存保留")
+    void createStandardRollsBackWhenSecondIndicatorViolatesDatabaseConstraint() {
+        String standardName = shortTestName("创建回滚");
+        String categoryName = shortTestName("分类");
+        String firstName = shortTestName("首项");
+        String secondName = shortTestName("第二项");
+        var request = new ScoringStandardCreateDTO().setName(standardName).setCategories(List.of(
+                new ScoringStandardCreateDTO.CategoryDTO().setName(categoryName).setIndicators(List.of(
+                        new ScoringStandardCreateDTO.IndicatorDTO().setName(firstName)
+                                .setMinScore(0).setMaxScore(1),
+                        new ScoringStandardCreateDTO.IndicatorDTO().setName(secondName)
+                                .setMinScore(0).setMaxScore(1).setDescription("字".repeat(501))))));
+
+        try {
+            scoringStandardService.getStandardList(1L, new ScoringStandardQueryDTO());
+            scoringStandardService.getStandardOverview(1L);
+            var listBefore = standardCacheUtil.getStandardListCache();
+            var overviewBefore = overviewCacheUtil.getStandardOverviewCache();
+            assertThat(listBefore).isNotNull();
+            assertThat(overviewBefore).isNotNull();
+
+            assertSoftly(softly -> {
+                softly.assertThatThrownBy(() -> scoringStandardService.createStandard(1L, request))
+                        .isInstanceOf(DataAccessException.class)
+                        .rootCause().isInstanceOfSatisfying(SQLException.class, exception -> {
+                            assertThat(exception.getErrorCode()).isEqualTo(1406);
+                            assertThat(exception.getMessage()).contains("Data too long for column 'description'");
+                        });
+                softly.assertThat(standardMapper.selectByName(standardName)).isNull();
+                softly.assertThat(jdbcTemplate.queryForList(
+                        "SELECT id FROM scoring_indicator_category WHERE name = ?", Long.class, categoryName))
+                        .isEmpty();
+                softly.assertThat(jdbcTemplate.queryForList(
+                        "SELECT id FROM scoring_indicator WHERE name IN (?, ?)", Long.class, firstName, secondName))
+                        .isEmpty();
+                softly.assertThat(standardCacheUtil.getStandardListCache()).isEqualTo(listBefore);
+                softly.assertThat(overviewCacheUtil.getStandardOverviewCache()).isEqualTo(overviewBefore);
+            });
+        } finally {
+            jdbcTemplate.update("DELETE FROM scoring_standard WHERE name = ?", standardName);
+            standardCacheUtil.clearStandardCache();
+            overviewCacheUtil.clearStandardOverviewCache();
+        }
+    }
 
     @Test
     @DisplayName("第二项分档重叠或缺档时拒绝创建，数据库与缓存不发生变化")
