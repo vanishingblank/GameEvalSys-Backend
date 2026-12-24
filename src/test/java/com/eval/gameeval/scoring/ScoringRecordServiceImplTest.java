@@ -42,6 +42,7 @@ import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import com.eval.gameeval.service.ScoringClock;
 import jakarta.annotation.Resource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.jdbc.Sql;
@@ -117,6 +118,9 @@ class ScoringRecordServiceImplTest extends BaseIntegrationTest {
     @Mock
     private ProjectMaliciousRebuildTaskService projectMaliciousRebuildTaskService;
 
+    @Resource
+    private ScoringClock scoringClock;
+
     @InjectMocks
     private ScoringRecordServiceImpl scoringRecordService;
 
@@ -125,6 +129,7 @@ class ScoringRecordServiceImplTest extends BaseIntegrationTest {
         User scorer = new User().setId(SCORER_USER_ID).setUsername("scorer");
         when(userMapper.selectById(SCORER_USER_ID)).thenReturn(scorer);
         ReflectionTestUtils.setField(scoringRecordService, "projectMapper", projectMapper);
+        ReflectionTestUtils.setField(scoringRecordService, "scoringClock", scoringClock);
         when(groupInfoMapper.selectById(GROUP_ID)).thenReturn(new ProjectGroupInfo().setId(GROUP_ID).setName("测试小组"));
         when(groupMapper.selectByProjectId(PROJECT_ID)).thenReturn(
                 List.of(new ProjectGroup().setProjectId(PROJECT_ID).setGroupInfoId(GROUP_ID)));

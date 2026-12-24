@@ -84,6 +84,8 @@ app:
   ai:
     enabled: ${AI_ENABLED:false}
     rubric-enabled: ${AI_RUBRIC_ENABLED:false}
+    review-enabled: ${AI_REVIEW_ENABLED:false}
+    review-daily-tokens: ${AI_REVIEW_DAILY_TOKENS:0}
     report-enabled: ${AI_REPORT_ENABLED:false}
     report-worker-enabled: ${AI_REPORT_WORKER_ENABLED:true}
     report-lease-seconds: ${AI_REPORT_LEASE_SECONDS:60}

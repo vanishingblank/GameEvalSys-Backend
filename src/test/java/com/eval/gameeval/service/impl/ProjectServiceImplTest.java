@@ -7,6 +7,7 @@ import com.eval.gameeval.models.VO.ProjectCreateVO;
 import com.eval.gameeval.models.VO.ProjectPageVO;
 import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.models.entity.*;
+import com.eval.gameeval.service.ScoringClock;
 import com.eval.gameeval.util.OverviewCacheUtil;
 import com.eval.gameeval.util.ProjectCacheUtil;
 import com.eval.gameeval.util.ScoringOverviewCacheUtil;
@@ -19,6 +20,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.InstantSource;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -70,6 +74,7 @@ class ProjectServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        ReflectionTestUtils.setField(projectService, "scoringClock", new ScoringClock(InstantSource.system(), "Asia/Shanghai"));
         adminUser = new User();
         adminUser.setId(1L);
         adminUser.setUsername("admin");

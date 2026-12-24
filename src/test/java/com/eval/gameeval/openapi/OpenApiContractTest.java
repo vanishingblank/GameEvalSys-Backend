@@ -66,6 +66,18 @@ class OpenApiContractTest extends BaseAuthWebIntegrationTest {
                 .isEqualTo("#/components/schemas/ReportError");
         assertThat(document.at("/components/schemas/ReportError/properties/data/$ref").asText())
                 .isEqualTo("#/components/schemas/ErrorDetailVO");
+        assertThat(document.at("/components/schemas/Result/properties").has("draft")).isTrue();
+        assertThat(document.at("/components/schemas/PeerReviewResult/properties").has("points")).isTrue();
+        var review = document.path("paths").path("/projects/{projectId}/score-reviews/{groupId}");
+        for (String method : List.of("get", "post")) {
+            var parameters = review.path(method).path("parameters");
+            assertThat(parameters.size()).isGreaterThanOrEqualTo(2);
+            for (var parameter : parameters) {
+                if ("path".equals(parameter.path("in").asText())) {
+                    assertThat(parameter.at("/schema/type").asText()).isEqualTo("string");
+                }
+            }
+        }
         String raw = PRETTY_MAPPER.writeValueAsString(document);
 
         // 基本契约结构

@@ -23,6 +23,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
+import java.util.function.LongFunction;
 
 @Service
 @RequiredArgsConstructor
@@ -48,8 +49,9 @@ public class AiGenerationService {
                                Integer requestsPerMinute, Integer maxOutputTokens) {}
 
     public Capabilities capabilities() {
-        boolean allow = (settings.available() || settings.reportAvailable()) && authorized(context.getCurrentUserId());
-        return new Capabilities(allow && settings.available(), allow && settings.reportAvailable(), false,
+        boolean allow = (settings.available() || settings.reportAvailable() || settings.reviewAvailable()) && authorized(context.getCurrentUserId());
+        return new Capabilities(allow && settings.available(), allow && settings.reportAvailable(),
+                allow && settings.reviewAvailable(),
                 allow ? settings.getRequestsPerMinute() : null,
                 allow ? settings.getMaxOutputTokens() : null);
     }
@@ -69,12 +71,16 @@ public class AiGenerationService {
                                      JsonNode schema, Function<String,T> validate) {
         Long user = context.getCurrentUserId();
         if (user == null) throw BusinessException.forbidden("无权生成评分标准");
+        return withinDeadline(deadline -> execute(user, key, operation, input, instructions, schema, validate, deadline));
+    }
+
+    <T> T withinDeadline(LongFunction<T> operation) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(settings.getTimeoutSeconds());
         // Keep 100 ms inside the request budget for transaction cleanup and returning the error.
         long workDeadline = deadline - TimeUnit.MILLISECONDS.toNanos(100);
-        Future<Generated<T>> task;
+        Future<T> task;
         try {
-            task = calls.submit(() -> execute(user, key, operation, input, instructions, schema, validate, workDeadline));
+            task = calls.submit(() -> operation.apply(workDeadline));
         } catch (RejectedExecutionException busy) {
             throw AiException.unavailable();
         }

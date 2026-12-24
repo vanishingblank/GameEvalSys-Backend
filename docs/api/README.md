@@ -140,3 +140,15 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-openapi TEST_DB=gameeval_w3_openapi
 | GET `/{reportId}/export?format=docx` 或 `pdf` | 仅 READY 返回附件。未就绪为 JSON、业务码 409。不会再读评分或调用模型 |
 
 两个 POST 都要求与评分草稿同格式的 `Idempotency-Key`。同一管理员的同键同操作返回原资源，跨操作复用为业务码 409。重新生成用新键。GENERATING 可轮询，FAILED 只在 retryable 为真时允许人工重试，AI_USAGE_UNKNOWN 需先核账。运行审计保留原始安全错误码。REPORT_THRESHOLDS_INVALID 表示阈值配置无效，修正后可显式重试。READY 的 content 含 executiveSummary、overallAnalysis、teachingSuggestions、facts、clues、limitations 六组匿名字符串。模型从各栏候选整句中选择，服务端完成渲染。每栏最多提供前 24 个候选，存档和导出保留完整事实、线索和限制。
+
+## 互评截止后的教师复核
+
+`GET /ai/capabilities` 的 `data.submissionReview` 表示管理员是否可以使用此能力。仅针对互评评分，不读取上传件。以下路径相对 `/projects/{projectId}/score-reviews`，项目和组 ID 均为十进制字符串。
+
+| 请求 | 返回 |
+| --- | --- |
+| GET 根路径 | 项目内作品组的 `groupId` 和 `groupName`。普通项目与不可用项目为空列表 |
+| GET `/{groupId}` | `eligible`、`limitation`。仅过评分截止时间才返回 `count`、`asOf` 和 `version`。未截止的空值可能省略 |
+| POST `/{groupId}` | 请求体 `{"version":"当前查询返回的版本"}`，附 `Idempotency-Key`（1–96 个 ASCII 字母、数字或 `._:-`）。返回组级依据 `points[{key,text}]`、限制、版本、样本数与截至时间 |
+
+会话无效或角色不足由安全层返回 401/403。未关联的小组或普通项目详情为业务码 404。截止前、少于三位有权限的评分人交分、版本变化、重复或并发请求返回业务码 409。收到 409 后先重新查询，禁止自动重放。无效模型输出为 422，限流或超额为 429，能力关闭或服务异常为 503。结果仅同步返回一次，无历史查询或改分接口。显示前和查看期间用 GET 复查版本，身份、版本或资格变化后丢弃结果。

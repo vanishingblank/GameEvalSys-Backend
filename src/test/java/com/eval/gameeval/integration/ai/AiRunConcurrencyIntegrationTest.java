@@ -2,6 +2,7 @@ package com.eval.gameeval.integration.ai;
 
 import com.eval.gameeval.config.AiProperties;
 import com.eval.gameeval.exception.AiException;
+import com.eval.gameeval.exception.BusinessException;
 import com.eval.gameeval.service.impl.AiRunLedger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,10 @@ class AiRunConcurrencyIntegrationTest {
     @BeforeEach
     void beforeMidnight() {
         NOW.set(BEFORE_MIDNIGHT);
+        db.update("""
+                INSERT INTO sys_user (id, username, password, name, role, is_enabled)
+                VALUES (?, ?, 'synthetic', 'Synthetic reviewer', 'admin', 1)
+                """, actor, "ledger-" + actor);
     }
 
     @Autowired AiRunLedger ledger;
@@ -148,6 +153,137 @@ class AiRunConcurrencyIntegrationTest {
         assertThat(today()).isEqualTo(before + 100);
     }
 
+    @Test
+    void reviewAndRubricCanOwnTheSameKeyAndUseIndependentBuckets() throws Exception {
+        String key = UUID.randomUUID().toString();
+        settings.setDailyTokens(today() + 100);
+        long reviewBefore = today("REVIEW");
+        settings.setReviewDailyTokens(reviewBefore + 200);
+
+        Callable<Long> review = () -> {
+            try {
+                return ledger.startReview(actor, key, "review", deadline());
+            } catch (DuplicateKeyException ex) {
+                return 0L;
+            }
+        };
+        long rubric = ledger.start(actor, key, "rubric", deadline());
+        Long[] reviews = race(review, review);
+        assertThat(reviews).containsOnlyOnce(0L);
+        long reviewRun = reviews[0] + reviews[1];
+        assertThat(reviewRun).isPositive().isNotEqualTo(rubric);
+        assertThat(ledger.fingerprint(actor, key)).isEqualTo("rubric");
+        assertThat(ledger.reviewFingerprint(actor, key)).isEqualTo("review");
+        assertThat(db.queryForMap("SELECT feature, prompt_version, schema_version FROM ai_generation_run WHERE id=?",
+                reviewRun)).containsEntry("feature", "REVIEW").containsEntry("prompt_version", "review-v1")
+                .containsEntry("schema_version", "peer_score_review_v1");
+
+        assertThatThrownBy(() -> ledger.reserveReview(rubric, 1, actor, 100, deadline()))
+                .isInstanceOf(AiException.class);
+        assertThatThrownBy(() -> ledger.reserve(reviewRun, 1, actor, 100, deadline()))
+                .isInstanceOf(AiException.class);
+        var rubricCharge = ledger.reserve(rubric, 1, actor, 100, deadline());
+        var reviewCharge = ledger.reserveReview(reviewRun, 1, actor, 100, deadline());
+        long rubricReserved = today();
+        ledger.settle(reviewCharge, 10L, 20L, deadline());
+        ledger.settle(reviewCharge, 1L, 2L, deadline());
+        assertThat(today("REVIEW")).isEqualTo(reviewBefore + 30);
+        assertThat(today()).isEqualTo(rubricReserved);
+
+        var canceled = ledger.reserveReview(reviewRun, 2, actor, 100, deadline());
+        ledger.cancelUnsent(canceled, deadline());
+        ledger.cancelUnsent(canceled, deadline());
+        assertThat(today("REVIEW")).isEqualTo(reviewBefore + 30);
+        assertThat(today()).isEqualTo(rubricReserved);
+        assertThat(minuteAmount("REVIEW")).isEqualTo(1);
+        assertThat(minuteAmount("RUBRIC")).isEqualTo(1);
+        ledger.finish(reviewRun, null, deadline());
+        assertThat(db.queryForObject("SELECT status FROM ai_generation_run WHERE id=?", String.class, reviewRun))
+                .isEqualTo("SUCCEEDED");
+        ledger.cancelUnsent(rubricCharge, deadline());
+    }
+
+    @Test
+    void lastReviewBudgetSlotIsAtomicAndExpiryPreservesTheWinningCharge() throws Exception {
+        long reviewBefore = today("REVIEW");
+        settings.setReviewDailyTokens(reviewBefore + 100);
+        long rubricBefore = today();
+        long left = ledger.startReview(actor, UUID.randomUUID().toString(), "left-snapshot", deadline());
+        long right = ledger.startReview(actor, UUID.randomUUID().toString(), "right-snapshot", deadline());
+        Long[] winners = race(() -> reviewAttempt(left), () -> reviewAttempt(right));
+        assertThat(winners).containsOnlyOnce(0L);
+        long winner = winners[0] + winners[1];
+        assertThat(today("REVIEW")).isEqualTo(reviewBefore + 100);
+        assertThat(minuteAmount("REVIEW")).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT SUM(attempts) FROM ai_generation_run WHERE id IN (?,?)",
+                Long.class, left, right)).isEqualTo(1L);
+
+        NOW.set(BEFORE_MIDNIGHT.plusSeconds(121));
+        ledger.expire();
+        assertThat(db.queryForObject("SELECT status FROM ai_generation_call WHERE run_id=?", String.class, winner))
+                .isEqualTo("UNKNOWN");
+        assertThat(db.queryForObject("SELECT error_code FROM ai_generation_run WHERE id=?", String.class, winner))
+                .isEqualTo("AI_EXPIRED");
+        NOW.set(BEFORE_MIDNIGHT);
+        assertThat(today("REVIEW")).isEqualTo(reviewBefore + 100);
+        assertThat(today()).isEqualTo(rubricBefore);
+    }
+
+    @Test
+    void sameSnapshotWithDifferentKeysHasOnlyOneRunningReview() throws Exception {
+        Callable<Long> operation = () -> {
+            try {
+                return ledger.startReview(actor, UUID.randomUUID().toString(), "shared-snapshot", deadline());
+            } catch (BusinessException ex) {
+                assertThat(ex.getCode()).isEqualTo(409);
+                return 0L;
+            }
+        };
+        Long[] runs = race(operation, operation);
+        assertThat(runs).containsOnlyOnce(0L);
+        long winner = runs[0] + runs[1];
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM ai_generation_run WHERE requester_id=? AND feature='REVIEW'",
+                Long.class, actor)).isEqualTo(1);
+        ledger.finish(winner, null, deadline());
+        assertThat(operation.call()).isPositive().isNotEqualTo(winner);
+    }
+
+    @Test
+    void differentTeachersCannotGenerateTheSameGroupVersionConcurrently() throws Exception {
+        long peer = actor - 1;
+        db.update("INSERT INTO sys_user (id,username,password,name,role,is_enabled) VALUES(?,?,'synthetic','Teacher','admin',1)",
+                peer, "peer-" + peer);
+        String version = UUID.randomUUID().toString();
+        Long[] runs = race(() -> tryStartReview(actor, version), () -> tryStartReview(peer, version));
+        assertThat(runs).containsOnlyOnce(0L);
+        long winner = runs[0] + runs[1];
+        ledger.finish(winner, null, deadline());
+        assertThat(tryStartReview(peer, version)).isPositive().isNotEqualTo(winner);
+    }
+
+    private long tryStartReview(long teacher, String version) {
+        try {
+            return ledger.startReview(teacher, UUID.randomUUID().toString(), version, deadline());
+        } catch (BusinessException conflict) {
+            assertThat(conflict.getCode()).isEqualTo(409);
+            return 0;
+        }
+    }
+
+    private long reviewAttempt(long run) {
+        try {
+            return ledger.reserveReview(run, 1, actor, 100, deadline()).runId();
+        } catch (AiException ex) {
+            assertThat(ex.getStatus()).isEqualTo(429);
+            return 0;
+        }
+    }
+
+    private long minuteAmount(String feature) {
+        return db.queryForObject("SELECT amount FROM ai_budget_bucket WHERE period_type='MINUTE' "
+                + "AND requester_id=? AND feature=?", Long.class, actor, feature);
+    }
+
     private final AtomicReference<AiRunLedger.Reservation> winnerCharge = new AtomicReference<>();
 
     private static long deadline() { return System.nanoTime() + TimeUnit.SECONDS.toNanos(10); }
@@ -165,7 +301,11 @@ class AiRunConcurrencyIntegrationTest {
 
     private LocalDate date() { return NOW.get().atZone(ZoneId.of("Asia/Shanghai")).toLocalDate(); }
     private long today() {
+        return today("RUBRIC");
+    }
+
+    private long today(String feature) {
         return db.queryForObject("SELECT COALESCE(SUM(amount),0) FROM ai_budget_bucket WHERE period_type='DAY' " +
-                "AND period_start=? AND requester_id=0 AND feature='RUBRIC'", Long.class, date().atStartOfDay());
+                "AND period_start=? AND requester_id=0 AND feature=?", Long.class, date().atStartOfDay(), feature);
     }
 }
