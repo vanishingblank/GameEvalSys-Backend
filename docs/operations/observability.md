@@ -209,7 +209,7 @@ X-Request-Id: cors-probe-0001
 ## 6. 构建版本、部署版本与数据库 Schema 版本现状
 
 - **构建/部署版本**：`app.version`（`APP_VERSION` 环境变量，默认 `0.0.1-SNAPSHOT`）在 `/admin/monitor/overview.appVersion` 返回；`deploy/docker-single` 与 `deploy/lxc-multi-ct/ct-backend` 的 compose 已透传 `APP_VERSION`。生产发布时应把 `APP_VERSION` 设为发布标签/提交（具体以部署记录与镜像标签为准）；仓库当前**未**生成 `git commit`/`build-info` 字段，也未将其放入监控响应。
-- **数据库 Schema 版本**：由 Flyway 管理（`V1__baseline_schema.sql` 基线、`V2__upgrade_from_legacy_deploy_schema.sql` 旧部署升级；`spring.flyway` 配置见 `application.yml`）。查询前**必须先选择数据库**（连接时指定库名如 `mariadb -D gameeval` / `mariadb ... gameeval`，或在语句前执行 `USE gameeval;`）；否则 MariaDB 会报 `ERROR 1046 (3D000): No database selected`。查询方式：
+- **数据库 Schema 版本**：由 Flyway 管理（当前 V5，完整迁移链见 [迁移手册](./database-migration.md)；`spring.flyway` 配置见 `application.yml`）。查询前**必须先选择数据库**（连接时指定库名如 `mariadb -D gameeval` / `mariadb ... gameeval`，或在语句前执行 `USE gameeval;`）；否则 MariaDB 会报 `ERROR 1046 (3D000): No database selected`。查询方式：
 
   ```sql
   USE gameeval;
@@ -218,7 +218,7 @@ X-Request-Id: cors-probe-0001
   ORDER BY installed_rank;
   ```
 
-  - 正常全新安装/升级后应有 `1 BASELINE` 与 `2 SQL` 成功记录（旧库升级场景以实际迁移历史为准）。
+  - 全新安装或升级至 V5 后应有 V1 和 V2–V5 成功记录。空库的 V1 类型为 `SQL`，预装库为 `BASELINE`。
   - 启动日志中可检索 Flyway 输出：`docker compose logs backend | grep -iE 'flyway|migrat|baseline|up to date'`。
   - 当前 `/admin/monitor/health` **未**返回结构化 `schemaVersion` 字段（未在本次范围新增，避免改动监控接口与 VO）；Schema 迁移与失败恢复以 [database-migration.md](./database-migration.md) 为准。
 - **未做**：结构化 `buildVersion`/`schemaVersion`/`gitCommit` 暴露、Actuator `info` 端点、健康检查组件明细（`show-details` 保持关闭，避免向监控端点暴露内部信息）。

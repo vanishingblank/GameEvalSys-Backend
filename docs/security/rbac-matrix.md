@@ -414,11 +414,15 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-auth TEST_DB=gameeval_test_auth RED
 - B08（#32）：统计/缓存一致性测试见 `docs/operations/statistics-consistency.md`；并发摘要重建死锁为已知未修项。
 - B09（#26 / PR #44）：补充认证阶段 DB 异常 fail-closed 401（未改为 5xx）与反代下私网客户端 IP 审计风险说明（仅文档澄清，未改安全行为）。
 
-## P0 补充权限矩阵
+## AI 能力权限矩阵
 
 | 后端路径 | 未登录 | normal / scorer | admin / super_admin |
 | --- | --- | --- | --- |
 | GET /ai/capabilities | 401 | 200，能力关闭 | 200，按当前身份、开关和可用配置计算 |
 | POST /ai/scoring-standards/drafts 及 /revise | 401 | 403 | 校验配置、幂等键和额度后同步生成 |
+| GET /projects/{projectId}/ai-reports 及 /{reportId}、/{reportId}/export | 401 | 403 | 项目须启用且未删除，详情和导出同时匹配项目与报告。仅就绪报告允许下载 |
+| POST /projects/{projectId}/ai-reports 及 /{reportId}/retry | 401 | 403 | 同上。新建或重试校验请求者和操作键，重试还要求 FAILED 且可重试 |
 
-Spring Security 限制路径，服务层读取当前主体并核对账号启用状态及角色。后端在外呼前和返回前复核。模型接口不使用记录参数或响应体的日志切面，不记录上游异常正文、输入或生成结果。审计保存输入指纹、操作标识摘要、模型和版本、状态、时间与计量。客户端使用随机幂等键，服务端仅保存其 SHA-256 摘要。标准的显式创建、编辑只记录操作、耗时与结果状态。MyBatis 改用 SLF4J，Mapper 默认 INFO，避免向控制台写入 SQL 参数和结果正文。测试见 `integration/ai` 和 `AiProviderClientTest`。预留的项目报告路径没有业务实现。
+Spring Security 限制路径，服务层读取当前主体并核对账号启用状态及角色。后端在外呼前和返回前复核。模型接口不使用记录参数或响应体的日志切面，不记录上游异常正文、输入或生成结果。审计保存输入指纹、操作标识摘要、模型和版本、状态、时间与计量。客户端使用随机幂等键，服务端仅保存其 SHA-256 摘要。标准的显式创建、编辑只记录操作、耗时与结果状态。MyBatis 改用 SLF4J，Mapper 默认 INFO，避免向控制台写入 SQL 参数和结果正文。测试见 `integration/ai` 和 `AiProviderClientTest`。
+
+报告由项目内管理员共享。开关或必要配置失效时，生成、历史、详情、重试和导出均返回 503。任务领取、外呼、发布时核对原请求者的数据库权限、项目状态和租约。原始别名映射与标准摘要仅留在受控快照中，模型和浏览器都只接触匿名句子。禁止记录请求或供应商响应正文，备份按敏感业务数据保护。覆盖见 `AiReportWebIntegrationTest`、`AiLeaseIntegrationTest`。

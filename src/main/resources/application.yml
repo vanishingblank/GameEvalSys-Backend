@@ -88,6 +88,22 @@ app:
   ai:
     enabled: ${AI_ENABLED:false}
     rubric-enabled: ${AI_RUBRIC_ENABLED:false}
+    report-enabled: ${AI_REPORT_ENABLED:false}
+    report-worker-enabled: ${AI_REPORT_WORKER_ENABLED:true}
+    report-lease-seconds: ${AI_REPORT_LEASE_SECONDS:60}
+    report-queue-limit: ${AI_REPORT_QUEUE_LIMIT:100}
+    report-workers: ${AI_REPORT_WORKERS:2}
+    report-daily-tokens: ${AI_REPORT_DAILY_TOKENS:0}
+    thresholds:
+      min-valid: "${AI_REPORT_MIN_VALID:3}"
+      min-populated-groups: "${AI_REPORT_MIN_POPULATED_GROUPS:2}"
+      below-points: "${AI_REPORT_BELOW_POINTS:15}"
+      spread-percent: "${AI_REPORT_SPREAD_PERCENT:20}"
+      spread-min: "${AI_REPORT_SPREAD_MIN:2}"
+      min-gap-groups: "${AI_REPORT_MIN_GAP_GROUPS:3}"
+      gap-percent: "${AI_REPORT_GAP_PERCENT:10}"
+      direction-ratio: "${AI_REPORT_DIRECTION_RATIO:2/3}"
+      min-abnormal-count: "${AI_REPORT_MIN_ABNORMAL_COUNT:1}"
     endpoint: ${AI_ENDPOINT:}
     api-key: ${AI_API_KEY:}
     provider: ${AI_PROVIDER:openai-compatible}

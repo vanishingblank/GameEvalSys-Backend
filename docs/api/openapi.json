@@ -319,6 +319,31 @@
         },
         "type" : "object"
       },
+      "ErrorDetailVO" : {
+        "properties" : {
+          "errorCode" : {
+            "type" : "string"
+          },
+          "errors" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FieldErrorVO"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "FieldErrorVO" : {
+        "properties" : {
+          "field" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "GenerateRequest" : {
         "properties" : {
           "brief" : {
@@ -621,6 +646,29 @@
           },
           "redisStatus" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "History" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Report"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -1738,6 +1786,94 @@
         },
         "type" : "object"
       },
+      "Report" : {
+        "properties" : {
+          "asOf" : {
+            "type" : "string"
+          },
+          "content" : {
+            "$ref" : "#/components/schemas/ReportContent"
+          },
+          "createdAt" : {
+            "type" : "string"
+          },
+          "errorCode" : {
+            "type" : "string"
+          },
+          "projectId" : {
+            "type" : "string"
+          },
+          "reportId" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReportContent" : {
+        "properties" : {
+          "clues" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "executiveSummary" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "facts" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "limitations" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "overallAnalysis" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "teachingSuggestions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ReportError" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ErrorDetailVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "ResponseVO" : {
         "properties" : {
           "code" : {
@@ -1926,6 +2062,24 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/HealthVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOHistory" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/History"
           },
           "message" : {
             "type" : "string"
@@ -2382,6 +2536,24 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/RefreshResponseVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOReport" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/Report"
           },
           "message" : {
             "type" : "string"
@@ -5206,6 +5378,348 @@
         "tags" : [ "projects" ]
       }
     },
+    "/projects/{projectId}/ai-reports" : {
+      "get" : {
+        "operationId" : "history",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "maximum" : 9223372036854776000,
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 1,
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 10,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOHistory"
+                }
+              }
+            },
+            "description" : "报告历史"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportError"
+                }
+              }
+            },
+            "description" : "参数格式错误"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportError"
+                }
+              }
+            },
+            "description" : "能力未开启或报告服务不可用"
+          }
+        },
+        "tags" : [ "ai-statistics-reports" ]
+      },
+      "post" : {
+        "operationId" : "create",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "pattern" : "[A-Za-z0-9._:-]{1,96}",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "maximum" : 9223372036854776000,
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOReport"
+                }
+              }
+            },
+            "description" : "受理或幂等返回原报告，业务码 200"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportError"
+                }
+              }
+            },
+            "description" : "参数格式错误"
+          },
+          "422" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportError"
+                }
+              }
+            },
+            "description" : "没有有效样本"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportError"
+                }
+              }
+            },
+            "description" : "能力未开启或报告服务不可用"
+          }
+        },
+        "tags" : [ "ai-statistics-reports" ]
+      }
+    },
+    "/projects/{projectId}/ai-reports/{reportId}" : {
+      "get" : {
+        "operationId" : "detail",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "maximum" : 9223372036854776000,
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "reportId",
+          "required" : true,
+          "schema" : {
+            "maximum" : 9223372036854776000,
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOReport"
+                }
+              }
+            },
+            "description" : "报告状态和已就绪内容"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportError"
+                }
+              }
+            },
+            "description" : "参数格式错误"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportError"
+                }
+              }
+            },
+            "description" : "能力未开启或报告服务不可用"
+          }
+        },
+        "tags" : [ "ai-statistics-reports" ]
+      }
+    },
+    "/projects/{projectId}/ai-reports/{reportId}/export" : {
+      "get" : {
+        "operationId" : "export",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "maximum" : 9223372036854776000,
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "reportId",
+          "required" : true,
+          "schema" : {
+            "maximum" : 9223372036854776000,
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "format",
+          "required" : true,
+          "schema" : {
+            "pattern" : "docx|pdf",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              },
+              "application/pdf" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "仅 READY 返回附件，其他业务结果为 JSON"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportError"
+                }
+              }
+            },
+            "description" : "参数格式错误"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportError"
+                }
+              }
+            },
+            "description" : "能力未开启或报告服务不可用"
+          }
+        },
+        "tags" : [ "ai-statistics-reports" ]
+      }
+    },
+    "/projects/{projectId}/ai-reports/{reportId}/retry" : {
+      "post" : {
+        "operationId" : "retry",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "pattern" : "[A-Za-z0-9._:-]{1,96}",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "maximum" : 9223372036854776000,
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "reportId",
+          "required" : true,
+          "schema" : {
+            "maximum" : 9223372036854776000,
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOReport"
+                }
+              }
+            },
+            "description" : "显式重试，复用已冻结快照，业务码 200"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportError"
+                }
+              }
+            },
+            "description" : "参数格式错误"
+          },
+          "422" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportError"
+                }
+              }
+            },
+            "description" : "尚未冻结且没有有效样本"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportError"
+                }
+              }
+            },
+            "description" : "能力未开启或报告服务不可用"
+          }
+        },
+        "tags" : [ "ai-statistics-reports" ]
+      }
+    },
     "/projects/{projectId}/end" : {
       "post" : {
         "operationId" : "endProject",
@@ -6213,6 +6727,9 @@
   }, {
     "description" : "AI 评分标准草稿，仅 admin/super_admin",
     "name" : "ai-rubric-drafts"
+  }, {
+    "description" : "管理员项目报告，受理后从历史或详情轮询",
+    "name" : "ai-statistics-reports"
   }, {
     "description" : "登录、登出、令牌刷新、当前用户资料与动态路由",
     "name" : "auth"

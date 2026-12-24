@@ -59,6 +59,13 @@ class OpenApiContractTest extends BaseAuthWebIntegrationTest {
     @DisplayName("OpenAPI 契约与 docs/api/openapi.json 快照一致，并覆盖全部 Controller 映射")
     void openApiContractMatchesSnapshotAndCoversAllControllers() throws Exception {
         JsonNode document = fetchApiDocument();
+        var responses = document.path("paths").path("/projects/{projectId}/ai-reports").at("/post/responses");
+        assertThat(responses.at("/202/content/application~1json/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/ResponseVOReport");
+        assertThat(responses.at("/422/content/application~1json/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/ReportError");
+        assertThat(document.at("/components/schemas/ReportError/properties/data/$ref").asText())
+                .isEqualTo("#/components/schemas/ErrorDetailVO");
         String raw = PRETTY_MAPPER.writeValueAsString(document);
 
         // 基本契约结构

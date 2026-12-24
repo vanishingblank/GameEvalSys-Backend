@@ -57,6 +57,22 @@ app:
   ai:
     enabled: false
     rubric-enabled: false
+    report-enabled: false
+    report-worker-enabled: false
+    report-lease-seconds: 60
+    report-queue-limit: 100
+    report-workers: 2
+    report-daily-tokens: 0
+    thresholds:
+      min-valid: "3"
+      min-populated-groups: "2"
+      below-points: "15"
+      spread-percent: "20"
+      spread-min: "2"
+      min-gap-groups: "3"
+      gap-percent: "10"
+      direction-ratio: "2/3"
+      min-abnormal-count: "1"
     endpoint: ""
     api-key: ""
     provider: openai-compatible

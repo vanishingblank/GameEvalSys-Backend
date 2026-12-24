@@ -261,6 +261,7 @@ GET /auth/sessions/me → 当前用户的会话列表（含在线判定/最近�
 - 状态纠偏：`reconcileProjectStatuses` 由 `CacheMaintenanceScheduler`、读路径与 `update_project_status` 事件触发；`syncStatusByNow` 以 `start_date/end_date` 重算 `not_started/ongoing/ended` 并失效受影响缓存。缓存/事件以时间驱动，但上述 `endProject` 冲突需避免依赖读路径修复。
 - 统计读取：`ProjectStatisticsController` → `ProjectStatisticsServiceImpl` 读取项目/小组/指标/评委分布汇总表与评分明细，按项目标准做归一化与异常过滤后返回，或生成 Excel 导出（仅 admin/super）。
 - 汇总表由 `ProjectStatisticsSummaryRebuildService` 重建（删除旧汇总 + 重写四张表），异步入口在 `afterCommit` 触发；`ProjectStatisticsSummaryInitializer` 在启动时若四张汇总表全空则按项目回填（`app.statistics.summary.backfill.enabled`，默认 `true`）。
+- AI 统计报告由 `ReportSnapshotService` 在工作线程首次处理时从同一只读事务读取评分源表，核对异常标记后冻结统计口径和数据。供应商收到去标识化的候选句和限制说明，只返回候选键。报告正文、附录和 DOCX/PDF 使用本地冻结数据组装。快照中的别名到内部 ID 映射仅保存在本地，保护要求见 [AI 部署说明](deploy/README.md#ai-评分辅助)。
 
 ### 4.5 作业提交与上传回调
 
@@ -410,17 +411,18 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 |---|---|---|---|---|
 | 项目恶意标记重算 | `ProjectMaliciousRebuildTaskService.rebuildProjectMaliciousFlagsAsync`（`@Async`） | 评分提交/项目配置变更后 `afterCommit` | 最多 2 次尝试；每次尝试更新 Redis `project:malicious:rebuild:task:{projectId}` 为 `RUNNING`/`SUCCESS`/`FAILED`（TTL 600s）；成功后清项目统计缓存并触发统计汇总重建 | 失败只记录日志/任务状态；无持久化重试队列，进程重启丢失；兜底为再次提交/更新项目或调度/回填触发 |
 | 统计汇总重建 | `ProjectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummaryAsync`（`@Async` + `@Transactional`） | 评分提交 `afterCommit`（缓存清理后）/恶意重试同步调用 | 先锁项目行（`SELECT ... FOR UPDATE`）串行化同项目重建，再删除并重写 4 张汇总表；失败抛异常并记录日志，无自动重试 | 汇总表只是可重建派生数据；历史数据可在后续写入或启动回填/人工重建恢复；同项目并发重建不再因 DELETE/INSERT 摘要表死锁（Issue #46） |
+| AI 统计报告 | `ReportWorker` → `ReportLeases` | 管理员受理生成或显式重试 | MariaDB 持久排队。工作线程通过租约领取任务，校验持有者和令牌后写回结果 | 到期任务可收尾。未确认计量的调用保留占用，禁止自动补发；已完成报告固定使用冻结快照 |
 | 统计汇总启动回填 | `ProjectStatisticsSummaryInitializer`（`ApplicationRunner`） | 启动时，四张汇总表全空才执行 | 逐项目调用同步 `rebuildProjectStatisticsSummary`；`app.statistics.summary.backfill.enabled` 默认 `true` | 已有任一汇总行则跳过（不覆盖）；如需全量重建应走明确运维/接口流程而非依赖启动回填 |
 
 - `@EnableAsync` 未自定义 `TaskExecutor`，使用 Spring Boot 默认异步执行器；`@EnableScheduling` 未自定义调度线程池，`CacheMaintenanceScheduler` 的两个 `@Scheduled(fixedDelayString=...)` 方法串行/默认调度执行，异常在方法内捕获记录，避免单个任务异常中断调度。
-- 异步任务不是持久队列：`ProjectMaliciousRebuildTaskService` 的“状态”仅存 Redis 且会过期；不要把它当作审计或任务队列。若需要可靠性，应引入数据库任务表/消息队列（当前未实现）。
+- 恶意标记重算的状态仅存 Redis 且会过期。AI 统计报告的任务与审计状态保存在 MariaDB。
 - 备份恢复后 Redis 任务状态与缓存可能落后于数据库：恢复 MariaDB 后应清空/重建缓存（或等待 TTL/预热），并视需要重新触发统计汇总与恶意标记重算（见 `docs/operations/backup-restore.md`）。
 
 ## 8. 数据模型与 Schema 约定
 
-**权威来源**：`deploy/shared/mariadb/01-schema.sql`（23 张业务表、2 组菜单与角色菜单种子及 `update_project_status` 事件。应用启动后 Flyway 另建 `flyway_schema_history`，库内共 **24** 张表）是全新安装的权威 Schema；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（2026-12-23 实测 `diff` 为空）。历史脚本 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql` 与 `db/devDataTransfer/*.sql` 已标为历史/废弃，不再作为初始化或迁移来源（见 `src/main/resources/db/README.md`、`devDataTransfer/README.md`）。
+**权威来源**：`deploy/shared/mariadb/01-schema.sql`（24 张业务表、2 组菜单与角色菜单种子及 `update_project_status` 事件。应用启动后 Flyway 另建 `flyway_schema_history`，库内共 **25** 张表）是全新安装的权威 Schema；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（2026-12-23 实测 `diff` 为空）。历史脚本 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql` 与 `db/devDataTransfer/*.sql` 已标为历史/废弃，不再作为初始化或迁移来源（见 `src/main/resources/db/README.md`、`devDataTransfer/README.md`）。
 
-**版本化迁移（B07 #31）**：引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`），迁移脚本位于 `src/main/resources/db/migration/`：`V1__baseline_schema.sql` 是空库基线，`V2__upgrade_from_legacy_deploy_schema.sql` 补齐旧版 deploy schema。V3 新增 AI 运行、调用和预算三张审计与计量表，V4 新增可空的 `scoring_indicator.rubric_levels` JSON 列。`application.yml` 配置：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。
+**版本化迁移（B07 #31）**：引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`），迁移脚本位于 `src/main/resources/db/migration/`：`V1__baseline_schema.sql` 是空库基线，`V2__upgrade_from_legacy_deploy_schema.sql` 补齐旧版 deploy schema。V3 新增 AI 运行、调用和预算三张审计与计量表，V4 新增可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增 `ai_statistics_report` 与运行表的报告关联和租约令牌字段。`application.yml` 配置：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。
 
 - 空库由 Flyway 从 V1 起依次执行到当前版本。
 - 已有库若尚无迁移历史，Flyway 以 `baseline-version=1` 记录基线，再执行 V2 及后续迁移。最新安装 SQL 已含 V3+ 片段，Flyway 会幂等执行并记录这些版本。

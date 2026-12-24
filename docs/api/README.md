@@ -120,3 +120,17 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-openapi TEST_DB=gameeval_w3_openapi
 - 返回 `data.generationId` 字符串、`data.draft` 和 `data.validation`。草稿无持久化标准 ID。该键已登记时，即使请求结果丢失，也只返回 HTTP 200、code 409、retryable=false。需要使用者确认新的生成动作。HTTP 400 是输入校验失败，422 表示一次修复后仍无效，429 表示额度或频率超限，503 表示 AI_UNAVAILABLE 或 AI_TIMEOUT。错误详情见 data.errorCode。供应商响应缺失候选、被截断或携带错误时返回 503，不发起修复。
 - 只有显式保存才向 `/scoring-standards` 发送标准。指标 rubricLevels 省略或 null 在新建时表示无分档，在编辑时保留原值。传 [] 清空，传 2–5 档替换。整数端点升序连续，按下一档下界划分小数，最高档含满分。保留旧档与新分值不兼容时拒绝整单。目标总分只约束生成与调整。
 - 标准详情、列表及新建结果的标准、分类、指标和分类引用 ID 序列化为十进制字符串。项目创建、列表和详情中的 `standardId` 也采用十进制字符串。创建与更新请求兼容旧数字 ID 和十进制字符串。仅修改项目名称时省略 `standardId`，保留原绑定。客户端不得用 Number 转换 64 位 ID。
+
+## 管理员统计报告
+
+能力开关为 `GET /ai/capabilities` 的 `data.statisticsReport`。以下路径相对 `/projects/{projectId}/ai-reports`，项目和报告 ID 均用十进制字符串。未登录 401，角色不足 403，能力不可用 503。不存在、停用、删除和跨项目资源统一为 HTTP 200、业务码 404。
+
+| 方法与后缀 | 行为 |
+| --- | --- |
+| POST 根路径 | 无请求体。受理返回 HTTP 202、code 200 和报告。无有效样本返回 422、NO_VALID_SAMPLES，不排队 |
+| GET 根路径 | page 从 1 开始，size 默认 10、最大 100。返回 items、page、size、total，按创建时间及 ID 降序，列表省略正文 |
+| GET `/{reportId}` | 返回 reportId、projectId、createdAt、status、asOf、errorCode、retryable 和 content。asOf 为快照读时刻，冻结前为空。时间带 +08:00 |
+| POST `/{reportId}/retry` | 无请求体。仅可重试的 FAILED 能以新键重试，复用原快照，原来未冻结时重新采集。返回同一报告 ID |
+| GET `/{reportId}/export?format=docx` 或 `pdf` | 仅 READY 返回附件。未就绪为 JSON、业务码 409。不会再读评分或调用模型 |
+
+两个 POST 都要求与评分草稿同格式的 `Idempotency-Key`。同一管理员的同键同操作返回原资源，跨操作复用为业务码 409。重新生成用新键。GENERATING 可轮询，FAILED 只在 retryable 为真时允许人工重试，AI_USAGE_UNKNOWN 需先核账。运行审计保留原始安全错误码。REPORT_THRESHOLDS_INVALID 表示阈值配置无效，修正后可显式重试。READY 的 content 含 executiveSummary、overallAnalysis、teachingSuggestions、facts、clues、limitations 六组匿名字符串。模型从各栏候选整句中选择，服务端完成渲染。每栏最多提供前 24 个候选，存档和导出保留完整事实、线索和限制。

@@ -48,8 +48,9 @@ public class AiGenerationService {
                                Integer requestsPerMinute, Integer maxOutputTokens) {}
 
     public Capabilities capabilities() {
-        boolean allow = settings.available() && authorized(context.getCurrentUserId());
-        return new Capabilities(allow, false, false, allow ? settings.getRequestsPerMinute() : null,
+        boolean allow = (settings.available() || settings.reportAvailable()) && authorized(context.getCurrentUserId());
+        return new Capabilities(allow && settings.available(), allow && settings.reportAvailable(), false,
+                allow ? settings.getRequestsPerMinute() : null,
                 allow ? settings.getMaxOutputTokens() : null);
     }
 
