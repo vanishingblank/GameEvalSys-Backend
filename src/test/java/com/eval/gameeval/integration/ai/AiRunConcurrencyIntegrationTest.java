@@ -230,6 +230,25 @@ class AiRunConcurrencyIntegrationTest {
     }
 
     @Test
+    void synchronousResultsRequireALiveLeaseEvenBeforeTheExpirySweep() {
+        long onTime = ledger.startReview(actor, UUID.randomUUID().toString(), "live", deadline());
+        long review = ledger.startReview(actor, UUID.randomUUID().toString(), "expired", deadline());
+        long draft = start();
+        NOW.set(BEFORE_MIDNIGHT.plusSeconds(119));
+        ledger.finish(onTime, null, deadline());
+        assertThat(db.queryForObject("SELECT status FROM ai_generation_run WHERE id=?", String.class, onTime))
+                .isEqualTo("SUCCEEDED");
+
+        NOW.set(BEFORE_MIDNIGHT.plusSeconds(120));
+        for (long run : new long[]{review, draft}) {
+            assertThatThrownBy(() -> ledger.finish(run, null, deadline())).isInstanceOf(AiException.class);
+            ledger.finish(run, "AI_UNAVAILABLE", deadline());
+            assertThat(db.queryForObject("SELECT status FROM ai_generation_run WHERE id=?", String.class, run))
+                    .isEqualTo("FAILED");
+        }
+    }
+
+    @Test
     void sameSnapshotWithDifferentKeysHasOnlyOneRunningReview() throws Exception {
         Callable<Long> operation = () -> {
             try {

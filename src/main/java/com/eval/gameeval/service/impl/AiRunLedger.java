@@ -143,6 +143,10 @@ public class AiRunLedger {
     }
 
     public void finish(long id, String error, long deadline) {
+        // Sample the clock after any row-lock wait. Failure cleanup remains valid after expiry.
+        if (error == null && mapper.lockRunning(id, secondsLeft(deadline)) == null) {
+            throw AiException.unavailable();
+        }
         LocalDateTime endedAt = now();
         int updated = mapper.finish(id, error == null ? "SUCCEEDED" : "FAILED", error, endedAt, secondsLeft(deadline));
         // If settlement rolled back, close the unresolved attempt atomically without refunding it.
