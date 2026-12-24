@@ -21,6 +21,8 @@ public class AiProperties {
     private boolean enabled;
     private boolean rubricEnabled;
     private boolean reportEnabled;
+    private boolean reviewEnabled;
+    private long reviewDailyTokens;
     private boolean reportWorkerEnabled = true;
     private long reportDailyTokens;
     private int reportLeaseSeconds = 60;
@@ -42,6 +44,10 @@ public class AiProperties {
 
     public boolean available() {
         return rubricEnabled && dailyTokens > 0 && configured();
+    }
+
+    public boolean reviewAvailable() {
+        return reviewEnabled && reviewDailyTokens > 0 && configured();
     }
 
     public boolean reportAvailable() {

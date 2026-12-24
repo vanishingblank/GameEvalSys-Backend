@@ -17,6 +17,10 @@ public class AiException extends RuntimeException {
         return new AiException(422, "AI_OUTPUT_INVALID", "草稿未通过校验，请调整要求后重新生成");
     }
 
+    public static AiException invalidReview() {
+        return new AiException(422, "AI_OUTPUT_INVALID", "复核依据未通过校验，未生成结果");
+    }
+
     public static AiException noValidSamples() {
         return new AiException(422, "NO_VALID_SAMPLES", "没有有效评分样本，无法生成统计报告");
     }

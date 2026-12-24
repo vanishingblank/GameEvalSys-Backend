@@ -424,6 +424,8 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-auth TEST_DB=gameeval_test_auth RED
 | POST /ai/scoring-standards/drafts 及 /revise | 401 | 403 | 校验配置、幂等键和额度后同步生成 |
 | GET /projects/{projectId}/ai-reports 及 /{reportId}、/{reportId}/export | 401 | 403 | 项目须启用且未删除，详情和导出同时匹配项目与报告。仅就绪报告允许下载 |
 | POST /projects/{projectId}/ai-reports 及 /{reportId}/retry | 401 | 403 | 同上。新建或重试校验请求者和操作键，重试还要求 FAILED 且可重试 |
+| GET /projects/{projectId}/score-reviews 及 /{groupId} | 401 | 403 | 限管理权限和启用互评的项目。评分截止前不返回样本数、版本与内容 |
+| POST /projects/{projectId}/score-reviews/{groupId} | 401 | 403 | 手动提交版本和幂等键。会话、角色、项目、小组、截止状态及版本在执行前和交付前重新核对 |
 
 Spring Security 限制路径，服务层读取当前主体并核对账号启用状态及角色。后端在外呼前和返回前复核。模型接口不使用记录参数或响应体的日志切面，不记录上游异常正文、输入或生成结果。审计保存输入指纹、操作标识摘要、模型和版本、状态、时间与计量。客户端使用随机幂等键，服务端仅保存其 SHA-256 摘要。标准的显式创建、编辑只记录操作、耗时与结果状态。MyBatis 改用 SLF4J，Mapper 默认 INFO，避免向控制台写入 SQL 参数和结果正文。测试见 `integration/ai` 和 `AiProviderClientTest`。
 

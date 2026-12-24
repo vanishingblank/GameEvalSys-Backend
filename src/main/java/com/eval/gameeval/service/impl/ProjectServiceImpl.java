@@ -11,6 +11,7 @@ import com.eval.gameeval.models.VO.ProjectVO;
 import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.models.entity.*;
 import com.eval.gameeval.service.IProjectService;
+import com.eval.gameeval.service.ScoringClock;
 import com.eval.gameeval.util.OverviewCacheUtil;
 import com.eval.gameeval.util.ProjectCacheUtil;
 import com.eval.gameeval.util.RedisKeyUtil;
@@ -48,6 +49,9 @@ public class ProjectServiceImpl implements IProjectService {
     private static final String DEFAULT_SUBMISSION_PPT_TYPES = "ppt,pptx,pdf";
     private static final Long DEFAULT_SUBMISSION_MAX_SIZE = 524288000L;
     private static final Long DEFAULT_SUBMISSION_PPT_MAX_SIZE = 104857600L;
+
+    @Resource
+    private ScoringClock scoringClock;
 
     @Resource
     private ProjectMapper projectMapper;
@@ -187,11 +191,11 @@ public class ProjectServiceImpl implements IProjectService {
             project.setEndDate(endDateTime);
 
 // 根据当前时间与项目时间范围的关系设置状态
-            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime now = scoringClock.now().toLocalDateTime();
             String status;
             if (now.isBefore(startDateTime)) {
                 status = "not_started";      // 未开始
-            } else if (now.isAfter(endDateTime)) {
+            } else if (ScoringClock.pastDeadline(now, endDateTime)) {
                 status = "ended";            // 已结束
             } else {
                 status = "ongoing";      // 进行中
@@ -370,13 +374,13 @@ public class ProjectServiceImpl implements IProjectService {
             }
             // 根据当前时间与项目时间范围的关系设置状态
 
-            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime now = scoringClock.now().toLocalDateTime();
             LocalDateTime startDateTime = effectiveStartDate;
             LocalDateTime endDateTime = effectiveEndDate;
             String status;
             if (now.isBefore(startDateTime)) {
                 status = "not_started";      // 未开始
-            } else if (now.isAfter(endDateTime)) {
+            } else if (ScoringClock.pastDeadline(now, endDateTime)) {
                 status = "ended";            // 已结束
             } else {
                 status = "ongoing";      // 进行中
@@ -945,7 +949,7 @@ public class ProjectServiceImpl implements IProjectService {
 
 
         try {
-            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime now = scoringClock.now().toLocalDateTime();
             List<Long> mismatchProjectIds = projectMapper.selectStatusMismatchProjectIds(now);
             if (mismatchProjectIds == null || mismatchProjectIds.isEmpty()) {
                 return;
@@ -1018,11 +1022,11 @@ public class ProjectServiceImpl implements IProjectService {
         if (cachedStatus == null || startDate == null || endDate == null) {
             return false;
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = scoringClock.now().toLocalDateTime();
         String expectedStatus;
         if (now.isBefore(startDate)) {
             expectedStatus = "not_started";
-        } else if (now.isAfter(endDate)) {
+        } else if (ScoringClock.pastDeadline(now, endDate)) {
             expectedStatus = "ended";
         } else {
             expectedStatus = "ongoing";

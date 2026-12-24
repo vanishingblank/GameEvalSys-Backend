@@ -333,6 +333,17 @@
         },
         "type" : "object"
       },
+      "Fact" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "text" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "FieldErrorVO" : {
         "properties" : {
           "field" : {
@@ -1197,6 +1208,84 @@
             "type" : "integer"
           },
           "uptimeText" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PeerReviewBasis" : {
+        "properties" : {
+          "asOf" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "count" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "eligible" : {
+            "type" : "boolean"
+          },
+          "groupId" : {
+            "type" : "string"
+          },
+          "limitation" : {
+            "type" : "string"
+          },
+          "projectId" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PeerReviewGroup" : {
+        "properties" : {
+          "groupId" : {
+            "type" : "string"
+          },
+          "groupName" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PeerReviewRequest" : {
+        "properties" : {
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PeerReviewResult" : {
+        "properties" : {
+          "asOf" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "count" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "groupId" : {
+            "type" : "string"
+          },
+          "limitation" : {
+            "type" : "string"
+          },
+          "points" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Fact"
+            },
+            "type" : "array"
+          },
+          "projectId" : {
+            "type" : "string"
+          },
+          "version" : {
             "type" : "string"
           }
         },
@@ -2281,6 +2370,27 @@
         },
         "type" : "object"
       },
+      "ResponseVOListPeerReviewGroup" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PeerReviewGroup"
+            },
+            "type" : "array"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "ResponseVOListRouteNodeVO" : {
         "properties" : {
           "code" : {
@@ -2502,6 +2612,42 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/OverviewVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOPeerReviewBasis" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PeerReviewBasis"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOPeerReviewResult" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PeerReviewResult"
           },
           "message" : {
             "type" : "string"
@@ -6114,6 +6260,116 @@
         "tags" : [ "projects" ]
       }
     },
+    "/projects/{projectId}/score-reviews" : {
+      "get" : {
+        "operationId" : "listPeerReviewGroups",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOListPeerReviewGroup"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "列出互评项目的作品组，普通项目返回空列表",
+        "tags" : [ "peer-score-reviews" ]
+      }
+    },
+    "/projects/{projectId}/score-reviews/{groupId}" : {
+      "get" : {
+        "operationId" : "peerReviewBasis",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOPeerReviewBasis"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "核对复核依据版本，截止前不返回样本数",
+        "tags" : [ "peer-score-reviews" ]
+      },
+      "post" : {
+        "operationId" : "generatePeerReview",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PeerReviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOPeerReviewResult"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "按当前版本生成一次性匿名复核结果，依据变化或重复请求返回业务码 409",
+        "tags" : [ "peer-score-reviews" ]
+      }
+    },
     "/projects/{projectId}/statistics" : {
       "get" : {
         "operationId" : "getProjectStatistics",
@@ -6949,6 +7205,9 @@
   }, {
     "description" : "小组管理（admin/super_admin）",
     "name" : "groups"
+  }, {
+    "description" : "教师手动复核已截止的互评项目，仅 admin/super_admin",
+    "name" : "peer-score-reviews"
   }, {
     "description" : "平台维度统计（admin/super_admin）",
     "name" : "platform-statistics"

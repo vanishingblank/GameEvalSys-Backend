@@ -11,6 +11,7 @@ import com.eval.gameeval.models.VO.ScoringRecordPageVO;
 import com.eval.gameeval.models.VO.ScoringRecordVO;
 import com.eval.gameeval.models.entity.*;
 import com.eval.gameeval.service.IScoringRecordService;
+import com.eval.gameeval.service.ScoringClock;
 import com.eval.gameeval.util.ProjectCacheUtil;
 import com.eval.gameeval.util.RedisKeyUtil;
 import com.eval.gameeval.util.ScoringOverviewCacheUtil;
@@ -69,6 +70,8 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
     @Autowired
     private ScoringRecordDetailMapper detailMapper;
 
+    @Autowired
+    private ScoringClock scoringClock;
     @Autowired
     private ProjectMapper projectMapper;
 
@@ -146,11 +149,11 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
         if (!"ongoing".equals(project.getStatus())) {
             throw BusinessException.badRequest("项目未开始或已结束，无法打分");
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = scoringClock.now().toLocalDateTime();
         if (now.isBefore(project.getStartDate())) {
             throw BusinessException.badRequest("项目尚未开始，无法打分");
         }
-        if (now.isAfter(project.getEndDate())) {
+        if (ScoringClock.pastDeadline(now, project.getEndDate())) {
             throw BusinessException.badRequest("项目已结束，无法打分");
         }
 
@@ -263,7 +266,7 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
             record = existingRecord;
             record.setTotalScore(totalScore);
             record.setIsMalicious(maliciousFlag);
-            record.setUpdateTime(LocalDateTime.now());
+            record.setUpdateTime(scoringClock.now().toLocalDateTime());
             updateRecordOrThrow(record);
             detailMapper.deleteByRecordId(record.getId());
         } else {
@@ -274,7 +277,7 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
             record.setUserId(currentUserId);
             record.setTotalScore(totalScore);
             record.setIsMalicious(maliciousFlag);
-            LocalDateTime createTime = LocalDateTime.now();
+            LocalDateTime createTime = scoringClock.now().toLocalDateTime();
             record.setCreateTime(createTime);
             record.setUpdateTime(createTime);
             try {
@@ -290,7 +293,7 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
                 record = concurrentRecord;
                 record.setTotalScore(totalScore);
                 record.setIsMalicious(maliciousFlag);
-                record.setUpdateTime(LocalDateTime.now());
+                record.setUpdateTime(scoringClock.now().toLocalDateTime());
                 updateRecordOrThrow(record);
                 detailMapper.deleteByRecordId(record.getId());
                 log.warn("并发首次提交命中唯一约束，已自动转为更新已有记录: projectId={}, groupId={}, userId={}, recordId={}",
@@ -316,7 +319,7 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
             int targetFlag = currentRecordMalicious ? 1 : 0;
             if (!Objects.equals(record.getIsMalicious(), targetFlag)) {
                 record.setIsMalicious(targetFlag);
-                record.setUpdateTime(LocalDateTime.now());
+                record.setUpdateTime(scoringClock.now().toLocalDateTime());
                 updateRecordOrThrow(record);
             }
         }
