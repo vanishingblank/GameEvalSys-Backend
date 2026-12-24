@@ -87,6 +87,18 @@ class OpenApiContractTest extends BaseAuthWebIntegrationTest {
         assertThat(document.path("paths").path("/auth/login").path("post").path("requestBody").isMissingNode())
                 .as("登录接口应有请求体 schema").isFalse();
 
+        JsonNode schemas = document.at("/components/schemas");
+        for (String field : List.of("categories", "indicators")) {
+            String createRef = schemas.at("/ScoringStandardCreateDTO/properties/" + field + "/items/$ref").asText();
+            assertThat(createRef).startsWith("#/components/schemas/");
+            assertThat(document.at(createRef.substring(1)).path("properties").has("id")).isFalse();
+        }
+        JsonNode category = document.at(schemas.at("/ScoringStandardUpdateDTO/properties/categories/items/$ref").asText().substring(1));
+        JsonNode indicator = document.at(category.at("/properties/indicators/items/$ref").asText().substring(1));
+        assertThat(category.at("/properties/id/type").asText()).isEqualTo("string");
+        assertThat(indicator.at("/properties/id/type").asText()).isEqualTo("string");
+        assertThat(indicator.at("/properties/rubricLevels/items/$ref").asText()).endsWith("/RubricLevel");
+
         // 二进制导出接口应声明 xlsx/csv 内容类型，而不是 ResponseVO JSON
         JsonNode exportResponses = document.path("paths").path("/projects/{projectId}/export").path("get").path("responses");
         assertThat(exportResponses.toString())

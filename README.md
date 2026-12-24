@@ -6,6 +6,11 @@
 
 > 文档导航：系统架构见 [ARCHITECTURE.md](./ARCHITECTURE.md)；工程规范与 Agent 约束见 [AGENTS.md](./AGENTS.md)；RBAC 权限矩阵与会话安全审计见 [docs/security/rbac-matrix.md](./docs/security/rbac-matrix.md)；部署见 [deploy/README.md](./deploy/README.md)；备份/恢复与演练见 [docs/operations/backup-restore.md](./docs/operations/backup-restore.md)；架构决策见 [docs/adr/README.md](./docs/adr/README.md)；依赖审计见 [docs/dependencies/dependency-audit-2026-12-23.md](./docs/dependencies/dependency-audit-2026-12-23.md)。
 
+## AI 评分标准草稿
+
+管理员可在新建标准时生成、预览并调整草稿。功能默认关闭，只有手动确认才保存标准。原有标准支持可选分档，不提供整份生成。详见 [接口](docs/api/README.md)、[配置与限额](deploy/README.md) 和 [权限](docs/security/rbac-matrix.md)。
+
+
 ## 技术栈
 
 - Java 17、Spring Boot 3.2.12（G04-B 批 1a；3.2 线最后补丁，仍 EOL）、Maven Wrapper（`./mvnw`）
@@ -68,30 +73,30 @@
 ### 1. 环境要求
 
 - JDK 17+、Maven 3.9+（或使用仓库自带 `./mvnw`；本机无 JDK 时可用容器化 Maven，见「本地开发/测试」）
-- MariaDB 11.4（本地开发默认连接 `127.0.0.1:3306/gameeval`，可用环境变量覆盖；部署/迁移基线为 MariaDB 11.4，Schema 与 Flyway V2 使用 MariaDB 语法，未在 MySQL 8 验证）
+- MariaDB 11.4（本地开发默认连接 `127.0.0.1:3306/gameeval`，可用环境变量覆盖；部署/迁移基线为 MariaDB 11.4，安装 Schema 与 Flyway 迁移使用 MariaDB 语法，未在 MySQL 8 验证）
 - Redis 7+（本地开发默认连接 `127.0.0.1:6379`，DB 0，可用环境变量覆盖）
 - 如需使用上传回调/提交功能：与 upload-bff 对齐 `FILE_RECEIPT_*` 配置（见 [deploy/README.md](./deploy/README.md)）
 
 ### 2. 初始化数据库
 
-应用启动时由 **Flyway** 管理 Schema（默认启用：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`baseline-on-migrate=true`、`baseline-version=1`、`clean-disabled=true`；迁移脚本在 `src/main/resources/db/migration/`）。权威全新安装 Schema 为 [deploy/shared/mariadb/01-schema.sql](./deploy/shared/mariadb/01-schema.sql)（20 张表 + 菜单/角色菜单种子 + 事件 `update_project_status`；`V1__baseline_schema.sql` 与其主体一致）。
+应用启动时由 **Flyway** 管理 Schema（默认启用：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`baseline-on-migrate=true`、`baseline-version=1`、`clean-disabled=true`；迁移脚本在 `src/main/resources/db/migration/`）。权威全新安装 Schema 为 [deploy/shared/mariadb/01-schema.sql](./deploy/shared/mariadb/01-schema.sql)（23 张业务表、菜单/角色菜单种子及 `update_project_status` 事件）。安装文件依次包含建库头部、V1 原文与 V3+ 安装片段。V3 新增 AI 运行审计与预算三张表，V4 新增可空评分分档 JSON。
 
 本地开发二选一：
 
 ```bash
-# 方式 A（推荐，最简）：创建空库（utf8mb4），启动应用时 Flyway 自动执行 V1 + V2 建表
+# 方式 A（推荐，最简）创建空库（utf8mb4），启动应用时 Flyway 自动执行 V1 及后续迁移
 mariadb -uroot -p -e "CREATE DATABASE IF NOT EXISTS gameeval CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 ./mvnw spring-boot:run    # 启动时 Flyway 自动迁移；应用账号需具备 DDL/EVENT 权限（本地 root 满足）
 
-# 方式 B：先导入权威 schema，再启动应用（Flyway 会记录基线 V1 并执行幂等 V2）
+# 方式 B 先导入权威 schema，再启动应用（Flyway 记录基线 V1 并执行 V2 及后续迁移）
 mariadb -uroot -p < deploy/shared/mariadb/01-schema.sql
 ./mvnw spring-boot:run
 ```
 
 - 脚本内含 `CREATE DATABASE IF NOT EXISTS gameeval` 与 `USE gameeval;`；如使用自定义库名，请改写库名后导入（参考 `deploy/test/init-test-db.sh`）。
-- 初始化/启动完成后确认：事件已创建且调度器已开启：`SHOW EVENTS FROM gameeval; SELECT @@event_scheduler;`；Flyway 历史表含 `1 BASELINE` 与 `2 SQL`，库内共 **21** 张表（20 业务表 + `flyway_schema_history`）。MariaDB 需在服务配置中设置 `event_scheduler=ON`（`SET GLOBAL` 仅临时生效、重启即失效；Docker 单机通过 `--event-scheduler=ON`，LXC 见部署 README；权威 schema/V1/V2 不执行 `SET GLOBAL`）。
-- Schema 同步自检：`./deploy/shared/mariadb/check-schema-sync.sh`（shared 与 LXC 副本、`01-schema.sql` 主与 V1 一致）；B07 交付说明见 `deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md`。
-- **Schema 变更与既有库升级**：遵循 B07（#31）的版本化迁移机制（新增 `V{N}__*.sql`，同步权威 schema 与测试夹具；既有旧版库由 `V2__upgrade_from_legacy_deploy_schema.sql` 幂等升级），不要直接改生产库或手工修补汇总表；`FLYWAY_ENABLED=false` 仅用于排障/特殊迁移，正常发布不要关闭。详见 [docs/operations/database-migration.md](./docs/operations/database-migration.md) 与 [docs/adr/0002-schema-authority-and-migrations.md](./docs/adr/0002-schema-authority-and-migrations.md)。
+- 初始化/启动完成后确认：事件已创建且调度器已开启：`SHOW EVENTS FROM gameeval; SELECT @@event_scheduler;`；Flyway 历史表应包含 V1（空库为 SQL，预装库为 BASELINE）以及 V2–V4 的成功记录，库内共 **24** 张表（23 张业务表及 `flyway_schema_history`）。MariaDB 需在服务配置中设置 `event_scheduler=ON`（`SET GLOBAL` 仅临时生效、重启即失效；Docker 单机通过 `--event-scheduler=ON`，LXC 见部署 README；权威 schema/V1/V2 不执行 `SET GLOBAL`）。
+- Schema 同步自检：`./deploy/shared/mariadb/check-schema-sync.sh`（校验 shared 与 LXC 副本、V1/V2 摘要和 V3+ 安装片段）；B07 交付说明见 `deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md`。
+- **Schema 变更与既有库升级**：遵循 B07（#31）的版本化迁移机制（新增 `V{N}__*.sql`，同步权威 schema 与测试夹具；既有旧版库从 V2 起按顺序应用待执行的迁移），不要直接改生产库或手工修补汇总表；`FLYWAY_ENABLED=false` 仅用于排障/特殊迁移，正常发布不要关闭。详见 [docs/operations/database-migration.md](./docs/operations/database-migration.md) 与 [docs/adr/0002-schema-authority-and-migrations.md](./docs/adr/0002-schema-authority-and-migrations.md)。
 - `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 已标为历史/废弃，**不再作为新环境初始化依据**（见 `src/main/resources/db/README.md`）。
 
 ### 3. 配置应用
@@ -143,7 +148,7 @@ mariadb -uroot -p < deploy/shared/mariadb/01-schema.sql
 ./scripts/run-backend-tests.sh test -Dtest=ScoringStandardIntegrationTest
 ```
 
-- 隔离测试环境：`deploy/test/docker-compose.yml`（MariaDB 11.4 + Redis 7）；测试库 `gameeval_test` 由 `deploy/test/init-test-db.sh` 用权威 schema 初始化；应用启动时 Flyway 记录基线 V1 并执行幂等 V2（验证迁移链路）；测试期间 `APP_ADMIN_INIT_ENABLED=false`、`APP_CACHE_SCHEDULER_ENABLED=false`、Redis 使用 DB 1。仅在排障时临时用 `FLYWAY_ENABLED=false`。
+- 隔离测试环境：`deploy/test/docker-compose.yml`（MariaDB 11.4 + Redis 7）；测试库 `gameeval_test` 由 `deploy/test/init-test-db.sh` 用权威 schema 初始化；应用启动时 Flyway 记录基线 V1 并执行 V2 及后续迁移；测试期间 `APP_ADMIN_INIT_ENABLED=false`、`APP_CACHE_SCHEDULER_ENABLED=false`、Redis 使用 DB 1。仅在排障时临时用 `FLYWAY_ENABLED=false`。
 - 端口被占用时可用 `MARIADB_TEST_PORT`、`REDIS_TEST_PORT` 覆盖；如需改库名/密码可用 `TEST_DB_NAME`、`MARIADB_ROOT_PASSWORD`、`REDIS_TEST_PASSWORD`（仅限隔离环境）；镜像可用 `MAVEN_IMAGE` 覆盖。
 - **修改 schema 后**：先 `docker compose -f deploy/test/docker-compose.yml down`（仅移除测试容器与测试数据，不会影响其他环境），再重跑；否则已有测试库不会重新初始化。
 - 若本机已有其他容器占用 `13306`/`16380`（例如手工启动的 `gameeval-test-mariadb`），`docker compose up` 会因端口冲突失败；请先停止占用容器，或用 `MARIADB_TEST_PORT`/`REDIS_TEST_PORT` 指向空闲端口（脚本按这些变量启动并连接）。
@@ -180,7 +185,7 @@ export APP_CACHE_SCHEDULER_ENABLED='false'
 
 ### 4. CI
 
-[`.github/workflows/ci.yml`](./.github/workflows/ci.yml)：JDK 17 + MariaDB 11.4 + Redis 7 service containers；先运行 `./deploy/shared/mariadb/check-schema-sync.sh` 校验权威 schema/LXC 副本/V1 同步，再由 `deploy/test/init-test-db.sh` 初始化 `gameeval_test`，然后执行 `./mvnw -B -ntp clean verify`，并上传 surefire/JaCoCo 报告。测试脚本与 CI 配置的改动需附实测证据。
+[`.github/workflows/ci.yml`](./.github/workflows/ci.yml)：JDK 17 + MariaDB 11.4 + Redis 7 service containers；先运行 `./deploy/shared/mariadb/check-schema-sync.sh` 校验安装副本、V1/V2 摘要与 V3+ 安装片段，再由 `deploy/test/init-test-db.sh` 初始化 `gameeval_test`，然后执行 `./mvnw -B -ntp clean verify`，并上传 surefire/JaCoCo 报告。测试脚本与 CI 配置的改动需附实测证据。
 
 ## 鉴权说明
 

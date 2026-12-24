@@ -38,6 +38,13 @@ public class GlobalExceptionHandler {
     private static final String CODE_MISSING_PARAM = "MISSING_PARAM";
     private static final String CODE_MISSING_HEADER = "MISSING_HEADER";
 
+    @ExceptionHandler(AiException.class)
+    public ResponseEntity<ResponseVO<ErrorDetailVO>> handleAiException(AiException ex) {
+        ErrorDetailVO detail = new ErrorDetailVO(ex.getErrorCode(), List.of());
+        return ResponseEntity.status(ex.getStatus())
+                .body(new ResponseVO<>(ex.getStatus(), ex.getMessage(), detail));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ResponseVO<ErrorDetailVO>> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex

@@ -1,5 +1,6 @@
 package com.eval.gameeval.models.DTO.Scoring;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -40,6 +41,7 @@ public class ScoringStandardUpdateDTO implements Serializable {
         /**
          * 分类ID（可选，存在则更新，不存在则新增）
          */
+        @Schema(type = "string", pattern = "^[1-9][0-9]*$")
         private Long id;
 
         /**
@@ -73,6 +75,7 @@ public class ScoringStandardUpdateDTO implements Serializable {
         /**
          * 指标ID（可选，存在则更新，不存在则新增）
          */
+        @Schema(type = "string", pattern = "^[1-9][0-9]*$")
         private Long id;
 
         /**
@@ -97,5 +100,8 @@ public class ScoringStandardUpdateDTO implements Serializable {
          */
         @NotNull(message = "分值最大值不能为空")
         private Integer maxScore;
+
+        @Schema(description = "缺失或 null 时保留已有分档，空数组清空，非空数组整体替换")
+        private List<RubricLevel> rubricLevels;
     }
 }

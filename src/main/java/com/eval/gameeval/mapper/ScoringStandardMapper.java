@@ -15,6 +15,10 @@ public interface ScoringStandardMapper {
     ScoringStandard selectById(@Param("id") Long id);
 
     @Select("SELECT id, creator_id AS creatorId, name, create_time AS createTime, update_time AS updateTime " +
+            "FROM scoring_standard WHERE id = #{id} FOR UPDATE")
+    ScoringStandard selectByIdForUpdate(@Param("id") Long id);
+
+    @Select("SELECT id, creator_id AS creatorId, name, create_time AS createTime, update_time AS updateTime " +
             "FROM scoring_standard ORDER BY create_time DESC")
     List<ScoringStandard> selectAll();
 

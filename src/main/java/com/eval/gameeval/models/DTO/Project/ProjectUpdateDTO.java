@@ -1,6 +1,7 @@
 package com.eval.gameeval.models.DTO.Project;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -30,6 +31,7 @@ public class ProjectUpdateDTO implements Serializable {
 
     private Boolean isEnabled;
 
+    @Schema(type = "string", pattern = "^[1-9][0-9]*$")
     private Long standardId;
 
     private List<Long> groupIds;

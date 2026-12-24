@@ -2,12 +2,12 @@
 
 本目录面向 `deploy/lxc-multi-ct/` 的 `CT-DB`：独立安装的 MariaDB（部署基线 11.4），后端运行在 `CT-APP`。
 完整迁移/失败恢复说明见 [`docs/operations/database-migration.md`](../../../docs/operations/database-migration.md)，
-决策见 [`docs/adr/0002-schema-authority-and-migrations.md`](../../../docs/adr/0002-schema-authority-and-migrations.md)。
+决策见 [ADR-0002](../../../docs/adr/0002-schema-authority-and-migrations.md) 和 [ADR-0003](../../../docs/adr/0003-install-schema-increments.md)。
 
 ## 1. 文件
 
-- `01-schema.sql`：**全新安装权威 Schema**（与 [`deploy/shared/mariadb/01-schema.sql`](../../shared/mariadb/01-schema.sql) 字节一致；含库创建、20 张业务表、索引/外键、菜单种子与事件 `update_project_status`）。
-- 同步校验：`../../shared/mariadb/check-schema-sync.sh`（同时校验 shared/LXC 副本与 Flyway V1 主体一致）。
+- `01-schema.sql`：**全新安装权威 Schema**（与 [`deploy/shared/mariadb/01-schema.sql`](../../shared/mariadb/01-schema.sql) 字节一致；含库创建、业务表、索引/外键、菜单种子与事件 `update_project_status`）。
+- 同步校验：`../../shared/mariadb/check-schema-sync.sh`（同时校验 shared/LXC 副本、V1/V2 摘要与 V3+ 安装片段）。
 
 > 不要把 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 当作新环境初始化来源（已废弃/归档）。
 
@@ -53,11 +53,11 @@
    mariadb -uroot -p < /path/to/ct-mariadb/01-schema.sql
    ```
 
-   该脚本创建 `gameeval` 库、20 张表、种子与事件。启动 `CT-APP` 后端时，Flyway 检测到非空 schema 后记录基线 V1，并执行幂等 `V2`（无操作）。
+   该脚本依次导入建库头部、V1 原文和 V3+ 安装片段。启动 `CT-APP` 后端时，Flyway 为无历史的非空 schema 记录 V1 基线，并执行 V2 及后续幂等迁移。
 
    **路径 B（空库交由 Flyway 建库）**
 
-   仅执行第 3 步的 `CREATE DATABASE` 与授权（不导入 schema）；启动后端时 Flyway 依次执行 `V1`（建表/种子/事件）与 `V2`（无操作）。应用账号需具备 DDL + `EVENT` 权限。
+   仅执行第 3 步的 `CREATE DATABASE` 与授权。启动后端时 Flyway 依次执行 V1 至当前版本。应用账号需具备 DDL + `EVENT` 权限。
 
    > 路径 A 与路径 B 的最终结构完全一致（已实测）。
 
@@ -71,7 +71,7 @@
      SELECT @@event_scheduler;"
    ```
 
-   预期：`tables=21`（20 张业务表 + `flyway_schema_history`）、`1 BASELINE` + `2 SQL`、事件存在、调度器 `ON`。
+   表数应与同版本的[迁移手册](../../../docs/operations/database-migration.md)一致。`flyway_schema_history` 包含 V1（路径 A 为 `BASELINE`，路径 B 为 `SQL`）和 V2–V4 成功记录，事件存在且调度器为 `ON`。
 
 ## 3. 升级已有 CT-DB
 
@@ -81,7 +81,7 @@
    **方式 A（默认）：后端启动自动迁移**
 
    在 `CT-APP` 更新后端镜像并 `docker compose --env-file .env up -d --build backend`（或先停后端再启动）。
-   后端以 `DB_USER` 启动，Flyway 在 `gameeval` 上检测到旧 schema（无历史表）→ baseline V1 → 执行幂等 `V2`，补齐 `project` 提交/恶意配置列、`scoring_record.is_malicious`/索引、`submission_record`/`submission_score` 表；已有事件保留。
+   后端以 `DB_USER` 启动，Flyway 为无历史的旧库记录 V1 基线，再执行待迁移版本。V2 补齐旧版结构，V3 新增 AI 运行审计与预算三张表，V4 新增可空评分分档列。
 
    **方式 B：迁移账号先行**
 
@@ -101,7 +101,7 @@
 
    然后以运行账号、`FLYWAY_ENABLED=false` 启动后端（运行账号仅 DML）；或仍用 `GRANT ALL` 应用账号、保持 `FLYWAY_ENABLED=true`（启动时只会校验 up to date）。
 
-3. 检查 `CT-APP` 日志：`Successfully baselined schema with version: 1` + `Successfully applied 1 migration ... now at version v2`，或 `Schema ... is up to date`。
+3. 检查 `CT-APP` 日志，确认待迁移版本应用成功或当前结构已是最新。
 4. 验证：§2 第 5 步 SQL + 关键业务只读冒烟。
 5. 回退：停止后端 → 恢复备份 → 回退旧镜像（见 [`backup-restore.md`](../../../docs/operations/backup-restore.md)）。不要手工删表/改 `flyway_schema_history`。
 
@@ -116,11 +116,11 @@
 
 ## 5. 失败恢复
 
-- 迁移失败时 Flyway 在 `flyway_schema_history` 写入 `success=0` 并阻断启动；V2 幂等，修复根因后可用 `flyway repair` 清理失败记录并重新 `migrate`（实测流程见迁移手册 §7.3）。
+- 迁移失败时 Flyway 在 `flyway_schema_history` 写入 `success=0` 并阻断启动；V2–V4 可重复执行，修复根因后可用 `flyway repair` 清理失败记录并重新 `migrate`（实测流程见迁移手册 §7.3）。
 - 若已出现数据异常或无法确认残留影响：按备份/恢复手册恢复升级前备份并回退镜像；恢复后校验历史表无失败记录、事件存在、表结构/行数与备份一致。
 - 任何情况下不要在生产/共享库执行 `DROP DATABASE`、`TRUNCATE` 或 `flyway clean`。
 
 ## 6. 修改与同步
 
-- `ct-mariadb/01-schema.sql` 必须与 `deploy/shared/mariadb/01-schema.sql` 保持字节一致；新增变更同时更新 Flyway 迁移（`V3+`）、共享 schema 与本副本，并运行 `check-schema-sync.sh`。
+- `ct-mariadb/01-schema.sql` 必须与 `deploy/shared/mariadb/01-schema.sql` 保持字节一致；新增变更通过新 Flyway 版本追加原文片段到共享 schema 和本副本，按版本数值排序。同步后运行 `check-schema-sync.sh`。
 - 已发布的迁移文件不可修改；结构变更须先备份、在隔离库演练，并按迁移手册 §3.3 流程验证。

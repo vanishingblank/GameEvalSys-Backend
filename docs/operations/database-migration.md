@@ -3,7 +3,7 @@
 > 适用仓库：`vanishingblank/GameEvalSys-Backend`（`GameEvalSys-Backend`）。
 > 适用部署：`deploy/docker-single/`、`deploy/lxc-multi-ct/`、`deploy/test/`（本地/CI 隔离测试）。
 > 基线：2026-12-23（MariaDB 11.4 / Spring Boot 3.2.5 / Flyway 11.8.2）；决策记录见
-> [ADR-0002](../adr/0002-schema-authority-and-migrations.md)。
+> [ADR-0002](../adr/0002-schema-authority-and-migrations.md)与 [ADR-0003](../adr/0003-install-schema-increments.md)。
 > 相关文档：[备份/恢复手册](./backup-restore.md)、[部署总览](../../deploy/README.md)、
 > [共享 MariaDB 资产](../../deploy/shared/mariadb/README.md)、[LXC CT-DB 说明](../../deploy/lxc-multi-ct/ct-mariadb/README.md)、
 > [历史脚本目录](../../src/main/resources/db/README.md)。
@@ -14,34 +14,34 @@
 |---|---|
 | 全新安装权威 Schema | `deploy/shared/mariadb/01-schema.sql`；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为**字节一致**的同步副本（`sha256` 相同） |
 | 版本化迁移 | 引入 **Flyway 11.8.2**（`flyway-core` + `flyway-mysql`，在 `pom.xml` 覆盖 Spring Boot 3.2.5 管理的 9.22.3） |
-| 已有库基线 | `baseline-on-migrate=true`、`baseline-version=1`：已有非空库记为 V1 基线并跳过 V1，随后执行 `V2` |
-| 迁移文件 | `src/main/resources/db/migration/V1__baseline_schema.sql`（完整基线）、`V2__upgrade_from_legacy_deploy_schema.sql`（旧部署 schema 幂等升级） |
-| 全新库两条路径 | A：`01-schema.sql` 初始化 → 应用启动 Flyway baseline V1 + 幂等 V2；B：空库 → 应用启动 Flyway 执行 V1 + V2。**两条路径与旧库升级后结构完全一致（已实测）** |
+| 已有库基线 | `baseline-on-migrate=true`、`baseline-version=1`：已有非空库首次接入时记为 V1 基线，随后执行 V2 及后续迁移 |
+| 迁移文件 | `src/main/resources/db/migration/` 包含 V1 基线、V2 旧部署补齐、V3 AI 运行审计与预算、V4 可空评分分档 |
+| 全新库两条路径 | 路径 A 先导入 `01-schema.sql`，然后由 Flyway 标记 V1 并执行 V2 及后续迁移。路径 B 由 Flyway 在空库执行 V1 起的完整迁移链。 |
 | 历史脚本 | `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 已废弃/归档，不再作为初始化或迁移依据（保留，未删除） |
 | 事件调度器 | 权威 schema 与 V1/V2 只创建事件 `update_project_status`（`CREATE EVENT IF NOT EXISTS`）；**不执行 `SET GLOBAL event_scheduler`**，调度器由服务配置开启（Docker `--event-scheduler=ON`，LXC `event_scheduler=ON`） |
-| 失败恢复 | 先备份；失败记录用 `flyway repair` 清理后重跑幂等 V2；严重异常按 [备份/恢复手册](./backup-restore.md) 恢复备份并回退应用镜像 |
+| 失败恢复 | 先备份。修正根因后用 `flyway repair` 清理失败记录，再重跑幂等迁移。严重异常按 [备份/恢复手册](./backup-restore.md) 恢复备份并回退应用镜像 |
 
-## 2. 现状与 Schema 漂移清单（实测）
+## 2. B07 基线与 Schema 漂移清单（V1/V2 实测）
 
 ### 2.1 文件盘点
 
 | 文件 | 状态 | 说明 |
 |---|---|---|
-| `deploy/shared/mariadb/01-schema.sql` | **权威（全新安装）** | 已补齐为当前完整结构：20 张表 + 菜单/角色菜单种子 + 事件 |
+| `deploy/shared/mariadb/01-schema.sql` | **权威（全新安装）** | B07 基线含 20 张表、菜单/角色菜单种子及事件，当前安装文件还含 V3+ 片段 |
 | `deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` | 同步副本 | 与 shared 内容完全一致（`sha256` 校验） |
-| `src/main/resources/db/migration/V1__baseline_schema.sql` | **生效（Flyway 基线）** | 与 `01-schema.sql` 去掉库级语句后主体一致；不含 `CREATE DATABASE`/`USE` |
-| `src/main/resources/db/migration/V2__upgrade_from_legacy_deploy_schema.sql` | **生效（Flyway 增量）** | 旧 deploy schema → 当前结构的幂等升级 |
+| `src/main/resources/db/migration/V1__baseline_schema.sql` | **生效（Flyway 基线）** | 对应 `01-schema.sql` 建库头部之后的 V1 原文，库级语句由安装文件提供 |
+| `src/main/resources/db/migration/V2__upgrade_from_legacy_deploy_schema.sql` | **生效（Flyway 增量）** | 旧 deploy schema 幂等补齐到 B07 基线结构 |
 | `src/main/resources/db/sql.sql` | 已废弃（历史参考） | 较新的旧全量脚本（20 表 + 种子），**缺事件**，不再同步 |
 | `src/main/resources/db/testSql.sql` | 已废弃（历史参考） | 早期测试脚本 + 2026-03-12 拆分 `project_group` 迁移；基础表结构与尾部迁移已不自洽，不可直接执行 |
 | `src/main/resources/db/sqlScheduler.sql` | 已废弃（历史手工脚本） | 事件创建脚本；含重复事件定义，事件现由权威 schema/V1/V2 创建 |
 | `src/main/resources/db/sqlSchedulerManage.sql` | 已废弃（历史运维查询） | 事件检查/临时调整语句 |
 | `src/main/resources/db/devDataTransfer/*.sql` | 只读归档 | 9 个历史手工增量脚本，映射与顺序见 [devDataTransfer/README.md](../../src/main/resources/db/devDataTransfer/README.md) |
 
-### 2.2 旧版部署 Schema（`git show HEAD:deploy/shared/mariadb/01-schema.sql`）→ 当前结构
+### 2.2 旧版部署 Schema 到 B07 基线结构
 
 以旧版 deploy schema 建库（18 张表）与当前代码/`sql.sql`（20 张表）做结构对比，差异如下：
 
-| 对象 | 旧版 deploy schema | 当前权威 schema / V1 | 迁移归属 |
+| 对象 | 旧版 deploy schema | B07 基线 / V1 | 迁移归属 |
 |---|---|---|---|
 | `project` 列 | 缺 13 列 | 有 `allow_submission`、`submission_start_date`、`submission_end_date`、`submission_file_types`、`submission_ppt_types`、`submission_max_size`、`submission_ppt_max_size`、`submission_required`、`enable_ai_scoring`、`enable_resubmit`、`malicious_rule_type`、`malicious_score_lower`、`malicious_score_upper` | **V2**（按 V1 列顺序 `AFTER` 补齐） |
 | `scoring_record` | 缺 `is_malicious` 列与 `idx_project_user_malicious` 索引 | 均有 | **V2** |
@@ -52,7 +52,7 @@
 
 其他说明：
 
-- `sql.sql` 有 20 张表与种子，但**不含事件**；从 `sql.sql` 初始化的库（如当前共享测试库 `gameeval_test`）在 Flyway 首次启动时 baseline V1 + V2，V2 仅补建事件（其余 `IF NOT EXISTS` 为无操作）。
+- `sql.sql` 有 20 张表与种子，但**不含事件**；从 `sql.sql` 初始化的库在 Flyway 首次启动时记录 V1 基线，V2 仅补建事件，然后执行当前待迁移的后续版本。
 - `testSql.sql` 更老：`sys_user`/`project`/`project_group_info`/`reviewer_group` 缺软删除字段、`project.start_date/end_date` 为 `DATE`、缺 `scoring_indicator_category` 与 `category_id`、缺恶意打分/提交配置/提交表等；**不属于 V2 适用范围**（见 §4.4）。
 - 历史脚本 `20260421_sys_user_isDelete.sql` 创建的索引名是 `idx_sys_user_deleted_enabled`，权威 schema 使用 `idx_is_deleted_enabled`（语义相同、名称不同）。从旧 deploy schema（已含正确索引名）升级或全新安装均一致；仅极老库按历史脚本升级后会保留旧索引名，不影响功能。
 - 前端/后端代码对表列的使用核对：19 个实体类的全部字段在权威 schema 中均有对应列；`is_malicious`、`submission_record`、`submission_score`、`project.submission_*` 等关键对象已核对存在（见 §8.3）。
@@ -82,7 +82,7 @@ sha256sum deploy/shared/mariadb/01-schema.sql deploy/lxc-multi-ct/ct-mariadb/01-
 
 ### 3.2 表、字符集与事件
 
-- 权威 schema 含 20 张业务表：`sys_user`、`sys_menu`、`sys_role_menu`、`scoring_standard`、`scoring_indicator_category`、`scoring_indicator`、`project`、`project_group_info`、`project_group`、`project_scorer`、`scoring_record`、`scoring_record_detail`、`submission_record`、`submission_score`、`project_statistics_project_summary`、`project_statistics_group_summary`、`project_statistics_indicator_summary`、`project_statistics_scorer_distribution_summary`、`reviewer_group`、`reviewer_group_member`。
+- 当前安装有 23 张业务表，Flyway 另建历史表，合计 24 张。V1 的 20 张业务表包括：`sys_user`、`sys_menu`、`sys_role_menu`、`scoring_standard`、`scoring_indicator_category`、`scoring_indicator`、`project`、`project_group_info`、`project_group`、`project_scorer`、`scoring_record`、`scoring_record_detail`、`submission_record`、`submission_score`、`project_statistics_project_summary`、`project_statistics_group_summary`、`project_statistics_indicator_summary`、`project_statistics_scorer_distribution_summary`、`reviewer_group`、`reviewer_group_member`。
 - 种子：20 条 `sys_menu`、35 条 `sys_role_menu`（与旧 schema/`sql.sql` 一致；已有库 baseline 时不会重复插入）。
 - 事件：`update_project_status`（每天 00:01 按 `start_date`/`end_date` 重算 `project.status`）。`01-schema.sql`、V1 使用 `DELIMITER $$ ... BEGIN ... END$$ ... DELIMITER ;`，V2 使用 `CREATE EVENT IF NOT EXISTS`（已有事件不覆盖）。
 - **调度器开关**：schema/V1/V2 不再执行 `SET GLOBAL event_scheduler=ON`。Docker Compose 已通过 `--event-scheduler=ON` 开启；LXC 原生 MariaDB 需在配置文件中设置 `event_scheduler=ON` 并重启（见 §6）。应用内 `CacheMaintenanceScheduler` 会定时纠偏项目状态，作为双保险。
@@ -167,18 +167,19 @@ spring:
 
 - `FLYWAY_ENABLED=false` 仅用于排障/特殊迁移（例如拆分迁移账号、已用外部工具完成迁移）；正常发布保持 `true`。
 - `clean-disabled: true` 禁止 `flyway clean` 清库；生产严禁开启。
-- Docker/LXC 的 compose 已透传 `FLYWAY_ENABLED`；`application-test.yml` 不需要单独配置（继承 `application.yml` 的 `spring.flyway`；测试库为已有 `gameeval_test` 时 baseline V1 + 幂等 V2）。
+- Docker/LXC 的 compose 已透传 `FLYWAY_ENABLED`；`application-test.yml` 不需要单独配置（继承 `application.yml` 的 `spring.flyway`；测试库为已有 `gameeval_test` 时标记 V1 基线并执行 V2 及后续待迁移版本）。
 - 迁移文件位于 `src/main/resources/db/migration/`，打进 jar 的 `classpath:db/migration`。
 
 ### 4.3 各库状态下的行为矩阵
 
 | 数据库状态 | Flyway 行为 | `flyway_schema_history` 结果 |
 |---|---|---|
-| 空库（无表） | 跳过 baseline，执行 V1（建表/种子/事件）→ V2（幂等无操作） | `1 SQL baseline schema`、`2 SQL upgrade from legacy deploy schema` |
-| 由 `01-schema.sql` 初始化的非空库（无历史表） | 记为 V1 基线（跳过 V1）→ 执行 V2（已是最新，仅 `IF NOT EXISTS` 无操作；事件已存在则不覆盖） | `1 BASELINE`、`2 SQL` |
-| 旧版 deploy schema 库（无历史表，含旧数据） | 记为 V1 基线 → 执行 V2（补齐 13 列 + `is_malicious`/索引 + 2 张提交表；事件保留/补建） | `1 BASELINE`、`2 SQL` |
-| `sql.sql` 初始化的库（无历史表、无事件） | 记为 V1 基线 → 执行 V2（补建事件，其余无操作） | `1 BASELINE`、`2 SQL` |
-| 已迁移到 V2 的库 | 校验通过，无迁移 | 不变 |
+| 空库（无表） | 执行 V1（建表、种子与事件）、V2 及已发布的后续迁移 | `1 SQL`、`2 SQL` 及后续版本 |
+| 由 `01-schema.sql` 初始化的非空库（无历史表） | 记为 V1 基线，再执行 V2 及已安装的幂等 V3+ 迁移 | `1 BASELINE`、`2 SQL` 及后续版本 |
+| 旧版 deploy schema 库（无历史表，含旧数据） | 记为 V1 基线，经 V2 补齐旧结构，再执行已发布的后续迁移 | `1 BASELINE`、`2 SQL` 及后续版本 |
+| `sql.sql` 初始化的库（无历史表、无事件） | 记为 V1 基线，由 V2 补建事件，再执行已发布的后续迁移 | `1 BASELINE`、`2 SQL` 及后续版本 |
+| 已迁移到 V2 的库 | 校验已有历史，执行 V2 之后的待应用迁移 | 已有历史保留，追加新版本 |
+| 已迁移到最新版本的库 | 校验通过，无迁移 | 不变 |
 | 2026-04-21 软删除改造之前的极老库 | **不保证**：V2 需要已存在当前基础表/列（可能因缺列/表失败） | 见 §4.4 |
 
 说明：
@@ -190,14 +191,14 @@ spring:
 ### 4.4 适用边界（极老库）
 
 - V2 的基线假设：库至少已具备 2026-04-21 软删除改造之后的结构（旧版 deploy schema 或已执行历史脚本的库）。
-- 更早的 `testSql.sql` 时代数据库（缺 `is_deleted`、`start_date` 为 `DATE`、缺 `scoring_indicator_category` 等）：**不要直接交给 Flyway**。请优先从备份恢复或重建后导入数据；确需原地升级时，先备份，在隔离库按 [devDataTransfer/README.md](../../src/main/resources/db/devDataTransfer/README.md) 的顺序人工执行历史脚本，确认结构到 2026-06 状态后再由 Flyway baseline V1 + V2 接管。
+- 更早的 `testSql.sql` 时代数据库（缺 `is_deleted`、`start_date` 为 `DATE`、缺 `scoring_indicator_category` 等）：**不要直接交给 Flyway**。请优先从备份恢复或重建后导入数据；确需原地升级时，先备份，在隔离库按 [devDataTransfer/README.md](../../src/main/resources/db/devDataTransfer/README.md) 的顺序人工执行历史脚本，确认结构到 2026-06 状态后再由 Flyway 记录 V1 基线并执行待迁移版本。
 - 历史脚本中的 `idx_sys_user_deleted_enabled` 索引名不会在 V2 中被重命名；功能不受影响，结构对比时需知悉该历史差异。
 
 ### 4.5 迁移文件说明
 
 #### V1 `V1__baseline_schema.sql`
 
-- 内容 = `01-schema.sql` 去掉头部后的主体：20 张表、索引/外键、20 条菜单 + 35 条角色菜单种子、`update_project_status` 事件。
+- 内容对应 `01-schema.sql` 中建库头部后的 V1 主体，包括 20 张表、索引、外键、20 条菜单、35 条角色菜单种子和 `update_project_status` 事件。
 - 仅在空库（Flyway 判定 schema 为空）时执行；非空库通过 baseline 跳过。
 
 #### V2 `V2__upgrade_from_legacy_deploy_schema.sql`
@@ -207,6 +208,14 @@ spring:
 3. `CREATE TABLE IF NOT EXISTS submission_record/submission_score`（定义与 V1 一致）。
 4. `CREATE EVENT IF NOT EXISTS update_project_status`（已有事件不覆盖，保留自定义调度）。
 5. 全程幂等；可安全重放（见 §8.2 手动重放验证）。
+
+#### V3 `V3__ai_generation.sql`
+
+- 新增 `ai_generation_run`（运行与幂等标识）、`ai_generation_call`（调用尝试与计量）和 `ai_budget_bucket`（频率及预算计数）。三张表以 `CREATE TABLE IF NOT EXISTS` 创建，保存审计和计量数据。
+
+#### V4 `V4__rubric_levels.sql`
+
+- 使用 `ADD COLUMN IF NOT EXISTS` 追加可空的 `scoring_indicator.rubric_levels` JSON 列。旧指标的分档为 NULL。
 
 ### 4.6 手工执行迁移（应用启动之外）
 
@@ -266,8 +275,8 @@ docker run --rm --network host \
 
 1. 准备 `.env`（替换所有占位口令/密钥；`FLYWAY_ENABLED=true`）。
 2. `docker compose --env-file .env up -d --build`。
-3. MariaDB 数据目录为空时，entrypoint 自动导入挂载的 `../shared/mariadb/01-schema.sql`（创建 `gameeval` 库、20 张表、种子、事件）；服务器以 `--event-scheduler=ON` 启动。
-4. `backend` 启动时 Flyway 检测到已有 schema（无历史表）：记录 V1 基线 → 执行幂等 V2（无操作）→ 应用启动完成。
+3. MariaDB 数据目录为空时，entrypoint 自动导入挂载的 `../shared/mariadb/01-schema.sql`（创建 `gameeval` 库，导入 V1 和 V3+ 片段）；服务器以 `--event-scheduler=ON` 启动。
+4. `backend` 启动时 Flyway 检测到已有 schema（无历史表）：记录 V1 基线，执行 V2 及后续幂等迁移，完成应用启动。
 5. 验证（容器内）：
 
 ```bash
@@ -279,10 +288,10 @@ SELECT @@event_scheduler;
 SQL
 ```
 
-预期：`tables=21`（20 张业务表 + `flyway_schema_history`）、历史表含 `1 BASELINE` 与 `2 SQL`、事件存在且 `event_scheduler=ON`。
+当前预期 `tables=24`（23 张业务表及 `flyway_schema_history`），安装路径的历史含 `1 BASELINE` 及 V2–V4 的成功记录，事件存在且 `event_scheduler=ON`。空库由 Flyway 建库时，V1 的记录类型为 `SQL`。
 
 > 注意：MariaDB entrypoint 只在数据目录为空时导入 `01-schema.sql`；**已存在数据目录不会因更换 `01-schema.sql` 而自动升级**，升级走 §5.2。
-> 若希望完全由 Flyway 建库（路径 B）：保持数据目录为空，先创建空 `gameeval` 库并授权（或临时移除 schema 挂载），启动后 Flyway 执行 V1+V2；最终结构与路径 A 完全一致（已验证）。模板默认仍走路径 A。
+> 若希望完全由 Flyway 建库（路径 B）：保持数据目录为空，先创建空 `gameeval` 库并授权（或临时移除 schema 挂载），启动后 Flyway 从 V1 执行至当前版本。三路结构等价由 §5.3 的集成测试验证。模板默认采用路径 A。
 
 ### 5.2 升级已有库（已有数据卷）
 
@@ -295,7 +304,7 @@ SQL
    ```
 
 3. **升级**：`docker compose --env-file .env up -d --build backend`（或先执行 §4.6 的 Flyway CLI 迁移，再启动后端）。
-4. **检查日志**：`docker compose logs backend | grep -iE 'flyway|migrat|baseline|up to date'`，确认 baseline V1 + V2 成功或已是最新；若失败，按 §7 处理。
+4. **检查日志**：`docker compose logs backend | grep -iE 'flyway|migrat|baseline|up to date'`，确认待应用版本全部成功。若失败，按 §7 处理。
 5. **只读验证**：运行 §5.1 的验证 SQL；确认表数量、历史表、事件、`flyway_schema_history.success=1`；再做应用登录/只读接口冒烟。
 6. **回退**：若升级失败且无法快速修复，停止后端 → 恢复升级前备份（恢复时注意 `flyway_schema_history` 也在备份内）→ 启动旧镜像（`docker tag gameeval-backend:rollback gameeval-backend:latest` 后 `docker compose up -d backend`）。不要删除 `./data/mariadb`。
 
@@ -304,8 +313,9 @@ SQL
 ### 5.3 测试/CI（`deploy/test/`）
 
 - `deploy/test/init-test-db.sh` 将 `01-schema.sql` 里的 `CREATE DATABASE ... gameeval` / `USE gameeval;` 改写为测试库名后导入；**B07 后仍可直接使用**（已实测）。
-- CI（`.github/workflows/ci.yml`）和 `scripts/run-backend-tests.sh` 先用 `01-schema.sql` 初始化测试库，再执行 `./mvnw clean verify`；测试上下文启动时 Flyway 在已有库上 baseline V1 + V2（幂等），第二次上下文显示 up to date。
-- 当前共享测试库 `gameeval_test` 是从旧 `sql.sql` 初始化的（20 表、无事件、无历史表）：**无需重置**即可继续测试——Flyway 首次启动会 baseline V1 + V2（补建事件）。若希望测试库与权威 schema 完全对齐，可由维护者用 `deploy/test/init-test-db.sh` 或 `.work/init-test-db.sh` 重新初始化（会 `DROP` 该库，须确认无人使用）。
+- CI（`.github/workflows/ci.yml`）执行静态门禁和临时目录自测。CI 与 `scripts/run-backend-tests.sh` 先用 `01-schema.sql` 初始化测试库，再执行 `./mvnw clean verify`。
+- `com.eval.gameeval.integration.SchemaMigrationPathsTest` 使用一次性 MariaDB schema 校验三条安装和升级路径，对比列、类型、默认值、索引、外键、事件、菜单种子及旧数据，并检查 Flyway 重跑与迁移历史。
+- 由旧 `sql.sql` 初始化的测试库（20 表、无事件和历史表）可在保留夹具的情况下迁移。Flyway 记录 V1 基线，经 V2 补建事件，再应用后续版本。
 - `FLYWAY_ENABLED=false` 仅用于排障；测试默认启用 Flyway 以持续验证迁移链路。
 - 实测：`./.work/run-be-tests.sh clean verify` → `Tests run: 57, Failures: 0, Errors: 0, Skipped: 0`、`BUILD SUCCESS`、JaCoCo 门禁通过（详见 §8.4）。
 
@@ -333,15 +343,15 @@ SQL
    FLUSH PRIVILEGES;
    ```
 
-4. 初始化（路径 A，默认）：`mariadb -uroot -p < ct-mariadb/01-schema.sql`（会创建 `gameeval` 库、20 表、种子与事件）。随后启动 `CT-APP` 后端，Flyway baseline V1 + 幂等 V2。
-   - 或路径 B（空库交由 Flyway）：仅执行上面的 `CREATE DATABASE` + 授权，不导入 schema；启动后端时 Flyway 执行 V1+V2（应用账号需 DDL+`EVENT`）。
+4. 初始化（路径 A，默认）：`mariadb -uroot -p < ct-mariadb/01-schema.sql`（创建 `gameeval` 库，导入 V1 和 V3+ 片段）。启动 `CT-APP` 后端时，Flyway 记录 V1 基线并执行 V2 及后续幂等迁移。
+   - 或路径 B（空库交由 Flyway）：仅执行上面的 `CREATE DATABASE` + 授权，不导入 schema；启动后端时 Flyway 从 V1 执行至当前版本（应用账号需 DDL 和 `EVENT` 权限）。
 5. 验证同 §5.1（`SHOW EVENTS`、`@@event_scheduler`、`flyway_schema_history`、表数量）。
 
 ### 6.2 升级已有 CT-DB
 
 1. 在 `CT-DB` 上按 [备份/恢复手册](./backup-restore.md) 备份并校验；记录 `CT-APP` 当前镜像 tag。
 2. 升级方式二选一：
-   - **A. 应用启动自动迁移（默认）**：在 `CT-APP` 更新镜像并 `docker compose up -d --build backend`；后端以 `DB_USER` 启动，Flyway 执行 V2。确认日志与 §4.6 一致。
+   - **A. 应用启动自动迁移（默认）**：在 `CT-APP` 更新镜像并 `docker compose up -d --build backend`；后端以 `DB_USER` 启动，由 Flyway 执行待应用的迁移。确认日志与 §4.6 一致。
    - **B. 迁移账号先行**：在可访问 `CT-DB` 的管理机/CT-APP 上执行 §4.6 Flyway CLI（使用迁移账号），确认成功后再以 `FLYWAY_ENABLED=false`（运行账号仅 DML）启动后端；或临时用迁移账号启动后端完成迁移，再切回运行账号并保持 `true`（会校验 up to date）。
 3. 验证：§5.1 SQL + 关键业务只读冒烟。
 4. 回退：停止后端 → 恢复备份 → 回退旧镜像。LXC 不进行手工 DDL 修补；如确需修复，先备份并在隔离库演练。
@@ -358,7 +368,7 @@ SQL
 
 - **升级前必须备份**并校验；没有可恢复备份不动生产库。
 - 迁移失败时 Flyway 会中止应用启动（fail-fast），在 `flyway_schema_history` 写入 `success=0` 的记录；MariaDB 的 DDL 非事务性，失败前已执行的语句**不会自动回滚**。
-- V2 是幂等的：修复根因后可以重跑；不要手工删除历史表或直接改 `flyway_schema_history`。
+- V2–V4 可在修复根因后重跑。不要手工删除历史表或直接改 `flyway_schema_history`。
 - `flyway clean` 已禁用；任何情况下不要在共享/生产库执行 `DROP DATABASE`/`TRUNCATE`。
 
 ### 7.2 常见失败与处理
@@ -368,9 +378,9 @@ SQL
 | 应用启动失败：`Unable to obtain connection` / 权限错误 | 账号无连接/DDL/`EVENT` 权限，或数据库不可达 | 修复网络/凭据/授权（见 §4.7）；保持 `FLYWAY_ENABLED=true` 后重启 |
 | `Migration ... failed`，`SQL State 42S02` 等 | 迁移 SQL 与当前库不匹配（极老库缺基础表/列）或手工改过结构 | 先判断库版本；极老库走 §4.4；备份后按 §7.3 修复并用 `repair` 清理失败记录 |
 | `Validate failed: Migration checksum mismatch` | 已应用的迁移文件被修改 | **不要修改已发布迁移**；恢复原文件。若必须变更新增 V3+。仅在隔离/排练库可重建数据库 |
-| `Migration ... failed` 后再次启动报 “failed migration” | 历史表存在 `success=0` 记录 | 修复根因 → 运行 `flyway repair`（清理失败记录）→ 重新 `migrate`（V2 幂等补齐剩余变更）；见 §7.3 |
+| `Migration ... failed` 后再次启动报 “failed migration” | 历史表存在 `success=0` 记录 | 修复根因 → 运行 `flyway repair`（清理失败记录）→ 重新 `migrate`（当前迁移可幂等补齐剩余变更）；见 §7.3 |
 | 启动日志出现 `WARNING: Event 'update_project_status' already exists` | 旧版迁移/手工执行过 V2，Flyway 旧版本未抑制 Note | 当前 V2 已关闭当前会话 Note 输出（`note_verbosity`/`sql_notes`），正常不应出现；若出现且迁移 success=1，可忽略 |
-| 回退后应用启动失败（新库结构 + 旧代码） | 旧代码不兼容新 schema | 优先恢复升级前备份后回退镜像；只回退镜像而不回退 schema 仅适用于兼容的增量（V2 只新增对象，通常旧代码兼容，但不保证） |
+| 回退后应用启动失败（新库结构 + 旧代码） | 旧代码不兼容新 schema | 优先恢复升级前备份后回退镜像；只回退镜像而不回退 schema 仅适用于兼容的增量（需要验证应用及数据库版本兼容） |
 | `flyway_schema_history` 显示 `BASELINE` + V2 但业务表缺失 | baseline 发生在空库/非预期库，或连接到了错误的 schema | 核对 JDBC URL/DB_NAME 与账号权限；从备份恢复或重建环境。**不要**在已有错误数据的库上强行再次 baseline |
 
 ### 7.3 失败后修复步骤（已验证 `repair` 流程）
@@ -379,7 +389,7 @@ SQL
 
 1. 停止后端，保留日志与 `flyway_schema_history` 现场。
 2. 定位根因（SQL 错误、缺表、权限、版本不匹配）；修复脚本/账号/环境。
-3. 若失败迁移只做了部分 DDL：因 V2 幂等，修复后可安全重跑；先清理失败记录：
+3. 若失败的 V2–V4 只应用了部分 DDL，先核对已执行的变更并修复根因，再清理失败记录：
 
    ```bash
    # 将 <...> 替换为实际连接信息；Flyway CLI 镜像已实测
@@ -518,6 +528,7 @@ Successfully applied 1 migration to schema `gameeval_test`, now at version v2
 ## 10. 参考
 
 - [ADR-0002：权威 Schema 与版本化迁移机制](../adr/0002-schema-authority-and-migrations.md)
+- [ADR-0003：全新安装 Schema 的前向增量校验](../adr/0003-install-schema-increments.md)
 - [备份、恢复与版本回退手册](./backup-restore.md)
 - [共享 MariaDB 资产说明](../../deploy/shared/mariadb/README.md)
 - [LXC CT-DB 说明](../../deploy/lxc-multi-ct/ct-mariadb/README.md)

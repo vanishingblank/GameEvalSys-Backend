@@ -4,6 +4,9 @@
 
 > 相关文档：架构 [../../ARCHITECTURE.md](../../ARCHITECTURE.md)；部署总览 [../README.md](../README.md)；备份/恢复与 Redis 持久化 [../../docs/operations/backup-restore.md](../../docs/operations/backup-restore.md)（演练记录 [backup-restore-drill-2026-12-23.md](../../docs/operations/backup-restore-drill-2026-12-23.md)）；Schema/迁移 [../../docs/operations/database-migration.md](../../docs/operations/database-migration.md)（B07 #31）；共享资产 [../shared/README.md](../shared/README.md)。
 
+评分标准生成功能默认关闭。后端的模型配置、额度和停用流程见[部署总览](../README.md)。仅修改本部署对应的后端环境文件。
+
+
 ## 1. 服务组成
 
 | 服务 | 容器名 / 镜像 | 端口 | 数据/配置 | 说明 |

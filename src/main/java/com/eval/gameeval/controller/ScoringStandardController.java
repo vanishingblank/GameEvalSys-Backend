@@ -11,6 +11,8 @@ import com.eval.gameeval.models.VO.ScoringStandardVO;
 import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.IScoringStandardService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
@@ -32,7 +34,7 @@ public class ScoringStandardController {
      * 创建打分标准
      */
     @PostMapping
-    @LogRecord(value = "创建打分标准", module = "ScoringStandard")
+    @LogRecord(value = "创建打分标准", module = "ScoringStandard", includePayload = false)
     public ResponseEntity<ResponseVO<ScoringStandardVO>> createStandard(@Valid @RequestBody ScoringStandardCreateDTO request) {
         Long currentUserId = currentUserContext.getCurrentUserId();
         ResponseVO<ScoringStandardVO> response = scoringStandardService.createStandard(currentUserId, request);
@@ -53,7 +55,8 @@ public class ScoringStandardController {
      * 获取单个打分标准详情
      */
     @GetMapping("/{standardId}")
-    public ResponseEntity<ResponseVO<ScoringStandardVO>> getStandardDetail(@PathVariable Long standardId) {
+    public ResponseEntity<ResponseVO<ScoringStandardVO>> getStandardDetail(
+            @Parameter(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$")) @PathVariable Long standardId) {
         Long currentUserId = currentUserContext.getCurrentUserId();
         ResponseVO<ScoringStandardVO> response = scoringStandardService.getStandardDetail(currentUserId, standardId);
         return ResponseEntity.ok(response);
@@ -70,9 +73,9 @@ public class ScoringStandardController {
      * 编辑打分标准
      */
     @PutMapping("/{standardId}")
-    @LogRecord(value = "编辑打分标准", module = "ScoringStandard")
+    @LogRecord(value = "编辑打分标准", module = "ScoringStandard", includePayload = false)
     public ResponseEntity<ResponseVO<Void>> updateStandard(
-            @PathVariable Long standardId,
+            @Parameter(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$")) @PathVariable Long standardId,
             @Valid @RequestBody ScoringStandardUpdateDTO request) {
         Long currentUserId = currentUserContext.getCurrentUserId();
         ResponseVO<Void> response = scoringStandardService.updateStandard(currentUserId, standardId, request);

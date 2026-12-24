@@ -1,0 +1,141 @@
+package com.eval.gameeval.service.impl;
+
+import com.eval.gameeval.config.AiProperties;
+import com.eval.gameeval.exception.AiException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.*;
+
+@Component
+@RequiredArgsConstructor
+public class AiProviderClient {
+    private static final int MAX_BYTES = 256 * 1024;
+    private final ObjectMapper json;
+    private final AiProperties settings;
+    private final HttpClient client = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
+
+    record Result(String text, Long inputTokens, Long outputTokens) {}
+
+    byte[] request(String instructions, String input, JsonNode schema, boolean repair) {
+        String system = repair ? instructions + "\n校验失败：请重新检查完整 JSON 结构、总分、分档连续性及名称唯一性。" : instructions;
+        var format = Map.of("type", "json_schema", "json_schema",
+                Map.of("strict", true, "schema", schema, "name", AiRunLedger.SCHEMA_VERSION));
+        try {
+            return json.writeValueAsBytes(Map.of(
+                    "model", settings.getModel(), "max_tokens", settings.getMaxOutputTokens(),
+                    "response_format", format, "messages", List.of(
+                            Map.of("role", "system", "content", system),
+                            Map.of("role", "user", "content", input))));
+        } catch (IOException ex) {
+            throw AiException.unavailable();
+        }
+    }
+
+    Result send(byte[] body, long deadline, Runnable cancelUnsent) {
+        CompletableFuture<HttpResponse<byte[]>> future;
+        try {
+            future = dispatch(body, deadline);
+        } catch (RuntimeException notSubmitted) {
+            cancelUnsent.run();
+            if (notSubmitted instanceof AiException ai) throw ai;
+            throw AiException.unavailable();
+        }
+        return read(future, deadline);
+    }
+
+    private CompletableFuture<HttpResponse<byte[]>> dispatch(byte[] body, long deadline) {
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) throw AiException.timeout();
+        HttpRequest request = HttpRequest.newBuilder(URI.create(settings.getEndpoint()))
+                .header("Authorization", "Bearer " + settings.getApiKey())
+                .header("Content-Type", "application/json")
+                .timeout(Duration.ofNanos(remaining))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
+        if (deadline - System.nanoTime() <= 0) throw AiException.timeout();
+        return client.sendAsync(request, info -> new LimitedBody());
+    }
+
+    private Result read(CompletableFuture<HttpResponse<byte[]>> future, long deadline) {
+        try {
+            var response = future.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+            if (response.statusCode() == 408 || response.statusCode() == 504) throw AiException.timeout();
+            if (response.statusCode() == 429) throw AiException.quota();
+            if (response.statusCode() != 200) throw AiException.unavailable();
+            JsonNode result = json.readerFor(JsonNode.class)
+                    .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY,
+                            DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readValue(response.body());
+            JsonNode choices = result.path("choices");
+            JsonNode choice = choices.path(0);
+            String text = choice.path("message").path("content").textValue();
+            if (result.hasNonNull("error") || !choices.isArray() || choices.size() != 1
+                    || (choice.has("finish_reason") && !"stop".equals(choice.path("finish_reason").textValue()))
+                    || choice.path("message").hasNonNull("refusal") || text == null || text.isBlank()) {
+                // A truncated/non-deliverable answer can still carry billable usage.
+                // Only actual draft content is eligible for validation and repair.
+                text = null;
+            }
+            JsonNode usage = result.path("usage");
+            Long input = tokens(usage.path("prompt_tokens"));
+            Long output = tokens(usage.path("completion_tokens"));
+            // A nonempty prompt cannot cost zero tokens. Keep the reservation for ambiguous usage.
+            if (input == null || input == 0 || output == null || output == 0
+                    || (usage.has("total_tokens") && !Long.valueOf(input + output).equals(tokens(usage.path("total_tokens"))))) {
+                return new Result(text, null, null);
+            }
+            return new Result(text, input, output);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw AiException.unavailable();
+        } catch (TimeoutException ex) {
+            throw AiException.timeout();
+        } catch (ExecutionException | IOException e) {
+            if (e.getCause() instanceof java.net.http.HttpTimeoutException) throw AiException.timeout();
+            // Upstream exceptions can contain credentials or request/response bodies.
+            throw AiException.unavailable();
+        } finally {
+            future.cancel(true);
+        }
+    }
+
+    private static Long tokens(JsonNode node) {
+        return node.isIntegralNumber() && node.canConvertToInt() && node.longValue() >= 0 ? node.longValue() : null;
+    }
+
+    // Enforce the bound while reading, even with a chunked response and no Content-Length.
+    private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
+        private final HttpResponse.BodySubscriber<byte[]> delegate = HttpResponse.BodySubscribers.ofByteArray();
+        private Flow.Subscription subscription;
+        private long remaining = MAX_BYTES;
+
+        public CompletionStage<byte[]> getBody() { return delegate.getBody(); }
+        public void onSubscribe(Flow.Subscription s) { subscription = s; delegate.onSubscribe(s); }
+        public void onError(Throwable t) { delegate.onError(t); }
+        public void onComplete() { delegate.onComplete(); }
+        public void onNext(List<ByteBuffer> chunks) {
+            for (ByteBuffer chunk : chunks) {
+                remaining -= chunk.remaining();
+                if (remaining < 0) {
+                    subscription.cancel();
+                    delegate.onError(new IOException("Response too large"));
+                    return;
+                }
+            }
+            delegate.onNext(chunks);
+        }
+    }
+}

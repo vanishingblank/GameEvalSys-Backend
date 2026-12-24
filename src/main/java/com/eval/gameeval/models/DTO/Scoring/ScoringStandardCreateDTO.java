@@ -1,5 +1,6 @@
 package com.eval.gameeval.models.DTO.Scoring;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -31,6 +32,7 @@ public class ScoringStandardCreateDTO implements Serializable {
      */
     @Data
     @Accessors(chain = true)
+    @Schema(name = "CreateStandardCategory")
     public static class CategoryDTO implements Serializable {
 
         @Serial
@@ -50,6 +52,7 @@ public class ScoringStandardCreateDTO implements Serializable {
      */
     @Data
     @Accessors(chain = true)
+    @Schema(name = "CreateStandardIndicator")
     public static class IndicatorDTO implements Serializable {
 
         @Serial
@@ -77,5 +80,8 @@ public class ScoringStandardCreateDTO implements Serializable {
          */
         @NotNull(message = "分值最大值不能为空")
         private Integer maxScore;
+
+        @Schema(description = "可选评分分档，空数组表示无分档，启用时提供 2–5 个连续档位")
+        private List<RubricLevel> rubricLevels;
     }
 }

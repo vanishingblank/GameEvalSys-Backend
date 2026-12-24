@@ -1,9 +1,11 @@
 package com.eval.gameeval.integration.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.annotation.Resource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.nio.charset.StandardCharsets;
@@ -311,6 +313,74 @@ class AuthRbacMatrixIntegrationTest extends BaseAuthWebIntegrationTest {
                 Map.of("name", "认证测试项目B-更新")), 200, 200);
         assertHttpStatusAndBodyCode(performPostJson("/projects/" + PROJECT_B + "/end", admin.token(), Map.of()),
                 200, 200);
+    }
+
+    @Resource
+    private JdbcTemplate jdbcTemplate;
+
+    @Test
+    @DisplayName("项目标准 ID 在创建、改名、评分列表与标准详情中保留相邻大整数")
+    void projectStandardIdsRoundTripWithoutLosingPrecision() throws Exception {
+        long firstStandardId = 9007199254740992L;
+        long secondStandardId = 9007199254740993L;
+        long firstIndicatorId = 9101L;
+        long secondIndicatorId = 9102L;
+        jdbcTemplate.update("INSERT INTO scoring_standard (id, creator_id, name) VALUES (?, 1, ?), (?, 1, ?)",
+                firstStandardId, "相邻标准 A", secondStandardId, "相邻标准 B");
+        jdbcTemplate.update("""
+                INSERT INTO scoring_indicator_category (id, standard_id, name, sort)
+                VALUES (9101, ?, '类别 A', 0), (9102, ?, '类别 B', 0)
+                """, firstStandardId, secondStandardId);
+        jdbcTemplate.update("""
+                INSERT INTO scoring_indicator (id, standard_id, category_id, name, min_score, max_score, sort)
+                VALUES (?, ?, 9101, '指标 A', 0, 100, 0), (?, ?, 9102, '指标 B', 0, 100, 0)
+                """, firstIndicatorId, firstStandardId, secondIndicatorId, secondStandardId);
+
+        AuthSession admin = login(ADMIN);
+        AuthSession scorer = login(SCORER);
+        var startDate = LocalDateTime.now().minusDays(1).format(DATE_TIME_FORMATTER);
+        var endDate = LocalDateTime.now().plusDays(1).format(DATE_TIME_FORMATTER);
+        for (long standardId : List.of(firstStandardId, secondStandardId)) {
+            String expectedId = Long.toString(standardId);
+            MvcResult created = performPostJson("/projects", admin.token(), Map.of(
+                    "name", "相邻标准项目 " + expectedId,
+                    "startDate", startDate, "endDate", endDate,
+                    "standardId", expectedId, "groupIds", List.of(GROUP_B),
+                    "reviewerGroupId", REVIEWER_GROUP_A));
+            assertHttpStatusAndBodyCode(created, 200, 200);
+            JsonNode createdData = readJson(created).path("data");
+            assertThat(createdData.path("standardId").textValue()).isEqualTo(expectedId);
+            long projectId = createdData.path("id").asLong();
+            assertThat(projectId).isPositive();
+            String projectPath = "/projects/" + projectId;
+            String renamed = "已改名 " + expectedId;
+            assertHttpStatusAndBodyCode(performPutJson(projectPath, admin.token(), Map.of("name", renamed)), 200, 200);
+
+            MvcResult detail = performGet(projectPath, scorer.token());
+            assertHttpStatusAndBodyCode(detail, 200, 200);
+            JsonNode detailData = readJson(detail).path("data");
+            assertThat(detailData.path("name").asText()).isEqualTo(renamed);
+            assertThat(detailData.path("standardId").textValue()).isEqualTo(expectedId);
+
+            MvcResult projects = performGet("/projects/authorized?page=1&size=50", scorer.token());
+            assertHttpStatusAndBodyCode(projects, 200, 200);
+            assertThat(readJson(projects).path("data").path("list"))
+                    .anySatisfy(project -> {
+                        assertThat(project.path("id").asLong()).isEqualTo(projectId);
+                        assertThat(project.path("standardId").textValue()).isEqualTo(expectedId);
+                    });
+
+            MvcResult standard = performGet("/scoring-standards/" + expectedId, scorer.token());
+            assertHttpStatusAndBodyCode(standard, 200, 200);
+            JsonNode standardData = readJson(standard).path("data");
+            assertThat(standardData.path("id").textValue()).isEqualTo(expectedId);
+            String expectedIndicatorId = Long.toString(standardId == firstStandardId ? firstIndicatorId : secondIndicatorId);
+            assertThat(standardData.path("indicators").path(0).path("id").textValue()).isEqualTo(expectedIndicatorId);
+            MvcResult scored = performPostJson("/scoring/records", scorer.token(), Map.of(
+                    "projectId", projectId, "groupId", GROUP_B,
+                    "scores", List.of(Map.of("indicatorId", expectedIndicatorId, "score", 85))));
+            assertHttpStatusAndBodyCode(scored, 200, 200);
+        }
     }
 
     @Test

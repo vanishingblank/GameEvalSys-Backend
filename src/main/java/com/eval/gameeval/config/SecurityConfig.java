@@ -79,6 +79,11 @@ public class SecurityConfig {
                         .requestMatchers("/groups/**").hasAnyAuthority("ROLE_admin", "ROLE_super_admin")
                         .requestMatchers("/statistics/**").hasAnyAuthority("ROLE_admin", "ROLE_super_admin")
 
+                        .requestMatchers(HttpMethod.GET, "/ai/capabilities").authenticated()
+                        .requestMatchers("/ai/scoring-standards/drafts", "/ai/scoring-standards/drafts/**",
+                                "/projects/*/ai-reports", "/projects/*/ai-reports/**")
+                        .hasAnyAuthority("ROLE_admin", "ROLE_super_admin")
+
                         // 打分标准：读取（列表/详情）供 scorer 打分配置使用；写操作与概览仅管理员
                         .requestMatchers(HttpMethod.GET, "/scoring-standards/overview")
                         .hasAnyAuthority("ROLE_admin", "ROLE_super_admin")

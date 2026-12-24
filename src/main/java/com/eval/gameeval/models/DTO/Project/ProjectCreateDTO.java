@@ -2,6 +2,7 @@ package com.eval.gameeval.models.DTO.Project;
 
 import jakarta.validation.constraints.*;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -35,6 +36,7 @@ public class ProjectCreateDTO implements Serializable {
 
     @NotNull(message = "打分标准ID不能为空")
     @Min(value = 1, message = "打分标准ID必须大于0")
+    @Schema(type = "string", pattern = "^[1-9][0-9]*$")
     private Long standardId;
 
     @NotEmpty(message = "小组ID列表不能为空")
