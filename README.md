@@ -207,7 +207,7 @@ export APP_CACHE_SCHEDULER_ENABLED='false'
 > 完整清单与理由见 [docs/security/rbac-matrix.md](./docs/security/rbac-matrix.md) §10–§11；下列事项**不得视为已修复**：
 
 - `endProject` 只更新项目 `status='ended'`、不更新 `end_date`，随后 `reconcileProjectStatuses`/事件按未来 `end_date` 可能回写为 `ongoing`（既有逻辑问题，需另开 Issue）。
-- **统计摘要并发重建**：同一项目并发触发摘要重建无互斥/去重，多个事务同时 DELETE+INSERT 摘要表可能触发死锁（`DeadlockLoserDataAccessException`）；恶意任务的重试可吸收瞬时死锁，`rebuildProjectStatisticsSummaryAsync` 自身无重试、失败仅日志；摘要重建无独立任务状态键与手工 HTTP 重建入口（B08 文档已记录，需另开 Issue）。
+- **统计摘要并发重建（Issue #46 部分修复）**：同一项目并发重建已通过项目行 `SELECT ... FOR UPDATE` 串行化，并发 DELETE+INSERT 摘要表死锁已消除（`B08-ASYNC-03/04/05`）；**仍未修**：无任务去重、`rebuildProjectStatisticsSummaryAsync` 无重试（失败仅日志）、无独立任务状态键与手工 HTTP 重建入口；重建持项目行锁期间，引用 `project` 的子表写入（评分、`project_group`、`project_scorer`、`submission_record` 等）与项目编辑会短暂等待（不同项目仅在项目行锁层面不互斥；摘要表共享索引并发/间隙锁未单独实测，大项目/长重建 `lock wait timeout` 未验证；既有锁序反转未修复）。详见 `docs/operations/statistics-consistency.md` §6.1 D4、§6.2 第 11 项。
 - 登录/刷新未做暴力破解限流或账号锁定（建议网关/应用层补充）。
 - SSE `/admin/monitor/stream` 的 `?accessToken=` 可能进入 nginx/代理访问日志（应脱敏/禁用查询串记录；长期评估一次性 SSE ticket）；`/actuator/health` 返回原生 `{"status":"UP"}` 且需 `super_admin`，非 health 端点默认未暴露/未验证。
 - 严格单次 refresh 轮换在多标签未串行化时可能触发重登；`admin` 可查看/踢其他 `admin` 会话并重置非 `super_admin` 密码；服务层直调残留（`ReviewerGroupServiceImpl`/`MenuServiceImpl`/`GroupServiceImpl` 旧角色判断）；`/submissions` 未限制仅 `normal` 提交。

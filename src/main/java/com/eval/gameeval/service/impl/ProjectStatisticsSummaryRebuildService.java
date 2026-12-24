@@ -3,7 +3,6 @@ package com.eval.gameeval.service.impl;
 import com.eval.gameeval.mapper.ProjectMapper;
 import com.eval.gameeval.mapper.ProjectStatisticsSummaryMapper;
 import com.eval.gameeval.mapper.ScoringRecordMapper;
-import com.eval.gameeval.models.entity.Project;
 import com.eval.gameeval.models.entity.ProjectStatisticsProjectSummary;
 import com.eval.gameeval.models.entity.ProjectStatisticsGroupSummary;
 import com.eval.gameeval.models.entity.ProjectStatisticsIndicatorSummary;
@@ -41,12 +40,31 @@ public class ProjectStatisticsSummaryRebuildService {
     @Resource
     private ProjectCacheUtil projectCacheUtil;
 
+    /**
+     * 异步触发项目统计摘要重建。
+     *
+     * <p>事务边界：{@code @Async} 拦截器位于最外层，方法在异步线程上执行；本方法上的
+     * {@code @Transactional} 会在异步线程开启事务，随后自调用 {@link #rebuildProjectStatisticsSummary(Long)}
+     * 复用同一事务（自调用不经过代理，不会开启新事务）。因此项目行锁在异步线程的事务内获取，
+     * 并随该事务提交/回滚释放。</p>
+     */
     @Async
     @Transactional(rollbackFor = Exception.class)
     public void rebuildProjectStatisticsSummaryAsync(Long projectId) {
         rebuildProjectStatisticsSummary(projectId);
     }
 
+    /**
+     * 重建项目统计摘要（同步入口）。
+     *
+     * <p>并发控制：先对未逻辑删除的项目行执行 {@code SELECT ... FOR UPDATE}（本事务第一条 SQL），
+     * 使同一项目的摘要重建串行执行，避免并发 {@code DELETE}+{@code INSERT} 摘要表触发 InnoDB 死锁；
+     * 不同项目之间不互相阻塞。持有的项目行锁在事务提交/回滚时释放。</p>
+     *
+     * <p>锁顺序说明：项目行锁先于任何普通 SELECT，因此读取快照在拿到锁之后建立（REPEATABLE READ），
+     * 重建读到的是获锁时已提交的数据；获锁后新提交的评分写入会触发各自的重建并排在当前事务之后执行。
+     * 项目不存在/已逻辑删除（锁查询返回 {@code null}）时直接返回，不写摘要，与既有语义一致。</p>
+     */
     @Transactional(rollbackFor = Exception.class)
     public void rebuildProjectStatisticsSummary(Long projectId) {
         try {
@@ -54,8 +72,10 @@ public class ProjectStatisticsSummaryRebuildService {
                 return;
             }
 
-            Project project = projectMapper.selectById(projectId);
-            if (project == null) {
+            // 同项目摘要重建串行化：项目行锁必须是本事务第一条 SQL，确保后续读取快照在获锁后建立。
+            Long lockedProjectId = projectMapper.lockProjectByIdForUpdate(projectId);
+            if (lockedProjectId == null) {
+                log.debug("【统计汇总】项目不存在或已逻辑删除，跳过摘要重建: projectId={}", projectId);
                 return;
             }
 
