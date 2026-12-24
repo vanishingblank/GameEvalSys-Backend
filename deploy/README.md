@@ -122,12 +122,21 @@ STARTS TIMESTAMP(CURRENT_DATE + INTERVAL 1 DAY, '03:00:00');
 | `AI_REPORT_WORKERS` | 每实例工作线程数，默认 2，允许 1–16 |
 | `AI_REPORT_QUEUE_LIMIT` | 全局排队上限，仅计待领取报告。默认 100，允许 1–10000，队列满时拒绝新任务 |
 | `AI_REPORT_LEASE_SECONDS` | 默认 60，下限为 `AI_TIMEOUT_SECONDS + 5`，上限 600 |
-| `AI_ENDPOINT` | 完整 HTTPS Chat Completions 地址，须支持结构化 JSON Schema。仅本机回环允许 HTTP，不跟随重定向 |
-| `AI_PROVIDER`、`AI_MODEL` | 只用于识别的供应商代号（默认 openai-compatible）及实际模型名。两者写入运行审计 |
+| `AI_ENDPOINT` | 默认空。仅接受精确地址 `https://api.deepseek.com/chat/completions`。不允许自建中转、回环地址、其他路径、查询参数或重定向 |
+| `AI_PROVIDER`、`AI_MODEL` | 供应商固定为 `deepseek`（默认）。模型默认空，须明确选用 `deepseek-flash` 或 `deepseek-v4-pro`。两者写入运行审计 |
 | `AI_API_KEY` | 仅在后端运行时注入。禁止提交环境文件、输出解析后的容器配置或记录上游请求 |
 | `AI_DAILY_TOKENS`、`AI_REPORT_DAILY_TOKENS` | 草稿与报告各自按上海自然日计量的全局 token 上限。均默认 0 |
 | `AI_REQUESTS_PER_MINUTE` | 共享同一个限额值，草稿与报告按功能分别计单用户每自然分钟调用次数。默认 0 |
 | `AI_MAX_OUTPUT_TOKENS`、`AI_TIMEOUT_SECONDS` | 每次输出默认 4096，允许 1–32768。同次生成的首调和一次可能的修复共用 1–25 秒，默认 25 秒。同步草稿的代理读超时须留出余量 |
+
+### DeepSeek 接入与升级
+
+按 [DeepSeek 官方说明](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion) 使用非流式 Chat Completions。草稿、调整和报告都显式关闭思考模式，使用 `json_object`。系统消息包含输出结构，服务端仍校验草稿业务规则或报告候选键。只接收正常结束的非空正文。输出被截断、只有空白或只含推理内容时不交付、不修复，仍核算已消耗的用量。
+
+1. 先停止受理新任务，等待旧任务完成，核对未结算用量。所有实例统一升级，保留旧审计与报告。提示词版本更新为 `rubric-v2` 和 `report-v2`，结构版本不变。旧任务不自动换模型续跑，勿将已使用的请求标识重用于新任务。
+2. 未获授权时保持总开关、功能开关关闭，地址、模型和密钥留空，预算为零。正式启用前按能力确认外发材料、使用人、地区、留存与删除、预算和计量。仅在后端注入专用密钥。不要将旧服务凭据沿用到 DeepSeek。
+3. 授权后按表配置地址、模型、分钟限额和对应每日额度，再打开总开关及获准功能开关。检查管理员的 `GET /ai/capabilities`。该查询只反映本地配置及权限，无法验证密钥是否有效或账户额度是否充足。
+4. 旧的 `openai-compatible`、其他模型名、非官方地址或缺失配置会关闭两项能力，不尝试备用服务。回滚前关闭全部 AI 功能、撤下密钥并确认停止外呼。手工维护标准和学生互评不依赖此配置。
 
 ### 评分标准草稿
 

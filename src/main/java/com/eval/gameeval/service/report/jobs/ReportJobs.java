@@ -24,7 +24,7 @@ import java.util.List;
 @Slf4j
 @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
 public class ReportJobs {
-    static final String PROMPT = "report-v1";
+    static final String PROMPT = "report-v2";
     static final String SCHEMA = "statistics_report_v1";
     static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final RowMapper<ReportRow> ROW = (rs, i) -> new ReportRow(

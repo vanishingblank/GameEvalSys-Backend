@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -44,6 +45,7 @@ import static org.awaitility.Awaitility.await;
 
 @ActiveProfiles("test")
 @SpringBootTest
+@Import(LoopbackDeepSeek.class)
 @ContextConfiguration(initializers = AiLedgerTestDatabase.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Sql(executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS,
@@ -88,9 +90,9 @@ class AiLeaseIntegrationTest {
         registry.add("app.ai.report-worker-enabled", () -> false);
         registry.add("app.ai.report-daily-tokens", () -> 10000);
         registry.add("app.ai.requests-per-minute", () -> 30);
-        registry.add("app.ai.model", () -> "synthetic");
+        registry.add("app.ai.model", () -> "deepseek-flash");
         registry.add("app.ai.api-key", () -> "synthetic");
-        registry.add("app.ai.endpoint", () -> "http://127.0.0.1:1");
+        registry.add("app.ai.endpoint", () -> "http://127.0.0.1:1/chat/completions");
     }
 
     @Autowired JdbcTemplate db;

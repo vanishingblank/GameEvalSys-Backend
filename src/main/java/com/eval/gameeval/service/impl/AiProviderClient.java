@@ -9,7 +9,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -36,13 +35,15 @@ public class AiProviderClient {
     }
 
     byte[] encode(String system, String input, JsonNode schema, String schemaName) {
-        var format = Map.of("type", "json_schema", "json_schema",
-                Map.of("strict", true, "schema", schema, "name", schemaName));
+        // DeepSeek JSON mode constrains syntax only. Local validators enforce the full contract.
+        String instructions = system + "\n只输出一个符合以下 JSON Schema 的 JSON 对象，不要解释或使用代码块。"
+                + "\n" + schemaName + "\n" + schema;
         try {
             return json.writeValueAsBytes(Map.of(
                     "model", settings.getModel(), "max_tokens", settings.getMaxOutputTokens(),
-                    "response_format", format, "messages", List.of(
-                            Map.of("role", "system", "content", system),
+                    "stream", false, "thinking", Map.of("type", "disabled"),
+                    "response_format", Map.of("type", "json_object"), "messages", List.of(
+                            Map.of("role", "system", "content", instructions),
                             Map.of("role", "user", "content", input))));
         } catch (IOException ex) {
             throw AiException.unavailable();
@@ -64,7 +65,8 @@ public class AiProviderClient {
     private CompletableFuture<HttpResponse<byte[]>> dispatch(byte[] body, long deadline) {
         long remaining = deadline - System.nanoTime();
         if (remaining <= 0) throw AiException.timeout();
-        HttpRequest request = HttpRequest.newBuilder(URI.create(settings.getEndpoint()))
+        if (!settings.available() && !settings.reportAvailable()) throw AiException.unavailable();
+        HttpRequest request = HttpRequest.newBuilder(settings.chatEndpoint())
                 .header("Authorization", "Bearer " + settings.getApiKey())
                 .header("Content-Type", "application/json")
                 .timeout(Duration.ofNanos(remaining))
@@ -87,7 +89,7 @@ public class AiProviderClient {
             JsonNode choice = choices.path(0);
             String text = choice.path("message").path("content").textValue();
             if (result.hasNonNull("error") || !choices.isArray() || choices.size() != 1
-                    || (choice.has("finish_reason") && !"stop".equals(choice.path("finish_reason").textValue()))
+                    || !"stop".equals(choice.path("finish_reason").textValue())
                     || choice.path("message").hasNonNull("refusal") || text == null || text.isBlank()) {
                 // A truncated/non-deliverable answer can still carry billable usage.
                 // Only actual draft content is eligible for validation and repair.

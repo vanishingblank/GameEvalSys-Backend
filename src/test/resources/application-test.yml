@@ -75,7 +75,7 @@ app:
       min-abnormal-count: "1"
     endpoint: ""
     api-key: ""
-    provider: openai-compatible
+    provider: deepseek
     model: ""
     daily-tokens: 0
     requests-per-minute: 0

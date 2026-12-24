@@ -17,6 +17,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
@@ -58,13 +59,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // The generation worker rechecks committed permissions on its own connection.
 @Sql(scripts = "classpath:db/test-fixtures.sql", config = @SqlConfig(transactionMode = SqlConfig.TransactionMode.ISOLATED))
+@Import(LoopbackDeepSeek.class)
 @ContextConfiguration(initializers = AiLedgerTestDatabase.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @ExtendWith(OutputCaptureExtension.class)
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
     private static final String DRAFTS = "/ai/scoring-standards/drafts";
-    private static final String PROVIDER_PATH = "/v1/chat/completions";
+    private static final String PROVIDER_PATH = "/chat/completions";
     private static final String BRIEF = "根据合成作品的交互体验和基础功能完成度拟定课堂游戏评审标准";
     private static final String VALID_DRAFT = """
             {"name":" 课堂游戏评审 ","categories":[{"name":"功能质量","description":"","indicators":[
@@ -98,13 +100,13 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
         registry.add("spring.datasource.hikari.connection-init-sql", () -> "SET SESSION innodb_lock_wait_timeout=3");
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> 5);
         registry.add("app.ai.enabled", () -> true);
-        registry.add("app.ai.provider", () -> "openai-compatible");
+        registry.add("app.ai.provider", () -> "deepseek");
         registry.add("app.ai.timeout-seconds", () -> 25);
         registry.add("app.ai.max-output-tokens", () -> 4096);
         registry.add("app.ai.rubric-enabled", () -> true);
         registry.add("app.ai.endpoint", () -> "http://127.0.0.1:" + PROVIDER.getAddress().getPort() + PROVIDER_PATH);
         registry.add("app.ai.api-key", () -> "synthetic-draft-test-key");
-        registry.add("app.ai.model", () -> "test");
+        registry.add("app.ai.model", () -> "deepseek-flash");
         registry.add("app.ai.daily-tokens", () -> 1_000_000);
         registry.add("app.ai.requests-per-minute", () -> 100);
     }
@@ -156,8 +158,19 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
         assertThat(standardRowCounts()).isEqualTo(before);
         assertThat(output.getAll().contains(key)).as("raw key in log").isFalse();
         assertThat(RecentWarnErrorLogStore.snapshot(5)).noneMatch(entry -> entry.content().contains(key));
+        // The worker commits outside this test's repeatable-read snapshot.
         try (var c = dataSource.getConnection();
+             var audit = c.prepareStatement("""
+                     SELECT COUNT(*) FROM ai_generation_run WHERE idempotency_key=SHA2(?,256)
+                       AND provider='deepseek' AND model='deepseek-flash' AND prompt_version='rubric-v2'
+                       AND schema_version='rubric_draft_v1'
+                     """);
              var q = c.prepareStatement("SELECT COUNT(*) FROM ai_generation_run WHERE idempotency_key=?")) {
+            audit.setString(1, key);
+            try (var rs = audit.executeQuery()) {
+                assertThat(rs.next()).isTrue();
+                assertThat(rs.getInt(1)).isOne();
+            }
             q.setString(1, key);
             try (var rs = q.executeQuery()) {
                 assertThat(rs.next()).isTrue();
@@ -581,7 +594,14 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
             ObjectMapper mapper = new ObjectMapper();
             server.createContext(PROVIDER_PATH, exchange -> {
                 try (exchange) {
-                    exchange.getRequestBody().readAllBytes();
+                    var body = mapper.readTree(exchange.getRequestBody());
+                    if (!"json_object".equals(body.at("/response_format/type").asText())
+                            || !"disabled".equals(body.at("/thinking/type").asText())
+                            || !body.at("/messages/0/content").asText().contains("rubric_draft_v1")
+                            || !"Bearer synthetic-draft-test-key".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                        exchange.sendResponseHeaders(400, -1);
+                        return;
+                    }
                     if (!"POST".equals(exchange.getRequestMethod())) {
                         exchange.sendResponseHeaders(405, -1);
                         return;

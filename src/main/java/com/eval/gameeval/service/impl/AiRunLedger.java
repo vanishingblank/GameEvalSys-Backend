@@ -23,7 +23,7 @@ import java.time.temporal.ChronoUnit;
 @RequiredArgsConstructor
 @Transactional(propagation = Propagation.REQUIRES_NEW)
 public class AiRunLedger {
-    static final String PROMPT_VERSION = "rubric-v1";
+    static final String PROMPT_VERSION = "rubric-v2";
     static final String SCHEMA_VERSION = "rubric_draft_v1";
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private final AiGenerationMapper mapper;
