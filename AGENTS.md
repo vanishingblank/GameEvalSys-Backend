@@ -44,7 +44,7 @@ GameEvalSys Backend：评分平台后端，提供认证与会话、用户、项�
 - Apache POI 4.1.2（Excel 导出）、Hutool 5.8.22、ip2region 3.3.7（v4+v6 离线库）
 - Lombok 1.18.36、Jackson 2.18.13（`jsr310`；覆盖 Boot 3.2.12 托管的 2.15.4）
 - 依赖版本覆盖（G04-B 批 1a，2026-12-23）：Tomcat 10.1.63、MariaDB Connector/J 3.3.7、Netty 4.1.137.Final、Jackson 2.18.13；审计与后续桥接（Boot 3.5.16）/目标（Boot 4.2.1）批次见 [docs/dependencies/dependency-audit-2026-12-23.md](./docs/dependencies/dependency-audit-2026-12-23.md)
-- 测试：JUnit 5 / Spring Boot Test；JaCoCo 0.8.11（`verify` 阶段行覆盖率门禁 **30%（0.30，`LINE COVEREDRATIO`）**；2026-12-23 最终 `clean verify`（280 tests、85 个被分析类；Lombok `@Generated` 生成方法由 JaCoCo 过滤）实测行覆盖 66.0%（4,830/7,316）、指令覆盖 68.5%（21,646/31,623）、分支 50.8%、方法 82.0%；B01 基线行覆盖约 13% 时曾临时降至 10%；以 `pom.xml` 与 JaCoCo 报告为准）
+- 测试：JUnit 5 / Spring Boot Test；JaCoCo 0.8.11（`verify` 阶段行覆盖率门禁 **30%（0.30，`LINE COVEREDRATIO`）**；2026-12-23 最终 `clean verify`（280 tests、85 个被分析类；Lombok `@Generated` 生成方法由 JaCoCo 过滤）实测行覆盖 66.0%（4,830/7,316）、指令覆盖 68.5%（21,646/31,623）、分支 50.8%、方法 82.0%；2026-12-24 Issue #46 后 `clean verify` 285 tests，行覆盖 66.05%（4,833/7,317）、分支 50.82%、指令 68.46%；B01 基线行覆盖约 13% 时曾临时降至 10%；以 `pom.xml` 与 JaCoCo 报告为准）
 - OpenAPI 契约（F07-B #33）：springdoc 2.5.0（`springdoc.version`；swagger-core-jakarta 2.2.21 / swagger-ui 5.13.0；`commons-lang3.version=3.18.0` 覆盖传递依赖 GHSA-j288-q9x7-2f5v）；`OpenApiConfig` + `docs/api/openapi.json` 快照 + `OpenApiContractTest`（`clean verify` 自动校验，更新用 `./scripts/export-openapi.sh`）；文档路径仅 `ROLE_super_admin`，`OPENAPI_ENABLED=false` 时 404
 
 ## 3. 目录与包结构
@@ -198,6 +198,7 @@ APP_ADMIN_INIT_ENABLED=false APP_CACHE_SCHEDULER_ENABLED=false \
 
 **2026-12-23 最终验证（主工作树，Wave 3 合入后）**：
 - 隔离 `clean verify` → **Tests run: 280, Failures: 0, Errors: 0, Skipped: 0；All coverage checks have been met；BUILD SUCCESS**（演进：基线 57 → B02–B05 189 → Wave 3 280；Wave 3 新增：G06-B 39、F07-B 6、B08 46；日志 `.work/backend-verify-w3-final.log`）。
+- 2026-12-24 Issue #46（`fix/backend-b08-summary-lock`）验证：隔离 `clean verify` → **Tests run: 285, Failures: 0, Errors: 0, Skipped: 0；All coverage checks have been met；BUILD SUCCESS**（行覆盖 66.05% = 4,833/7,317，分支 50.82%，指令 68.46%；新增 `ProjectStatisticsSummaryRebuildContractTest` 3 项与 `AsyncRebuildConsistencyIntegrationTest` 2 项；日志 `/root/gameeval-sys/.work/pr-logs/followup-be-b08-verify.log`）。
 - 新装路径：以权威 schema 重置 `gameeval_test`（21 张表，Flyway `1 BASELINE` + `2 SQL`）后 `clean verify` 全过（189 tests 时复验；Wave 3 在同一新装库上全量通过）；后续上下文 Flyway 显示 `up to date`。
 - 依赖批 1a 后发现：`w3-stats` 修复了两处统计口径缺陷（`tinyint(1)`→Boolean 解析与恶意重算未刷新摘要），并新增 46 项统计/缓存一致性测试；`w3-obs` 新增 39 项请求 ID/可观测性测试；`w3-openapi` 新增 6 项契约测试。
 - 测试分组命令（需隔离库/Redis）：`-Dtest='AuthRbacMatrixIntegrationTest,AuthSessionRotationIntegrationTest,AuthCorsProxyAndLoggingIntegrationTest,ClientIpResolverTest,TokenAuthenticationFilterTest,SensitiveLogMaskingTest'` 等；评分测试位于 `scoring/` 与 `integration/scoring/`。
@@ -210,7 +211,7 @@ APP_ADMIN_INIT_ENABLED=false APP_CACHE_SCHEDULER_ENABLED=false \
 - 新增/修复业务逻辑必须配套测试：事务/回滚用故障注入或 mock 抛异常验证；并发用真实库唯一约束或并发测试验证；权限/越权用四角色矩阵与资源归属用例验证；缓存一致性验证命中/失效/空值/降级；序列化改动验证 Redis 读写往返。
 - 覆盖率门禁：`verify` 阶段 JaCoCo 行覆盖率（`LINE COVEREDRATIO`）**当前门禁 30%（0.30）**；2026-12-23 最终 `clean verify`（280 tests，85 个被分析类；Lombok `@Generated` 生成方法由 JaCoCo 过滤）实测**行覆盖 66.0%（4,830/7,316）、指令覆盖 68.5%（21,646/31,623）、分支 50.8%、方法 82.0%**；B01 基线行覆盖约 13% 时曾临时降至 10% 以解除阻塞。新增/修复代码必须附带测试，不得显著拉低行覆盖；调整门禁/覆盖率口径需在 CI/PR 中说明并以 `pom.xml` 与 JaCoCo 报告为准。
 - 测试失败时不得通过跳过/删除断言“变绿”；先定位是否为种子缺失、隔离配置或真实缺陷。不伪造测试输出；报告中给出实际命令、通过/失败数与失败原因。
-- 统计/一致性测试：`statistics/`（14 单元/契约）与 `integration/statistics/`（32 集成，ID 段 9300+，`statistics-fixtures*.sql` 清理）覆盖摘要/缓存/恶意规则/异步任务/故障注入；测试不得依赖固定睡眠（使用有界轮询）；并发摘要重建当前无互斥，偶发死锁作为已知问题记录（见 `docs/operations/statistics-consistency.md`）。
+- 统计/一致性测试：`statistics/`（23 单元/契约，含 Issue #46 新增 `ProjectStatisticsSummaryRebuildContractTest`）与 `integration/statistics/`（28 集成，ID 段 9300+，`statistics-fixtures*.sql` 清理）覆盖摘要/缓存/恶意规则/异步任务/故障注入与项目级串行化；测试不得依赖固定睡眠（使用有界轮询）；同项目摘要重建已通过项目行锁串行化（Issue #46 D4），并发重建测试要求 0 死锁牺牲者（`B08-ASYNC-03/04/05`），仍未修限制见 `docs/operations/statistics-consistency.md` §6.2。
 - 修改 `scripts/run-backend-tests.sh`、`deploy/test/`、`.github/workflows/ci.yml`、`pom.xml` 或测试配置属于基础设施变更，需与协调者对齐并附验证证据。
 
 ## 6. 文档与变更同步
@@ -255,7 +256,7 @@ APP_ADMIN_INIT_ENABLED=false APP_CACHE_SCHEDULER_ENABLED=false \
 - **B04 #29（已修复）**：并发控制——`project_group` 关联行 `FOR UPDATE` 行锁 + `selectByUniqueKeyForUpdate` 锁定读；首次插入命中唯一键 `DuplicateKeyException` 自动回退更新；无法自动处理时抛 `ScoringConflictException`（HTTP 200 + `code=409` + `retryable=true`，事务完整回滚）；不同用户/小组互不覆盖；并发/事务/幂等测试见 `scoring/`、`integration/scoring/`。
 - **B05 #30（已修复，审计矩阵见 [docs/security/rbac-matrix.md](./docs/security/rbac-matrix.md)）**：`SecurityConfig` 收紧（`/admin/menus/**` 仅 super_admin；`/users/**`、`/groups/**`、`/reviewer-groups/**`、`/statistics/**`、`GET /projects`、`POST/PUT /projects/**`、`/projects/*/end`、`/projects/*/statistics|export/**`、标准写接口/概览仅 admin/super；`PUT /users/me/password` 保持所有已认证角色可用）；`GET /projects/{id}` 归属校验（管理员或已分配 `project_scorer`）；`admin` 不可创建/改/删 `super_admin`、不可踢 `super_admin` 会话；`TokenAuthenticationFilter` 每请求 DB 校验启用/删除并以 DB 角色为准；`refresh` 校验 DB 用户/角色/tokenVersion、轮换并拉黑旧 access `jti`、重放撤销会话；`ClientIpResolver` 代理信任边界（`app.security.trusted-proxies`，默认回环+私网）；`LogAspect` + `SensitiveDataMasker` 日志脱敏，登录/刷新/登出移除 `@LogRecord`；CORS 预检启用；未知已认证路由统一 404 `ResponseVO`、未认证 `/actuator/**` 401；`SystemMonitorIntegrationTest` 修复 Redis DB 硬编码。
 - **G04-B #34（审计完成 + 批 1a 已实施）**：依赖审计报告 [docs/dependencies/dependency-audit-2026-12-23.md](./docs/dependencies/dependency-audit-2026-12-23.md)（OSV 122 公告、P0 清单、分批路线）；批 1a 已实施并验证（189 tests 全绿）：Boot 3.2.12 + Tomcat 10.1.63 + MariaDB 3.3.7 + Netty 4.1.137 + Jackson 2.18.13 + Lombok 1.18.36。残余风险：Boot 3.2/Spring 6.1 仍 EOL；BCrypt >72 字节截断（Security 6.2.8）、Jackson Redis default typing 公告、Tomcat 反代边界等仍需按报告批 1b/批 2 处置；未做漏洞 PoC。
-- **B08 #32（已完成，46 项测试）**：统计/异常标记/缓存一致性矩阵；修复 D0–D3（`tinyint(1)` 的 `is_malicious` 被 MariaDB JDBC 映射为 Boolean 导致摘要异常数恒 0/处理后均分未剔除异常样本；THRESHOLD/无离群/无评分分支未刷新摘要；恶意任务异步触发摘要重建导致 SUCCESS 不代表摘要完成）。新增 `docs/operations/statistics-consistency.md`。**未修**：同项目并发摘要重建无互斥/去重，可能死锁；摘要重建无独立任务状态/重试/手工 HTTP 入口。
+- **B08 #32（已完成，46 项测试；Issue #46 增至 51 项）**：统计/异常标记/缓存一致性矩阵；修复 D0–D3（`tinyint(1)` 的 `is_malicious` 被 MariaDB JDBC 映射为 Boolean 导致摘要异常数恒 0/处理后均分未剔除异常样本；THRESHOLD/无离群/无评分分支未刷新摘要；恶意任务异步触发摘要重建导致 SUCCESS 不代表摘要完成）。新增 `docs/operations/statistics-consistency.md`。**Issue #46 已修复**同项目摘要重建并发死锁（项目行 `SELECT ... FOR UPDATE` 串行化，D4）；**仍未修**：无任务去重、`rebuildProjectStatisticsSummaryAsync` 无重试（失败仅日志）、无独立任务状态/手工 HTTP 入口。
 - **F07-B #33（已完成，6 项测试）**：springdoc 2.5.0 + OpenAPI 3 契约快照 `docs/api/openapi.json`（63 paths/76 operations/146 schemas）+ `OpenApiContractTest`/`OpenApiDisabledTest` + `scripts/export-openapi.sh`；文档路径仅 super_admin，`OPENAPI_ENABLED` 控制；`commons-lang3` 覆盖 3.18.0。**未做**：错误响应/RBAC 逐操作建模、外部 validator、前端 TS 生成。
 - **G06-B #35（已完成，39 项测试）**：`RequestIdFilter`（`X-Request-Id` 校验/生成、MDC、响应头、清理）、CORS 暴露头、logback `[%X{requestId:-}]`、`docs/operations/observability.md`；核对并测试现有 DB/Redis 诊断（`/admin/monitor/health|datasource|redis`、`/actuator/health` 权限与脱敏）。**未做**：异步/调度/SSE 线程 MDC、结构化 JSON 日志、跨服务追踪、构建/Schema 版本结构化暴露、DB/Redis DOWN 故障注入。
 - **B07 #31（已完成）**：权威 Schema 与 Flyway 版本化迁移（`V1` 基线 + `V2` 旧部署升级；`deploy/shared/mariadb/01-schema.sql` 与 LXC 副本同步为 20 表 + 事件；历史脚本标记废弃；`check-schema-sync.sh` 已接入 CI）；详见 `docs/operations/database-migration.md`、`docs/adr/0002-schema-authority-and-migrations.md` 与 `deploy/shared/mariadb/README.md`。
@@ -269,7 +270,7 @@ APP_ADMIN_INIT_ENABLED=false APP_CACHE_SCHEDULER_ENABLED=false \
 - refresh 严格单次轮换（无宽限期）：多标签/并发刷新未串行化可能触发重登；前端以 `refreshPromise` 串行化。
 - `admin` 可查看/踢其他 `admin` 会话、可重置非 `super_admin` 用户密码（含其他 admin），仅禁止操作 `super_admin`；`admin` 仍可管理其他管理员账号（除删除/改角色/提权限制）。
 - 服务层直调残留：`ReviewerGroupServiceImpl` list/detail、`MenuServiceImpl.isAdmin`、`GroupServiceImpl.getAllGroups` 的旧角色判断在 HTTP 层已由 `SecurityConfig` 收紧，但直接调用服务层不受保护（纵深防御待改进）；`submissions` 未限制仅 `normal` 提交（评审/管理员也可提交，属既有行为）。
-- 统计摘要并发重建（B08 发现，未修）：同项目并发重建无互斥/去重，DELETE+INSERT 摘要表可触发 `DeadlockLoserDataAccessException`；`rebuildProjectStatisticsSummaryAsync` 无重试、失败仅日志；无摘要任务状态/手工重建入口；恶意任务重试可吸收瞬时死锁。
+- 统计摘要并发重建（B08 发现；Issue #46 已修复并发死锁）：同项目重建已由项目行 `SELECT ... FOR UPDATE` 串行化（`B08-ASYNC-03/04/05` 覆盖，0 死锁牺牲者）；**仍未修**：`rebuildProjectStatisticsSummaryAsync` 无重试（失败仅日志）、无摘要任务状态/手工重建入口、无任务去重；项目行锁期间同项目评分写入/项目编辑短暂等待。
 - 请求 ID 边界（G06-B）：仅 HTTP 请求线程有 MDC；`@Async`/调度/SSE 推送无 requestId；`/admin/monitor/logs` 不含 requestId；无文件 appender/跨服务 traceId；监控错误摘要可能含 DB 账号/主机（不含口令，仅 super_admin 可见）。
 - OpenAPI 边界（F07-B）：错误响应未逐接口建模、RBAC 角色未写入 operation、导出无响应体 schema、SSE 仅默认 schema；`OPENAPI_ENABLED` 默认开启（仅 super_admin 可访问），生产可按需关闭；未接外部 validator、未实测前端 TS 生成与真实反代/HTTPS。
 - 代理信任默认含私网段（适配 Docker/LXC nginx）；若后端端口被不可信内网直达，应通过 `APP_SECURITY_TRUSTED_PROXIES` 收窄；伪造头仅影响登录审计 IP/位置，不影响认证授权。
@@ -287,7 +288,7 @@ APP_ADMIN_INIT_ENABLED=false APP_CACHE_SCHEDULER_ENABLED=false \
 
 修改后：
 
-- [ ] 相关单元/集成测试通过（当前全量 `clean verify` 280 tests；覆盖率门禁 30% 行覆盖），并新增/更新覆盖本次变更的测试；给出实际命令与结果。
+- [ ] 相关单元/集成测试通过（当前全量 `clean verify` 285 tests；覆盖率门禁 30% 行覆盖），并新增/更新覆盖本次变更的测试；给出实际命令与结果。
 - [ ] 未破坏 API 兼容与 `ResponseVO`/HTTP 状态语义（含 `409 + retryable`、500 `retryable=false`）；权限/归属/会话撤销/代理信任/日志脱敏按 `docs/security/rbac-matrix.md` 覆盖；事务内不吞异常、缓存失效/预热同步；schema 变更走 B07 机制。
 - [ ] `git diff` 仅包含本任务范围；无 `.env`、`target/`、临时演练文件、真实凭据。
 - [ ] 已同步 `ARCHITECTURE.md`、`README.md`、部署 README、`docs/operations/` 或 ADR（按 §6 表格）。

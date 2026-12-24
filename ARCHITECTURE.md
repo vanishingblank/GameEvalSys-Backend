@@ -402,14 +402,14 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 - 非法请求（参数/归属/状态/评分集合/精度不合法）必须在任何写库操作之前完成校验，保证“非法请求零数据库变更”（B03 已落地；`submitScore` 校验段全部只读）。
 - 数据库约束是最终防线：唯一键（如 `scoring_record.uk_project_group_user`、`project_group.uk_project_group`、`project_scorer.uk_project_user`、`sys_user.uk_username_token`）与外键用于兜底并发/脏数据；`submitScore` 以 `project_group` 行锁 + `SELECT ... FOR UPDATE` 串行化，并把唯一键冲突/无法恢复的并发冲突转为 `ScoringConflictException`（`409 + retryable=true`）；其他 Service 的约束冲突仍需转为明确业务错误（B04 已落地评分路径）。
 - 事务提交后再触发外部副作用（异步任务、缓存清理等）使用 `TransactionSynchronizationManager.registerSynchronization(...afterCommit...)`；`ScoringRecordServiceImpl`（缓存清理、汇总重算、恶意标记重算）与 `ProjectServiceImpl`（恶意标记重算）已采用；评分路径的 `runAfterCommitSafely` 对各项副作用相互隔离（提交后失败仅记录日志）。非事务上下文则直接执行。
-- 自调用注意：`@Transactional`/`@Async` 依赖 Spring 代理，同类内部直接调用不会重新开启事务/异步。`ProjectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummaryAsync` 自身标注 `@Async + @Transactional`，内部调用 `rebuildProjectStatisticsSummary` 时依赖外层已开启的异步/事务上下文。
+- 自调用注意：`@Transactional`/`@Async` 依赖 Spring 代理，同类内部直接调用不会重新开启事务/异步。`ProjectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummaryAsync` 自身标注 `@Async + @Transactional`，内部调用 `rebuildProjectStatisticsSummary` 时依赖外层已开启的异步/事务上下文。Issue #46 起，`rebuildProjectStatisticsSummary` 在事务首位调用 `ProjectMapper.lockProjectByIdForUpdate`（项目行 `SELECT ... FOR UPDATE`）串行化同项目重建：`@Async` 位于最外层，异步线程事务持有项目锁至提交/回滚；恶意任务经注入代理同步调用进入独立事务；项目不存在/已逻辑删除时锁查询返回 `null` 并跳过重建。项目行锁期间同项目评分写入（外键校验需父行共享锁）与项目编辑会短暂等待，不同项目互不阻塞。
 
 ### 7.2 异步任务
 
 | 任务 | 入口 | 触发 | 重试/状态 | 失败影响与兜底 |
 |---|---|---|---|---|
 | 项目恶意标记重算 | `ProjectMaliciousRebuildTaskService.rebuildProjectMaliciousFlagsAsync`（`@Async`） | 评分提交/项目配置变更后 `afterCommit` | 最多 2 次尝试；每次尝试更新 Redis `project:malicious:rebuild:task:{projectId}` 为 `RUNNING`/`SUCCESS`/`FAILED`（TTL 600s）；成功后清项目统计缓存并触发统计汇总重建 | 失败只记录日志/任务状态；无持久化重试队列，进程重启丢失；兜底为再次提交/更新项目或调度/回填触发 |
-| 统计汇总重建 | `ProjectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummaryAsync`（`@Async` + `@Transactional`） | 评分提交 `afterCommit`（缓存清理后）/恶意重算后 `afterCommit` | 删除并重写 4 张汇总表；失败抛异常并记录日志 | 汇总表只是可重建派生数据；历史数据可在后续写入或启动回填/人工重建恢复 |
+| 统计汇总重建 | `ProjectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummaryAsync`（`@Async` + `@Transactional`） | 评分提交 `afterCommit`（缓存清理后）/恶意重试同步调用 | 先锁项目行（`SELECT ... FOR UPDATE`）串行化同项目重建，再删除并重写 4 张汇总表；失败抛异常并记录日志，无自动重试 | 汇总表只是可重建派生数据；历史数据可在后续写入或启动回填/人工重建恢复；同项目并发重建不再因 DELETE/INSERT 摘要表死锁（Issue #46） |
 | 统计汇总启动回填 | `ProjectStatisticsSummaryInitializer`（`ApplicationRunner`） | 启动时，四张汇总表全空才执行 | 逐项目调用同步 `rebuildProjectStatisticsSummary`；`app.statistics.summary.backfill.enabled` 默认 `true` | 已有任一汇总行则跳过（不覆盖）；如需全量重建应走明确运维/接口流程而非依赖启动回填 |
 
 - `@EnableAsync` 未自定义 `TaskExecutor`，使用 Spring Boot 默认异步执行器；`@EnableScheduling` 未自定义调度线程池，`CacheMaintenanceScheduler` 的两个 `@Scheduled(fixedDelayString=...)` 方法串行/默认调度执行，异常在方法内捕获记录，避免单个任务异常中断调度。

@@ -1,13 +1,15 @@
 package com.eval.gameeval.integration.statistics;
 
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.eval.gameeval.mapper.ProjectMapper;
 import com.eval.gameeval.models.VO.ProjectStatisticsVO;
 import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.models.VO.ScoringRecordVO;
 import com.eval.gameeval.models.entity.ProjectStatisticsProjectSummary;
+import jakarta.annotation.Resource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DeadlockLoserDataAccessException;
-import org.springframework.test.context.jdbc.Sql;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -19,10 +21,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * B08 真实异步重算与最终一致性集成测试（真实 MariaDB + Redis，<b>不</b>替换异步执行器）。
@@ -35,6 +39,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @DisplayName("B08 真实异步重算与最终一致性集成测试")
 class AsyncRebuildConsistencyIntegrationTest extends AbstractStatisticsIntegrationTest {
+
+    private static final String SUMMARY_REBUILD_LOGGER =
+            "com.eval.gameeval.service.impl.ProjectStatisticsSummaryRebuildService";
+    private static final String MALICIOUS_TASK_LOGGER =
+            "com.eval.gameeval.service.impl.ProjectMaliciousRebuildTaskService";
+
+    @Resource
+    private ProjectMapper projectMapper;
 
     @Test
     @DisplayName("B08-ASYNC-01: THRESHOLD 写路径 → 缓存提交时同步失效，摘要由后台线程最终刷新（实测窗口记录）")
@@ -86,6 +98,8 @@ class AsyncRebuildConsistencyIntegrationTest extends AbstractStatisticsIntegrati
     @Test
     @DisplayName("B08-ASYNC-02: AUTO 写路径 → 后台恶意标记重算 + 摘要重算最终收敛，任务状态 SUCCESS 且标志/摘要一致")
     void autoWriteShouldEventuallyConvergeFlagsSummaryAndTaskStatus() {
+        ListAppender<ILoggingEvent> taskLogs = attachLog(MALICIOUS_TASK_LOGGER);
+        ListAppender<ILoggingEvent> summaryLogs = attachLog(SUMMARY_REBUILD_LOGGER);
         // 组 9314：前 3 条 20.00（逐步提交并等待上一步异步重算收敛），第 4 条 5.00 触发 AUTO 离群
         for (long scorer : new long[]{USER_1, USER_2, USER_3}) {
             ResponseVO<ScoringRecordVO> high = submitScore(PROJECT_AUTO, GROUP_EMPTY, scorer, "6.00", "12.00", "2.00");
@@ -151,11 +165,12 @@ class AsyncRebuildConsistencyIntegrationTest extends AbstractStatisticsIntegrati
         assertThat(status.get("status")).isEqualTo("SUCCESS");
         assertThat(status.get("message")).isEqualTo("项目恶意标记重算完成");
         // AUTO 写路径会同时触发“评分 afterCommit 统计异步重建”与“恶意任务同步摘要重建”；
-        // 同项目并发 DELETE+INSERT 摘要行可能触发 MariaDB 死锁，由恶意任务重试吸收（最多 2 次尝试）。
-        // 因此 retryCount 为 1（无冲突）或 2（第 1 次死锁后重试成功）；SUCCESS 仍表示标记与摘要均已刷新。
+        // Issue #46 修复后同项目摘要重建经项目行锁串行化（见 docs/operations/statistics-consistency.md §6.1 D4），
+        // 不再发生 DELETE+INSERT 摘要表死锁，恶意任务首次尝试即成功（retryCount=1）。
+        // 若此处出现 retryCount=2，说明串行化回归或发生了其他瞬态冲突，测试应失败而非放行。
         int retryCount = ((Number) status.get("retryCount")).intValue();
-        assertThat(retryCount).as("AUTO 写路径并发重建冲突应由任务重试吸收（retryCount ∈ {1,2}）").isBetween(1, 2);
-        assertThat(status.get("status")).as("重试后任务状态仍须为 SUCCESS（标记与摘要均已刷新）").isEqualTo("SUCCESS");
+        assertThat(retryCount).as("摘要重建已项目级串行化，AUTO 任务应首次尝试成功（retryCount=1）").isEqualTo(1);
+        assertThat(status.get("status")).as("任务状态 SUCCESS 表示标记与摘要均已刷新").isEqualTo("SUCCESS");
         assertThat(taskStatusTtlSeconds(PROJECT_AUTO)).isBetween(1L, 600L);
 
         // 第 5 名评委提交 19.00（边界）：清空任务键后观察新任务生命周期
@@ -179,27 +194,34 @@ class AsyncRebuildConsistencyIntegrationTest extends AbstractStatisticsIntegrati
         });
         assertThat(countMalicious(PROJECT_AUTO, GROUP_EMPTY)).as("组 9314 仅 u4=5.00 为恶意").isEqualTo(1);
         assertSummaryMatchesOracle(PROJECT_AUTO);
+        assertThat(taskStatus(PROJECT_AUTO).get("retryCount")).as("边界提交后的 AUTO 任务同样应首次尝试成功")
+                .isEqualTo(1);
+        assertThat(logLines(taskLogs)).as("摘要重建串行化后恶意任务不应触发重试（无“准备重试”WARN）")
+                .noneMatch(line -> line.contains("准备重试"));
+        assertThat(logLines(summaryLogs)).as("后台摘要重建不应出现失败日志")
+                .noneMatch(line -> line.contains("项目统计汇总重建失败"));
 
         System.out.printf("[B08-ASYNC-02] 第 4 条提交返回→任务 SUCCESS 且摘要/标志收敛 实测窗口=%dms%n", taskWindowMs);
     }
 
     @Test
-    @DisplayName("B08-ASYNC-03: 并发重复触发重算 → 无任务去重/互斥（每次均执行），直接摘要重建允许死锁牺牲者，最终摘要与标志收敛、无重复行")
+    @DisplayName("B08-ASYNC-03: 并发重复触发重算 → 摘要重建项目级串行化（无死锁牺牲者），触发无任务去重但最终收敛、无重复行")
     void concurrentRebuildTriggersShouldConvergeWithoutDuplicateRows() throws Exception {
-        // 1) 并发直接调用统计汇总重建（同项目 4 线程 × 2 轮；真实事务）
-        //    已知限制（见 docs/operations/statistics-consistency.md §6.2）：同项目并发摘要重建无去重/互斥，
-        //    多个事务同时 DELETE+INSERT 摘要行可触发 MariaDB 死锁；直接调用无重试，会向调用方抛出
-        //    DeadlockLoserDataAccessException。此处不掩盖该缺陷：仅允许死锁牺牲者异常，
-        //    并要求每轮至少一次重建成功提交、全部调用结束后摘要与 oracle 一致且无重复/残留行。
+        ListAppender<ILoggingEvent> taskLogs = attachLog(MALICIOUS_TASK_LOGGER);
+        ListAppender<ILoggingEvent> summaryLogs = attachLog(SUMMARY_REBUILD_LOGGER);
+
+        // 1) 并发直接调用统计汇总重建（同项目 4 线程 × 3 轮 = 12 次；真实事务）
+        //    修复前（§6.2 历史记录）：同项目并发 DELETE+INSERT 摘要表可触发 MariaDB 死锁；
+        //    修复后（§6.1 D4）：重建事务首条 SQL 对项目行 SELECT ... FOR UPDATE 串行化，同项目重建逐个执行。
+        //    此处不再允许任何“死锁牺牲者”或异常：12 次调用必须全部成功提交，否则视为串行化回归。
         projectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummary(PROJECT_THRESHOLD);
         int threads = 4;
+        int rounds = 3;
         ExecutorService pool = Executors.newFixedThreadPool(threads);
-        List<Throwable> deadlockLosers = Collections.synchronizedList(new ArrayList<>());
-        List<Throwable> unexpectedErrors = Collections.synchronizedList(new ArrayList<>());
+        List<Throwable> errors = Collections.synchronizedList(new ArrayList<>());
         AtomicInteger committedRebuilds = new AtomicInteger();
         try {
-            for (int round = 0; round < 2; round++) {
-                AtomicInteger roundCommitted = new AtomicInteger();
+            for (int round = 0; round < rounds; round++) {
                 CountDownLatch ready = new CountDownLatch(threads);
                 CountDownLatch go = new CountDownLatch(1);
                 List<Future<?>> futures = new ArrayList<>();
@@ -210,13 +232,8 @@ class AsyncRebuildConsistencyIntegrationTest extends AbstractStatisticsIntegrati
                             go.await(5, TimeUnit.SECONDS);
                             projectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummary(PROJECT_THRESHOLD);
                             committedRebuilds.incrementAndGet();
-                            roundCommitted.incrementAndGet();
                         } catch (Throwable t) {
-                            if (isDeadlockLoser(t)) {
-                                deadlockLosers.add(t);
-                            } else {
-                                unexpectedErrors.add(t);
-                            }
+                            errors.add(t);
                         }
                     }));
                 }
@@ -225,23 +242,22 @@ class AsyncRebuildConsistencyIntegrationTest extends AbstractStatisticsIntegrati
                 for (Future<?> future : futures) {
                     future.get(30, TimeUnit.SECONDS);
                 }
-                assertThat(roundCommitted.get())
-                        .as("第 %d 轮并发摘要重建至少应有 1 个事务成功提交（其余死锁牺牲者回滚）", round + 1)
-                        .isGreaterThanOrEqualTo(1);
             }
         } finally {
             pool.shutdownNow();
         }
 
-        // 全部并发调用结束（成功提交或死锁回滚均已完成）后：
-        // 仅允许死锁牺牲者异常；摘要与 oracle 一致、行数无重复/残留（1 项目 + 3 小组 + 3 指标 + 2 评委）
-        assertThat(unexpectedErrors)
-                .as("并发统计汇总重建仅允许死锁牺牲者异常，不得出现其他未处理异常: %s", unexpectedErrors).isEmpty();
+        // 全部并发调用结束后：零异常、全部提交；摘要与 oracle 一致、行数无重复/残留（1 项目 + 3 小组 + 3 指标 + 2 评委）
+        assertThat(errors)
+                .as("摘要重建已项目级串行化，并发直接重建不得出现死锁牺牲者或其他异常: %s", errors).isEmpty();
+        assertThat(committedRebuilds.get())
+                .as("4 线程 × %d 轮 = %d 次并发重建应全部成功提交", rounds, threads * rounds)
+                .isEqualTo(threads * rounds);
         assertSummaryMatchesOracle(PROJECT_THRESHOLD);
         assertThat(summaryRowCount(PROJECT_THRESHOLD))
                 .as("1 项目 + 3 小组 + 3 指标 + 2 评委 = 9 行，无重复/残留").isEqualTo(9);
-        System.out.printf("[B08-ASYNC-03] 8 次并发直接摘要重建：成功提交 %d 次、死锁牺牲者 %d 次，最终摘要与 oracle 一致且无重复行%n",
-                committedRebuilds.get(), deadlockLosers.size());
+        System.out.printf("[B08-ASYNC-03] %d 次并发直接摘要重建全部成功提交（项目行锁串行化），死锁/异常 0 次，最终摘要与 oracle 一致且无重复行%n",
+                committedRebuilds.get());
 
         // 2) 并发触发恶意标记重算（AUTO，4 线程同时触发；每次均执行，无去重/互斥）
         AtomicInteger triggerCount = new AtomicInteger();
@@ -293,29 +309,153 @@ class AsyncRebuildConsistencyIntegrationTest extends AbstractStatisticsIntegrati
         assertThat(summaryRowCount(PROJECT_AUTO)).as("1 项目 + 2 小组 + 3 指标 + 4 评委 = 10 行，无重复").isEqualTo(10);
         Map<String, Object> status = taskStatus(PROJECT_AUTO);
         assertThat(status.get("status")).isEqualTo("SUCCESS");
-        // 已知并发限制（未修，见 docs/operations/statistics-consistency.md）：同一项目并发重算未做去重/互斥，
-        // 多个事务同时 DELETE+INSERT 摘要行可触发 MariaDB 死锁（DeadlockLoserDataAccessException）；
-        // 恶意标记任务的重试（最多 2 次尝试）会吸收该瞬时冲突并最终成功，因此 retryCount 为 1 或 2。
+        // 修复后同项目摘要重建串行化，并发 AUTO 任务不再因摘要表 DELETE/INSERT 死锁消耗重试；
+        // 任务仍保留 2 次尝试以吸收其他瞬态 DB 冲突（§4.2），但本用例要求首次尝试全部成功：
+        // 即最终状态 retryCount=1 且任务日志中不出现“准备重试”WARN（避免最后写入者掩盖其他任务的真实重试）。
         int retryCount = ((Number) status.get("retryCount")).intValue();
-        assertThat(retryCount).as("并发冲突应由任务重试吸收（retryCount ∈ {1,2}）").isBetween(1, 2);
-        System.out.printf("[B08-ASYNC-03] 4 次并发 AUTO 重算最终收敛，最后一次任务 retryCount=%d（并发死锁由重试吸收）%n", retryCount);
+        assertThat(retryCount).as("并发 AUTO 任务摘要重建已串行化，应首次尝试成功（retryCount=1）").isEqualTo(1);
+        assertThat(logLines(taskLogs)).as("并发 AUTO 任务不得因摘要重建冲突触发重试（无“准备重试”WARN）")
+                .noneMatch(line -> line.contains("准备重试"));
+        assertThat(logLines(summaryLogs)).as("并发摘要重建不应出现失败日志")
+                .noneMatch(line -> line.contains("项目统计汇总重建失败"));
+        System.out.printf("[B08-ASYNC-03] 4 次并发 AUTO 重算最终收敛，最后一次任务 retryCount=%d（无摘要死锁重试）%n", retryCount);
+    }
+
+    @Test
+    @DisplayName("B08-ASYNC-04: 项目行锁串行化证据 → 持有项目行锁期间并发重建进入 LOCK WAIT 并阻塞，释放后全部完成、无重复行")
+    void concurrentRebuildsShouldBlockOnProjectRowLockAndSerialize() throws Exception {
+        clearSummaryRows(PROJECT_THRESHOLD);
+        int rebuildThreads = 2;
+        ExecutorService pool = Executors.newFixedThreadPool(rebuildThreads);
+        List<Future<?>> futures = new ArrayList<>();
+        List<Throwable> errors = Collections.synchronizedList(new ArrayList<>());
+        try {
+            transactionTemplate.executeWithoutResult(txStatus -> {
+                Long locked = projectMapper.lockProjectByIdForUpdate(PROJECT_THRESHOLD);
+                assertThat(locked).as("主线程应取得项目行排他锁").isEqualTo(PROJECT_THRESHOLD);
+                CountDownLatch started = new CountDownLatch(rebuildThreads);
+                for (int i = 0; i < rebuildThreads; i++) {
+                    futures.add(pool.submit(() -> {
+                        started.countDown();
+                        try {
+                            projectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummary(PROJECT_THRESHOLD);
+                        } catch (Throwable t) {
+                            errors.add(t);
+                        }
+                    }));
+                }
+                awaitLatch(started, "并发重建线程已启动", 5_000L);
+                // 确定性证据：主线程持有项目行锁期间，两个重建线程均无法完成（阻塞在重建首条 SQL
+                // SELECT ... FOR UPDATE 上）；若不先获取项目行锁，重建在 ~100ms 内即会完成，此断言会失败。
+                for (Future<?> future : futures) {
+                    assertThatThrownBy(() -> future.get(800, TimeUnit.MILLISECONDS))
+                            .as("持有项目行锁期间并发重建不得完成（必须先等待项目行锁）")
+                            .isInstanceOf(TimeoutException.class);
+                }
+            });
+            for (Future<?> future : futures) {
+                future.get(20, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(errors).as("释放项目行锁后并发重建应全部成功，无死锁/异常: %s", errors).isEmpty();
+        assertSummaryMatchesOracle(PROJECT_THRESHOLD);
+        assertThat(summaryRowCount(PROJECT_THRESHOLD))
+                .as("1 项目 + 3 小组 + 3 指标 + 2 评委 = 9 行，无重复/残留").isEqualTo(9);
+        System.out.printf("[B08-ASYNC-04] 持有项目行锁期间 %d 个重建线程均阻塞（bounded wait 超时未完成）；释放后全部完成，摘要与 oracle 一致且无重复行%n",
+                rebuildThreads);
+    }
+
+    @Test
+    @DisplayName("B08-ASYNC-05: 并发写 + 重建交错 → 写提交与直接重建竞争项目行锁，无死锁/异常，最终摘要包含全部新评分且与 oracle 一致")
+    void concurrentWritesAndRebuildsShouldConvergeToOracleWithoutDeadlock() throws Exception {
+        // 起始摘要 6 样本；随后 3 名评委向空小组 9314 并发新增评分（各 16.00），同时 2 个线程并发直接重建
+        projectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummary(PROJECT_THRESHOLD);
+        assertThat(summaryMapper.selectProjectSummaryByProjectId(PROJECT_THRESHOLD).getSampleSize()).isEqualTo(6);
+
+        long[] scorers = {USER_2, USER_3, STATS_SCORER};
+        int rebuildThreads = 2;
+        int totalTasks = scorers.length + rebuildThreads;
+        ExecutorService pool = Executors.newFixedThreadPool(totalTasks);
+        List<Future<?>> futures = new ArrayList<>();
+        List<Throwable> errors = Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch ready = new CountDownLatch(totalTasks);
+        CountDownLatch go = new CountDownLatch(1);
+        try {
+            for (long scorer : scorers) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    try {
+                        go.await(10, TimeUnit.SECONDS);
+                        ResponseVO<ScoringRecordVO> response = submitScore(
+                                PROJECT_THRESHOLD, GROUP_EMPTY, scorer, "5.00", "10.00", "1.00");
+                        assertThat(response.getCode()).isEqualTo(200);
+                        assertThat(response.getData().getTotalScore()).isEqualByComparingTo("16.00");
+                        assertThat(response.getData().getIsMalicious()).isZero();
+                    } catch (Throwable t) {
+                        errors.add(t);
+                    }
+                }));
+            }
+            for (int i = 0; i < rebuildThreads; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    try {
+                        go.await(10, TimeUnit.SECONDS);
+                        projectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummary(PROJECT_THRESHOLD);
+                    } catch (Throwable t) {
+                        errors.add(t);
+                    }
+                }));
+            }
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            for (Future<?> future : futures) {
+                future.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(errors).as("并发写 + 重建交错不得出现死锁/未处理异常: %s", errors).isEmpty();
+        assertThat(countRecords(PROJECT_THRESHOLD)).as("6 条既有记录 + 3 条并发新增 = 9 条").isEqualTo(9);
+        // 写路径 afterCommit 触发的异步重建与直接重建均经项目行锁串行化；等待摘要收敛为 9 样本（11 行）
+        awaitUntil("并发写后摘要收敛为 9 样本且与 oracle 一致", 20_000L, () -> {
+            ProjectStatisticsProjectSummary summary = summaryMapper.selectProjectSummaryByProjectId(PROJECT_THRESHOLD);
+            return summary != null && summary.getSampleSize() == 9 && summary.getAbnormalCount() == 3
+                    && summaryRowCount(PROJECT_THRESHOLD) == 11;
+        });
+        awaitStable("并发写后摘要最终稳定", 10_000L, () -> {
+            ProjectStatisticsProjectSummary summary = summaryMapper.selectProjectSummaryByProjectId(PROJECT_THRESHOLD);
+            return summary != null && summary.getSampleSize() == 9
+                    && countRecords(PROJECT_THRESHOLD) == 9
+                    && summaryRowCount(PROJECT_THRESHOLD) == 11;
+        });
+        assertSummaryMatchesOracle(PROJECT_THRESHOLD);
+        assertThat(summaryRowCount(PROJECT_THRESHOLD))
+                .as("1 项目 + 4 小组 + 3 指标 + 3 评委 = 11 行，无重复/残留").isEqualTo(11);
+        // 新增 3 条均为 16.00（THRESHOLD [6.00,24.00] 内，非恶意）：异常仍 3 条、有效样本 6 条
+        ProjectStatisticsProjectSummary summary = summaryMapper.selectProjectSummaryByProjectId(PROJECT_THRESHOLD);
+        assertThat(summary.getAbnormalCount()).isEqualTo(3);
+        assertThat(summary.getValidSampleSize()).isEqualTo(6);
+        // 原始总分 124 + 3×16 = 172，均值 19.111111 → 19.11
+        assertThat(summary.getRawAverageScore()).isEqualByComparingTo("19.11");
+        System.out.printf("[B08-ASYNC-05] 3 次并发评分提交 + 2 次并发直接重建交错执行：无异常，最终 9 样本 / 3 异常 / 11 摘要行，与 oracle 一致%n");
     }
 
     // ===================== 轮询辅助 =====================
 
     /**
-     * 是否为 MariaDB 并发死锁导致的“牺牲者”异常（可沿 cause 链匹配）。
-     * 直接摘要重建无重试，已知会抛出该瞬时异常；其他异常一律视为失败，避免掩盖真实缺陷。
+     * 等待 CountDownLatch 在限定时间内归零（供事务回调等不能抛出受检异常的 lambda 使用）。
      */
-    private boolean isDeadlockLoser(Throwable throwable) {
-        Throwable current = throwable;
-        while (current != null) {
-            if (current instanceof DeadlockLoserDataAccessException) {
-                return true;
-            }
-            current = current.getCause();
+    private void awaitLatch(CountDownLatch latch, String description, long timeoutMs) {
+        try {
+            assertThat(latch.await(timeoutMs, TimeUnit.MILLISECONDS)).as(description).isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("等待被中断: " + description, e);
         }
-        return false;
     }
 
     /**
