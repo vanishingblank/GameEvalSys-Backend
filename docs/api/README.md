@@ -4,6 +4,12 @@ F07-B（Issue #33）建立的可重复生成 API 契约与 CI 校验机制。本
 
 ## 1. 契约与产物
 
+项目创建结果、项目详情与列表、小组、评分记录（含明细）及用户批量查询中的长整型 ID 均以十进制字符串返回。客户端使用字符串比较和传参，避免相邻大整数合并。数值分数和分页字段保持原类型。
+
+管理员编辑项目时使用 `GET /projects/{projectId}/groups?management=true` 获取全部作品组。个人评分使用默认视图，兼任管理员也须排除本组。
+
+管理员读写 `/projects/{projectId}/peer-roster`。GET 返回 `enabled`、`editable`、字符串 `revision`（未启用为 `"0"`）、作品组和项目评分人。PUT 携带原版本、读取时的全部作品组 ID 数组 `groupIds` 和完整 `members`，每项为 `{userId,groupId,reviewOnly}`。分组时传项目内组 ID 和 false，仅评审时传 null 和 true。成员的 `available=false` 表示账号已停用或删除。此时不可启用，缺失分配、重复或额外成员也均拒绝。业务码 409 时请重新读取当前版本及可编辑状态。
+
 | 产物 | 路径 | 说明 |
 |---|---|---|
 | OpenAPI 3 契约快照 | [`docs/api/openapi.json`](./openapi.json) | 由 springdoc 从真实 Controller / DTO / VO 自动生成并规范化；**已纳入版本控制，禁止手工编辑** |
@@ -13,7 +19,7 @@ F07-B（Issue #33）建立的可重复生成 API 契约与 CI 校验机制。本
 | 运行时代码 | `src/main/java/com/eval/gameeval/config/OpenApiConfig.java` | API 元信息、`bearerAuth` 安全方案、移除环境相关 servers |
 | 运行时端点 | `GET /v3/api-docs`（JSON）、`/v3/api-docs.yaml`、`/swagger-ui.html` | 仅 `ROLE_super_admin` 可访问；可整体关闭 |
 
-契约覆盖全部 14 个 Controller 的业务映射（`OpenApiContractTest` 动态遍历 `RequestMappingHandlerMapping`，断言每个路径与 HTTP 方法都出现在契约中）。首批重点：Auth、User、Project、Scoring Standard、Scoring Record、Statistics（平台/项目统计与导出）。
+契约覆盖全部 Controller 的业务映射（`OpenApiContractTest` 动态遍历 `RequestMappingHandlerMapping`，断言每个路径与 HTTP 方法都出现在契约中）。首批重点：Auth、User、Project、Scoring Standard、Scoring Record、Statistics（平台/项目统计与导出）。
 
 ## 2. 依赖选型与生成机制
 

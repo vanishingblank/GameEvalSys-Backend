@@ -14,6 +14,9 @@ import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.security.CurrentUserContext;
 import com.eval.gameeval.service.IGroupService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
@@ -60,6 +63,8 @@ public class GroupController {
      * 将小组加入项目
      */
     @PostMapping("/{groupId}/add-to-project")
+    @Parameter(name = "groupId", in = ParameterIn.PATH, required = true,
+            schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$"))
     @LogRecord(value = "将小组加入项目", module = "Group")
     public ResponseEntity<ResponseVO<GroupVO>> addGroupToProject(@Valid @RequestBody GroupAddToProjectDTO request) {
         Long currentUserId = currentUserContext.getCurrentUserId();
@@ -73,7 +78,7 @@ public class GroupController {
     @PutMapping("/{groupId}")
     @LogRecord(value = "编辑小组", module = "Group")
     public ResponseEntity<ResponseVO<GroupVO>> updateGroup(
-            @PathVariable Long groupId,
+            @Parameter(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$")) @PathVariable Long groupId,
             @Valid @RequestBody GroupUpdateDTO request) {
 
         // 确保groupId一致

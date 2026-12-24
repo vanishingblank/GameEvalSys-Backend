@@ -1,6 +1,9 @@
 package com.eval.gameeval.models.VO;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -20,6 +23,8 @@ public class GroupVO implements Serializable {
     /**
      * 小组ID（来自project_group_info）
      */
+    @JsonSerialize(using = ToStringSerializer.class)
+    @Schema(type = "string", pattern = "^[1-9][0-9]*$")
     private Long id;
 
     /**
@@ -35,11 +40,15 @@ public class GroupVO implements Serializable {
     /**
      * 项目ID
      */
+    @JsonSerialize(using = ToStringSerializer.class)
+    @Schema(type = "string", pattern = "^[1-9][0-9]*$")
     private Long projectId;
 
     /**
      * 关联ID（来自project_group）
      */
+    @JsonSerialize(using = ToStringSerializer.class)
+    @Schema(type = "string", pattern = "^[1-9][0-9]*$")
     private Long relationId;
 
     /**

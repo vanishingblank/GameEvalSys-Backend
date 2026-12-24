@@ -53,9 +53,9 @@ mariadb -uroot -p -e "SELECT @@version, @@event_scheduler, @@character_set_serve
   mariadb -uroot -p < ct-mariadb/01-schema.sql
   ```
   脚本会创建 `gameeval` 库、表、索引/外键、菜单种子与事件 `update_project_status`（`--events`/迁移均要求事件被创建；账号需具备 `gameeval.*` 上 DDL 与 `EVENT` 权限，**不需要 SUPER**）。脚本不执行 `SET GLOBAL`；事件调度器按 §2.1 通过配置文件 `event_scheduler=ON` 开启。
-- **B07（#31）迁移机制与启动行为**：后端引入 Flyway 11.8.2，`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`baseline-on-migrate=true`、`baseline-version=1`。当前迁移链为 V1–V5，文件位于 `src/main/resources/db/migration/`。两条初始化路径如下。
-  - **路径 A（沿用当前手工导入）**：先执行 `mariadb -uroot -p < ct-mariadb/01-schema.sql` 建好权威结构，再启动后端；Flyway 检测到非空 schema 后记录基线 V1，并执行幂等的 V2–V5。
-  - **路径 B（空库交由 Flyway）**：只创建 `gameeval` 库（`utf8mb4`/`utf8mb4_unicode_ci`）并授权，启动后端时由 Flyway 依次执行 V1–V5；应用（迁移）账号需具备 DDL 与 `EVENT` 权限。
+- **B07（#31）迁移机制与启动行为**：后端引入 Flyway 11.8.2，`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`baseline-on-migrate=true`、`baseline-version=1`。当前迁移链为 V1–V6，文件位于 `src/main/resources/db/migration/`。两条初始化路径如下。
+  - **路径 A（沿用当前手工导入）**：先执行 `mariadb -uroot -p < ct-mariadb/01-schema.sql` 建好权威结构，再启动后端；Flyway 检测到非空 schema 后记录基线 V1，并执行幂等的 V2–V6。
+  - **路径 B（空库交由 Flyway）**：只创建 `gameeval` 库（`utf8mb4`/`utf8mb4_unicode_ci`）并授权，启动后端时由 Flyway 依次执行 V1–V6；应用（迁移）账号需具备 DDL 与 `EVENT` 权限。
   - 升级既有旧库：先备份，再启动新版后端（或按迁移文档执行），Flyway 按版本执行增量；升级步骤、失败恢复与验证记录以 `docs/operations/database-migration.md` 与 `ct-mariadb/README.md` 为准。`FLYWAY_ENABLED=false` 仅排障/特殊迁移使用，正常发布保持 `true`。
 - `ct-mariadb/01-schema.sql` 与 `../shared/mariadb/01-schema.sql` 必须保持一致（修改时同步，B07 会校验）；历史脚本 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`devDataTransfer/*.sql` 不再作为新环境初始化来源。
 
@@ -71,7 +71,7 @@ mariadb -uroot -p -e "
   SELECT @@event_scheduler;"
 ```
 
-预期：仅导入 schema 尚未启动应用时 `tables_in_gameeval=24`；后端启动后为 **25**（24 张业务表及 `flyway_schema_history`，历史表含 V1 与 V2–V5 成功记录）；事件存在且 `@@event_scheduler=1`。
+预期：仅导入 schema 尚未启动应用时 `tables_in_gameeval=26`；后端启动后为 **27**（26 张业务表及 `flyway_schema_history`，历史表含 V1 与 V2–V6 成功记录）；事件存在且 `@@event_scheduler=1`。
 
 ### 2.3 应用账号（最小权限）
 
@@ -244,7 +244,7 @@ docker run --rm --network host redis:7-alpine redis-cli -h 10.10.10.12 -a '<stro
 - **安全基线（B05，详见 [docs/security/rbac-matrix.md](../../docs/security/rbac-matrix.md)）**：`APP_CORS_ALLOWED_ORIGINS` 禁止 `*`；`APP_SECURITY_TRUSTED_PROXIES` 默认回环+私网，仅可信代理的 `X-Forwarded-For`/`X-Real-IP` 生效（后端被不可信内网直达时收窄为 nginx 地址）；`/admin/menus/**`、`/admin/monitor/**`、`/actuator/**` 仅 `super_admin`；`admin` 不可操作 `super_admin` 账号/会话；refresh 严格单次轮换（前端串行化）；仅 `/admin/monitor/stream` 接受 `?accessToken=`（代理访问日志脱敏）；`JWT_SECRET`/`FILE_RECEIPT_SECRET` 生产必须覆盖占位值。
 - **已知问题/接受风险（未修复）**：`endProject`/状态纠偏 `end_date` 冲突、登录/刷新无限流、CORS `*`、SSE 查询参数令牌、严格 refresh 并发重登、服务层直调残留、非 `normal` 提交等，完整清单见 rbac-matrix §10–§11。
 
-- **B07（#31）**：`ct-mariadb/01-schema.sql` 已与 `shared/mariadb/01-schema.sql` 保持一致（24 张业务表及事件）；Flyway 默认在应用启动时运行，初始化/升级步骤、失败恢复与账号权限以 `docs/operations/database-migration.md` 与 `ct-mariadb/README.md` 为准；如有差异以 B07 操作文档/ADR-0002 为准。
+- **B07（#31）**：`ct-mariadb/01-schema.sql` 已与 `shared/mariadb/01-schema.sql` 保持一致（26 张业务表及事件）；Flyway 默认在应用启动时运行，初始化/升级步骤、失败恢复与账号权限以 `docs/operations/database-migration.md` 与 `ct-mariadb/README.md` 为准；如有差异以 B07 操作文档/ADR-0002 为准。
 - 2026-12-23 验证：以 `.env.example` 副本作为临时 env 执行
   `docker compose --env-file <tmp> -f deploy/lxc-multi-ct/ct-backend/docker-compose.yml config` → 配置校验通过（0 warning，YAML 有效，`version` 字段已移除）；渲染结果显示 backend 环境已注入 `FLYWAY_ENABLED`、`APP_CACHE_*`、`APP_CORS_ALLOWED_ORIGINS`、`APP_SECURITY_TRUSTED_PROXIES`（`127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16`）、`APP_TIME_ZONE`、`FILE_RECEIPT_SECRET/ISSUER/AUDIENCE`、`APP_STATISTICS_SUMMARY_BACKFILL_ENABLED`、`JWT_*`、`AUTH_REFRESH_COOKIE_*`、`DB_*`、`REDIS_*`、`APP_ADMIN_INIT_*`。**未启动生产容器，也未在 LXC 上实测**；CT-DB/CT-REDIS 步骤需在预生产验证后用于生产。
 - 当前 `ct-backend/.env.example` 中 `IP2REGION_XDB_PATHS` 已定义；`ct-backend/docker-compose.yml` 无 `env_file`，`.env` 仅作 Compose 变量插值，未在 `environment` 列出的变量不会进入容器。

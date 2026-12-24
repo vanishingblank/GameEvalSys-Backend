@@ -255,6 +255,10 @@ GET /auth/sessions/me → 当前用户的会话列表（含在线判定/最近�
 
 ### 4.4 项目、归属校验与统计重算
 
+学生互评独立于评审团。项目创建时仍保存评分人集合 `project_scorer`。管理员确认完整分配后才创建 `project_peer_roster` 和 `project_peer_member`。至少两个作品组和一名评分人。启用后禁止增删作品组和评分人，仍可在首份交分前重新分配。保存名单持项目排他锁并校验版本和首份记录，交分持共享锁并按当前授权校验本组。相同组集合的项目编辑跳过删除重建，避免级联删除历史评分。
+
+个人任务按 `ScoringScope` 过滤。普通项目及仅评审者可评全部组，有归属者排除本组，缺失有效分配则拒绝。管理员读取项目管理视图。评分仍按项目、目标组和用户唯一，不改变统计公式。
+
 - `POST /projects` / `PUT /projects/{id}` → `ProjectServiceImpl`：校验打分标准、时间、创建人/管理员权限、提交配置与恶意规则配置；写项目与小组/评分用户关联；清理相关缓存；当恶意规则变化或项目更新需要时，注册 `afterCommit` 触发 `ProjectMaliciousRebuildTaskService`（异步重算恶意标记与汇总）。
 - `GET /projects/{id}` → `ProjectServiceImpl.getProjectDetail` **归属校验（B05）**：`super_admin`/`admin` 可看任意项目；其他角色必须有该项目的 `project_scorer` 记录，否则返回业务 403（先归属校验，再做缓存/存在性判断，非管理员对不存在项目同样 403）。`GET /projects`、`GET /projects/overview`、`POST/PUT /projects/**`、`POST /projects/*/end`、`/projects/*/statistics/**`、`/projects/*/export/**` 仅 admin/super。
 - `POST /projects/{id}/end`：按权限结束项目、把 `status` 置为 `ended` 并失效缓存。**已知问题**：`ProjectMapper.endProject` 只更新 `status`/`update_time`，不更新 `end_date`；随后 `reconcileProjectStatuses`（调度器/读路径/数据库事件）按 `start_date`/`end_date` 重新计算状态时，可能把 `end_date` 在未来的已结束项目回写为 `ongoing`（见 §5.4、`docs/security/rbac-matrix.md` §10.10；未修复，需另开 Issue）。
@@ -420,9 +424,9 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 
 ## 8. 数据模型与 Schema 约定
 
-**权威来源**：`deploy/shared/mariadb/01-schema.sql`（24 张业务表、2 组菜单与角色菜单种子及 `update_project_status` 事件。应用启动后 Flyway 另建 `flyway_schema_history`，库内共 **25** 张表）是全新安装的权威 Schema；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（2026-12-23 实测 `diff` 为空）。历史脚本 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql` 与 `db/devDataTransfer/*.sql` 已标为历史/废弃，不再作为初始化或迁移来源（见 `src/main/resources/db/README.md`、`devDataTransfer/README.md`）。
+**权威来源**：`deploy/shared/mariadb/01-schema.sql`（26 张业务表、2 组菜单与角色菜单种子及 `update_project_status` 事件。应用启动后 Flyway 另建 `flyway_schema_history`，库内共 **27** 张表）是全新安装的权威 Schema；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（2026-12-23 实测 `diff` 为空）。历史脚本 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql` 与 `db/devDataTransfer/*.sql` 已标为历史/废弃，不再作为初始化或迁移来源（见 `src/main/resources/db/README.md`、`devDataTransfer/README.md`）。
 
-**版本化迁移（B07 #31）**：引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`），迁移脚本位于 `src/main/resources/db/migration/`：`V1__baseline_schema.sql` 是空库基线，`V2__upgrade_from_legacy_deploy_schema.sql` 补齐旧版 deploy schema。V3 新增 AI 运行、调用和预算三张审计与计量表，V4 新增可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增 `ai_statistics_report` 与运行表的报告关联和租约令牌字段。`application.yml` 配置：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。
+**版本化迁移（B07 #31）**：引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`），迁移脚本位于 `src/main/resources/db/migration/`：`V1__baseline_schema.sql` 是空库基线，`V2__upgrade_from_legacy_deploy_schema.sql` 补齐旧版 deploy schema。V3 新增 AI 运行、调用和预算三张审计与计量表，V4 新增可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增 `ai_statistics_report` 与运行表的报告关联和租约令牌字段，V6 新增互评名单与成员两表。`application.yml` 配置：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。
 
 - 空库由 Flyway 从 V1 起依次执行到当前版本。
 - 已有库若尚无迁移历史，Flyway 以 `baseline-version=1` 记录基线，再执行 V2 及后续迁移。最新安装 SQL 已含 V3+ 片段，Flyway 会幂等执行并记录这些版本。

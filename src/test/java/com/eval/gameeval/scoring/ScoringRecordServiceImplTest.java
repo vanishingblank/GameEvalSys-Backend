@@ -5,7 +5,6 @@ import com.eval.gameeval.exception.ScoringConflictException;
 import com.eval.gameeval.mapper.ProjectGroupInfoMapper;
 import com.eval.gameeval.mapper.ProjectGroupMapper;
 import com.eval.gameeval.mapper.ProjectMapper;
-import com.eval.gameeval.mapper.ProjectScorerMapper;
 import com.eval.gameeval.mapper.ScoringIndicatorMapper;
 import com.eval.gameeval.mapper.ScoringRecordDetailMapper;
 import com.eval.gameeval.mapper.ScoringRecordMapper;
@@ -13,10 +12,9 @@ import com.eval.gameeval.mapper.UserMapper;
 import com.eval.gameeval.models.DTO.Scoring.ScoringRecordCreateDTO;
 import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.models.VO.ScoringRecordVO;
-import com.eval.gameeval.models.entity.Project;
+import com.eval.gameeval.integration.BaseIntegrationTest;
 import com.eval.gameeval.models.entity.ProjectGroup;
 import com.eval.gameeval.models.entity.ProjectGroupInfo;
-import com.eval.gameeval.models.entity.ProjectScorer;
 import com.eval.gameeval.models.entity.ScoringIndicator;
 import com.eval.gameeval.models.entity.ScoringRecord;
 import com.eval.gameeval.models.entity.ScoringRecordDetail;
@@ -44,6 +42,12 @@ import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import jakarta.annotation.Resource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -62,7 +66,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * B03（Issue #28）评分集合校验、精度与总分单元测试（Mockito，不访问数据库）。
+ * B03（Issue #28）评分集合校验、精度与总分单元测试（项目状态与授权读取隔离库，保留原有写入验证）。
  *
  * <p>覆盖：空/重复/缺失/无效指标、越界、精度、边界值（0/max/小数/末尾 0）、
  * 评分标准无指标、客户端总分忽略、服务端 BigDecimal 汇总、项目状态/时间窗口/评审资格、
@@ -71,13 +75,15 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 @DisplayName("B03 评分集合校验与总分单元测试")
-class ScoringRecordServiceImplTest {
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+@Sql({"classpath:db/test-fixtures.sql", "classpath:db/scoring-fixtures.sql"})
+@Sql(scripts = "classpath:db/scoring-fixtures-cleanup.sql", executionPhase = Sql.ExecutionPhase.AFTER_TEST_METHOD)
+class ScoringRecordServiceImplTest extends BaseIntegrationTest {
 
     private static final long PROJECT_ID = 9001L;
     private static final long GROUP_ID = 9001L;
     private static final long STANDARD_ID = 9001L;
     private static final long SCORER_USER_ID = 3L;
-    private static final long OTHER_SCORER_USER_ID = 2L;
     private static final long INDICATOR_1 = 9001L;
     private static final long INDICATOR_2 = 9002L;
     private static final long INDICATOR_3 = 9003L;
@@ -88,14 +94,14 @@ class ScoringRecordServiceImplTest {
     private ScoringRecordMapper recordMapper;
     @Mock
     private ScoringRecordDetailMapper detailMapper;
-    @Mock
+    @Resource
     private ProjectMapper projectMapper;
+    @Resource
+    private JdbcTemplate jdbc;
     @Mock
     private ProjectGroupMapper groupMapper;
     @Mock
     private ProjectGroupInfoMapper groupInfoMapper;
-    @Mock
-    private ProjectScorerMapper scorerMapper;
     @Mock
     private ScoringIndicatorMapper indicatorMapper;
     @Mock
@@ -118,12 +124,10 @@ class ScoringRecordServiceImplTest {
     void setUp() {
         User scorer = new User().setId(SCORER_USER_ID).setUsername("scorer");
         when(userMapper.selectById(SCORER_USER_ID)).thenReturn(scorer);
-        when(projectMapper.selectById(PROJECT_ID)).thenReturn(thresholdProject());
+        ReflectionTestUtils.setField(scoringRecordService, "projectMapper", projectMapper);
         when(groupInfoMapper.selectById(GROUP_ID)).thenReturn(new ProjectGroupInfo().setId(GROUP_ID).setName("测试小组"));
         when(groupMapper.selectByProjectId(PROJECT_ID)).thenReturn(
                 List.of(new ProjectGroup().setProjectId(PROJECT_ID).setGroupInfoId(GROUP_ID)));
-        when(scorerMapper.selectByProjectId(PROJECT_ID)).thenReturn(
-                List.of(new ProjectScorer().setProjectId(PROJECT_ID).setUserId(SCORER_USER_ID)));
         when(indicatorMapper.selectByStandardId(STANDARD_ID)).thenReturn(standardIndicators());
         when(recordMapper.lockProjectGroupForUpdate(PROJECT_ID, GROUP_ID)).thenReturn(1L);
         when(recordMapper.selectByUniqueKeyForUpdate(PROJECT_ID, GROUP_ID, SCORER_USER_ID)).thenReturn(null);
@@ -456,7 +460,7 @@ class ScoringRecordServiceImplTest {
     @Test
     @DisplayName("U-B03-25: 项目不存在 → 400")
     void projectNotFoundShouldBeRejected() {
-        when(projectMapper.selectById(PROJECT_ID)).thenReturn(null);
+        jdbc.update("UPDATE project SET is_deleted=1 WHERE id=?", PROJECT_ID);
 
         assertBusinessError(400, "项目不存在",
                 () -> scoringRecordService.submitScore(SCORER_USER_ID, fullRequest("5.00", "10.00", "2.00")));
@@ -466,13 +470,11 @@ class ScoringRecordServiceImplTest {
     @Test
     @DisplayName("U-B03-26: 项目状态非 ongoing（未开始/已结束）→ 400")
     void nonOngoingProjectShouldBeRejected() {
-        Project notStarted = thresholdProject().setStatus("not_started");
-        when(projectMapper.selectById(PROJECT_ID)).thenReturn(notStarted);
+        jdbc.update("UPDATE project SET status=? WHERE id=?", "not_started", PROJECT_ID);
         assertBusinessError(400, "项目未开始或已结束",
                 () -> scoringRecordService.submitScore(SCORER_USER_ID, fullRequest("5.00", "10.00", "2.00")));
 
-        Project ended = thresholdProject().setStatus("ended");
-        when(projectMapper.selectById(PROJECT_ID)).thenReturn(ended);
+        jdbc.update("UPDATE project SET status=? WHERE id=?", "ended", PROJECT_ID);
         assertBusinessError(400, "项目未开始或已结束",
                 () -> scoringRecordService.submitScore(SCORER_USER_ID, fullRequest("5.00", "10.00", "2.00")));
 
@@ -482,10 +484,7 @@ class ScoringRecordServiceImplTest {
     @Test
     @DisplayName("U-B03-27: 当前时间早于项目开始时间 → 400（保留时间窗口校验）")
     void beforeProjectStartShouldBeRejected() {
-        Project future = thresholdProject()
-                .setStartDate(LocalDateTime.now().plusDays(2))
-                .setEndDate(LocalDateTime.now().plusDays(3));
-        when(projectMapper.selectById(PROJECT_ID)).thenReturn(future);
+        jdbc.update("UPDATE project SET start_date=NOW() + INTERVAL 2 DAY, end_date=NOW() + INTERVAL 3 DAY WHERE id=?", PROJECT_ID);
 
         assertBusinessError(400, "项目尚未开始",
                 () -> scoringRecordService.submitScore(SCORER_USER_ID, fullRequest("5.00", "10.00", "2.00")));
@@ -495,10 +494,7 @@ class ScoringRecordServiceImplTest {
     @Test
     @DisplayName("U-B03-28: 当前时间晚于项目结束时间 → 400（保留时间窗口校验）")
     void afterProjectEndShouldBeRejected() {
-        Project past = thresholdProject()
-                .setStartDate(LocalDateTime.now().minusDays(3))
-                .setEndDate(LocalDateTime.now().minusDays(2));
-        when(projectMapper.selectById(PROJECT_ID)).thenReturn(past);
+        jdbc.update("UPDATE project SET start_date=NOW() - INTERVAL 3 DAY, end_date=NOW() - INTERVAL 2 DAY WHERE id=?", PROJECT_ID);
 
         assertBusinessError(400, "项目已结束",
                 () -> scoringRecordService.submitScore(SCORER_USER_ID, fullRequest("5.00", "10.00", "2.00")));
@@ -529,8 +525,7 @@ class ScoringRecordServiceImplTest {
     @Test
     @DisplayName("U-B03-31: 非项目评审用户 → 403（保留评审资格校验）")
     void nonScorerShouldBeForbidden() {
-        when(scorerMapper.selectByProjectId(PROJECT_ID)).thenReturn(
-                List.of(new ProjectScorer().setProjectId(PROJECT_ID).setUserId(OTHER_SCORER_USER_ID)));
+        jdbc.update("DELETE FROM project_scorer WHERE project_id=? AND user_id=?", PROJECT_ID, SCORER_USER_ID);
 
         assertBusinessError(403, "您没有权限为该项目打分",
                 () -> scoringRecordService.submitScore(SCORER_USER_ID, fullRequest("5.00", "10.00", "2.00")));
@@ -656,7 +651,7 @@ class ScoringRecordServiceImplTest {
     @Test
     @DisplayName("U-B03-35: AUTO 规则下当前记录为异常低分 → 事务内重算并更新 is_malicious，提交后触发恶意重算")
     void autoRuleShouldMarkCurrentOutlierAsMalicious() {
-        when(projectMapper.selectById(PROJECT_ID)).thenReturn(autoProject());
+        useAutoRule();
         when(recordMapper.selectGroupScoresForUpdate(PROJECT_ID, GROUP_ID)).thenReturn(List.of(
                 scoreRow(GENERATED_RECORD_ID, "1.00"),
                 scoreRow(2002L, "10.00"),
@@ -679,7 +674,7 @@ class ScoringRecordServiceImplTest {
     @Test
     @DisplayName("U-B03-36: AUTO 规则下当前记录非异常 → 不额外更新，响应 is_malicious=0，仍触发提交后重算")
     void autoRuleNonOutlierShouldRemainNotMalicious() {
-        when(projectMapper.selectById(PROJECT_ID)).thenReturn(autoProject());
+        useAutoRule();
         when(recordMapper.selectGroupScoresForUpdate(PROJECT_ID, GROUP_ID)).thenReturn(List.of(
                 scoreRow(GENERATED_RECORD_ID, "23.50"),
                 scoreRow(2002L, "23.50"),
@@ -716,24 +711,9 @@ class ScoringRecordServiceImplTest {
                 .setScore(new BigDecimal(value));
     }
 
-    private Project thresholdProject() {
-        return new Project()
-                .setId(PROJECT_ID)
-                .setName("评分测试项目-阈值规则")
-                .setStatus("ongoing")
-                .setStartDate(LocalDateTime.now().minusDays(1))
-                .setEndDate(LocalDateTime.now().plusDays(1))
-                .setStandardId(STANDARD_ID)
-                .setMaliciousRuleType("THRESHOLD")
-                .setMaliciousScoreLower(new BigDecimal("5.00"))
-                .setMaliciousScoreUpper(new BigDecimal("30.00"));
-    }
-
-    private Project autoProject() {
-        return thresholdProject()
-                .setMaliciousRuleType("AUTO")
-                .setMaliciousScoreLower(null)
-                .setMaliciousScoreUpper(null);
+    private void useAutoRule() {
+        jdbc.update("UPDATE project SET malicious_rule_type='AUTO', malicious_score_lower=NULL, "
+                + "malicious_score_upper=NULL WHERE id=?", PROJECT_ID);
     }
 
     private List<ScoringIndicator> standardIndicators() {

@@ -30,7 +30,7 @@
 |---|---|---|
 | 认证与会话 | `/auth` | `POST /auth/login`、`POST /auth/refresh`、`POST /auth/logout`、`GET /auth/me`、`GET /auth/routes`、`GET /auth/sessions/me` |
 | 用户管理 | `/users` | 创建/编辑/批量启停/改密/删除/列表/概览/批量查询 |
-| 项目管理 | `/projects` | 创建/更新/结束/列表/概览/详情/授权项目/项目小组/项目评分记录 |
+| 项目管理 | `/projects` | 创建/更新/结束/列表/概览/详情/授权项目/项目小组/项目评分记录/学生互评名单 |
 | 小组与评审组 | `/groups`、`/reviewer-groups` | 小组与评审组 CRUD、成员/项目关联、概览 |
 | 打分标准 | `/scoring-standards` | 标准、指标分类、指标；列表/详情/概览 |
 | 打分记录与总览 | `/scoring/records`、`/scoring/overview` | 提交/修改评分、查询记录与个人总览 |
@@ -80,7 +80,7 @@
 
 ### 2. 初始化数据库
 
-应用启动时由 **Flyway** 管理 Schema（默认启用：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`baseline-on-migrate=true`、`baseline-version=1`、`clean-disabled=true`；迁移脚本在 `src/main/resources/db/migration/`）。权威全新安装 Schema 为 [deploy/shared/mariadb/01-schema.sql](./deploy/shared/mariadb/01-schema.sql)（24 张业务表、菜单/角色菜单种子及 `update_project_status` 事件）。安装文件依次包含建库头部、V1 原文与 V3+ 安装片段。V3 新增 AI 运行审计与预算三张表，V4 新增可空评分分档 JSON，V5 新增统计报告表与运行租约字段。
+应用启动时由 **Flyway** 管理 Schema（默认启用：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`baseline-on-migrate=true`、`baseline-version=1`、`clean-disabled=true`；迁移脚本在 `src/main/resources/db/migration/`）。权威全新安装 Schema 为 [deploy/shared/mariadb/01-schema.sql](./deploy/shared/mariadb/01-schema.sql)（26 张业务表、菜单/角色菜单种子及 `update_project_status` 事件）。安装文件依次包含建库头部、V1 原文与 V3+ 安装片段。V3 新增 AI 运行审计与预算三张表，V4 新增可空评分分档 JSON，V5 新增统计报告表与运行租约字段，V6 新增互评名单与成员两表。
 
 本地开发二选一：
 
@@ -95,7 +95,7 @@ mariadb -uroot -p < deploy/shared/mariadb/01-schema.sql
 ```
 
 - 脚本内含 `CREATE DATABASE IF NOT EXISTS gameeval` 与 `USE gameeval;`；如使用自定义库名，请改写库名后导入（参考 `deploy/test/init-test-db.sh`）。
-- 初始化/启动完成后确认：事件已创建且调度器已开启：`SHOW EVENTS FROM gameeval; SELECT @@event_scheduler;`；Flyway 历史表应包含 V1（空库为 SQL，预装库为 BASELINE）以及 V2–V5 的成功记录，库内共 **25** 张表（24 张业务表及 `flyway_schema_history`）。MariaDB 需在服务配置中设置 `event_scheduler=ON`（`SET GLOBAL` 仅临时生效、重启即失效；Docker 单机通过 `--event-scheduler=ON`，LXC 见部署 README；权威 schema/V1/V2 不执行 `SET GLOBAL`）。
+- 初始化/启动完成后确认：事件已创建且调度器已开启：`SHOW EVENTS FROM gameeval; SELECT @@event_scheduler;`；Flyway 历史表应包含 V1（空库为 SQL，预装库为 BASELINE）以及 V2–V6 的成功记录，库内共 **27** 张表（26 张业务表及 `flyway_schema_history`）。MariaDB 需在服务配置中设置 `event_scheduler=ON`（`SET GLOBAL` 仅临时生效、重启即失效；Docker 单机通过 `--event-scheduler=ON`，LXC 见部署 README；权威 schema/V1/V2 不执行 `SET GLOBAL`）。
 - Schema 同步自检：`./deploy/shared/mariadb/check-schema-sync.sh`（校验 shared 与 LXC 副本、V1/V2 摘要和 V3+ 安装片段）；B07 交付说明见 `deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md`。
 - **Schema 变更与既有库升级**：遵循 B07（#31）的版本化迁移机制（新增 `V{N}__*.sql`，同步权威 schema 与测试夹具；既有旧版库从 V2 起按顺序应用待执行的迁移），不要直接改生产库或手工修补汇总表；`FLYWAY_ENABLED=false` 仅用于排障/特殊迁移，正常发布不要关闭。详见 [docs/operations/database-migration.md](./docs/operations/database-migration.md) 与 [docs/adr/0002-schema-authority-and-migrations.md](./docs/adr/0002-schema-authority-and-migrations.md)。
 - `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 已标为历史/废弃，**不再作为新环境初始化依据**（见 `src/main/resources/db/README.md`）。
@@ -201,6 +201,7 @@ export APP_CACHE_SCHEDULER_ENABLED='false'
   - 仅 `ROLE_super_admin`：`/actuator/**`、`/admin/monitor/**`（含 SSE `/admin/monitor/stream`，仅该精确路径允许 `?accessToken=<token>` 回退，带 Authorization 头时优先头）、`/admin/menus/**`、OpenAPI 文档路径 `/v3/api-docs`、`/v3/api-docs/**`、`/v3/api-docs.yaml`、`/swagger-ui.html`、`/swagger-ui/**`（`OPENAPI_ENABLED=false` 时全部 404）。
   - `ROLE_admin` 或 `ROLE_super_admin`：`/admin/sessions/**`、`/admin/online-users/**`、`/admin/users/**`、`/admin/**`、`/users/**`（`PUT /users/me/password` 例外，所有已认证角色可改自己密码）、`/groups/**`、`/reviewer-groups/**`、`/statistics/**`、`GET /projects`、`GET /projects/overview`、`POST /projects`、`PUT /projects/**`、`POST /projects/*/end`、`/projects/*/statistics/**`、`/projects/*/export/**`、`GET /scoring-standards/overview`、`POST /scoring-standards`、`PUT /scoring-standards/**`。
   - 其他接口：`authenticated()`（含 `GET /projects/{id}`、`/projects/{id}/groups`、`/projects/{id}/records`、`/projects/authorized`、`GET /scoring-standards/**`、`/scoring/**`、`/submissions/**`、`/auth/me`、`/auth/routes`、`/auth/sessions/me`）。
+- 学生互评为项目可选项。管理员在首份评分前通过 `/projects/{id}/peer-roster` 显式保存完整名单。评审团仍用于选人，普通项目评分人和指定的「仅评审」成员可评全部组，互评成员只能评价其他作品组。详见 [权限矩阵](docs/security/rbac-matrix.md)。
 - 角色：`super_admin`、`admin`、`scorer`、`normal`。后端授权以 Spring Security 路径规则 + Service 归属校验为准：`GET /projects/{id}` 要求管理员或已分配 `project_scorer`（非管理员对不存在项目同为 403）；评分用户须为项目 `project_scorer` 且只能操作自己的评分记录；提交/成绩/历史/回调仅限本人提交（跨用户 404）；`admin` 不可创建/修改/设为/删除 `super_admin`、不可删除其他 admin、不可踢 `super_admin` 会话（业务 403）。前端 `/auth/me` 的 `permissions` 与 `/auth/routes` 路由树仅用于展示与导航，**不能替代后端授权**。
 - CORS/代理边界：`SecurityConfig` 已启用 CORS（复用 `CorsConfig`，`APP_CORS_ALLOWED_ORIGINS`）；预检在鉴权前处理（允许来源 200/不允许 403）；`*` 会退化为反射任意来源 + 凭据，生产禁止。登录 IP 由 `ClientIpResolver` 解析，仅当直连对端属于 `APP_SECURITY_TRUSTED_PROXIES`（默认回环+私网）时才读取 `X-Forwarded-For`/`X-Real-IP`；若后端可被不可信内网直达，应收窄该值。
 - 响应约定：成功/业务错误通常为 HTTP 200 + `ResponseVO{code,message,data}`（`code` 200/400/401/403/404/409/500）；评分并发冲突为 HTTP 200 + `code=409` + `retryable=true`（可安全重试同一幂等请求）；未预期/数据访问错误为 HTTP 500 + `code=500` + `retryable=false`；参数校验错误为 HTTP 400 + `ErrorDetailVO`；安全层未认证/无权限为 HTTP 401/403（未认证访问 `/actuator/**` 返回 401）；未知路由：未认证 404、已认证 404（`NotFoundExceptionAdvice` 统一 `ResponseVO`）。调用方需同时判断 HTTP 状态与 `code`。

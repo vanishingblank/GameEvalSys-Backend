@@ -137,11 +137,29 @@ public interface ProjectGroupMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     void insert(ProjectGroup relation);
 
-    /**
-     * 删除项目中的所有关联小组
-     */
-    @Delete("DELETE FROM project_group WHERE project_id = #{projectId}")
-    int deleteByProjectId(@Param("projectId") Long projectId);
+    /** 项目编辑已持有项目排他锁，只在当前关联上计算增删差集。 */
+    @Select("SELECT group_info_id FROM project_group WHERE project_id = #{projectId} FOR UPDATE")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE)
+    List<Long> lockGroupIdsForUpdate(@Param("projectId") Long projectId);
+
+    @Select("""
+            <script>
+            SELECT group_info_id FROM scoring_record
+            WHERE project_id = #{projectId} AND group_info_id IN
+            <foreach collection="groups" item="id" open="(" separator="," close=")">#{id}</foreach>
+            LIMIT 1 LOCK IN SHARE MODE
+            </script>
+            """)
+    Long selectScoredGroup(@Param("projectId") Long projectId, @Param("groups") List<Long> groups);
+
+    @Delete("""
+            <script>
+            DELETE FROM project_group
+            WHERE project_id = #{projectId} AND group_info_id IN
+            <foreach collection="groups" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    int deleteGroups(@Param("projectId") Long projectId, @Param("groups") List<Long> groups);
 
     /**
      * 删除指定的关联关系

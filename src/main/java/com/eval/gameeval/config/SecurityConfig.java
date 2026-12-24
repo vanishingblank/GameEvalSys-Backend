@@ -102,7 +102,7 @@ public class SecurityConfig {
                         .hasAnyAuthority("ROLE_admin", "ROLE_super_admin")
                         .requestMatchers(HttpMethod.POST, "/projects/*/end")
                         .hasAnyAuthority("ROLE_admin", "ROLE_super_admin")
-                        .requestMatchers("/projects/*/statistics/**", "/projects/*/export/**")
+                        .requestMatchers("/projects/*/peer-roster", "/projects/*/statistics/**", "/projects/*/export/**")
                         .hasAnyAuthority("ROLE_admin", "ROLE_super_admin")
 
                         .anyRequest().authenticated()

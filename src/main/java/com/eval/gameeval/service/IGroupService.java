@@ -52,9 +52,10 @@ public interface IGroupService {
      * 获取项目关联的小组列表
      * @param currentUserId 当前登录用户ID
      * @param projectId 项目ID
+     * @param management 仅管理员可指定 true 读取完整管理视图
      * @return 小组列表
      */
-    ResponseVO<List<GroupVO>> getProjectGroups(Long currentUserId, Long projectId);
+    ResponseVO<List<GroupVO>> getProjectGroups(Long currentUserId, Long projectId, boolean management);
 
     /**
      * 查询所有被打分组（小组）列表

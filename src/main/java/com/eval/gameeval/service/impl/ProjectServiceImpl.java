@@ -18,6 +18,7 @@ import com.eval.gameeval.util.ScoringOverviewCacheUtil;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
@@ -59,6 +60,9 @@ public class ProjectServiceImpl implements IProjectService {
 
     @Resource
     private ProjectScorerMapper scorerMapper;
+
+    @Resource
+    private PeerScoringMapper peerScoringMapper;
 
     @Resource
     private ScoringStandardMapper standardMapper;
@@ -279,6 +283,7 @@ public class ProjectServiceImpl implements IProjectService {
                 return ResponseVO.unauthorized("Token无效");
             }
 
+            projectMapper.lockProjectByIdForUpdate(projectId);
             User currentUser = userMapper.selectById(currentUserId);
             if (currentUser == null || (!"super_admin".equals(currentUser.getRole()) && !"admin".equals(currentUser.getRole()))) {
                 return ResponseVO.forbidden("权限不足");
@@ -293,6 +298,28 @@ public class ProjectServiceImpl implements IProjectService {
             List<Long> oldScorerIds = scorerMapper.selectByProjectId(projectId).stream()
                     .map(ProjectScorer::getUserId)
                     .collect(Collectors.toList());
+
+            boolean peer = peerScoringMapper.selectRevision(projectId) != null;
+            List<Long> addedGroups = List.of();
+            List<Long> removedGroups = List.of();
+            if (request.getGroupIds() != null) {
+                List<Long> requested = request.getGroupIds();
+                Set<Long> requestedIds = new HashSet<>(requested);
+                if (requestedIds.contains(null) || requestedIds.size() != requested.size()
+                        || loadGroupInfoMapByIds(requested).size() != requested.size()) {
+                    return ResponseVO.badRequest("小组不存在或重复");
+                }
+                Set<Long> current = new HashSet<>(groupMapper.lockGroupIdsForUpdate(projectId));
+                addedGroups = requested.stream().filter(id -> !current.contains(id)).toList();
+                removedGroups = current.stream().filter(id -> !requestedIds.contains(id)).toList();
+            }
+            if (peer && (!addedGroups.isEmpty() || !removedGroups.isEmpty()
+                    || differentMembers(request.getScorerIds(), oldScorerIds))) {
+                return ResponseVO.badRequest("互评项目不能直接增删小组或评分人");
+            }
+            if (!removedGroups.isEmpty() && groupMapper.selectScoredGroup(projectId, removedGroups) != null) {
+                return ResponseVO.badRequest("不能移除已有评分的小组");
+            }
 
             // 3. 构建更新对象（保留原值）
             Project updateProject = new Project();
@@ -359,30 +386,18 @@ public class ProjectServiceImpl implements IProjectService {
             // 4. 更新项目
             projectMapper.updateById(updateProject);
 
-            // 5. 更新关联数据（先删除再插入）
-            if (request.getGroupIds() != null ) {
-                groupMapper.deleteByProjectId(projectId);
-                List<ProjectGroup> groups = new ArrayList<>();
-                Map<Long, ProjectGroupInfo> groupInfoMap = loadGroupInfoMapByIds(request.getGroupIds());
-                for (Long groupInfoId : request.getGroupIds()) {
-                    // 验证小组信息是否存在
-                    if (!groupInfoMap.containsKey(groupInfoId)) {
-                        return ResponseVO.badRequest("小组ID " + groupInfoId + " 不存在");
-                    }
-                    
-                    ProjectGroup group = new ProjectGroup();
-                    group.setProjectId(projectId);
-                    group.setGroupInfoId(groupInfoId);
-                    group.setCreateTime(LocalDateTime.now());
-                    group.setUpdateTime(LocalDateTime.now());
-                    groups.add(group);
-                }
-                if (!groups.isEmpty()) {
-                    groupMapper.insertBatch(groups);
-                }
+            // 5. 只移除已确认无评分的关联，保留其余关联及评分主记录和明细。
+            if (!removedGroups.isEmpty()) {
+                groupMapper.deleteGroups(projectId, removedGroups);
+            }
+            if (!addedGroups.isEmpty()) {
+                groupMapper.insertBatch(addedGroups.stream()
+                        .map(id -> new ProjectGroup().setProjectId(projectId).setGroupInfoId(id)
+                                .setCreateTime(now).setUpdateTime(now))
+                        .toList());
             }
 
-            if (request.getScorerIds() != null ) {
+            if (!peer && request.getScorerIds() != null) {
                 scorerMapper.deleteByProjectId(projectId);
                 List<ProjectScorer> scorers = new ArrayList<>();
                 for (Long scorerId : request.getScorerIds()) {
@@ -403,29 +418,42 @@ public class ProjectServiceImpl implements IProjectService {
                 triggerProjectMaliciousRebuildAfterCommit(projectId, effectiveRuleType, effectiveScoreLower, effectiveScoreUpper);
             }
 
-            projectCacheUtil.clearProjectDetailCache(projectId);      // 清除详情缓存
-            projectCacheUtil.clearAllProjectListCache();              // 清除列表缓存
-            projectCacheUtil.clearProjectGroupsCache(projectId);      // 清除小组缓存
-            projectCacheUtil.clearPlatformStatisticsCache();          // 清除平台统计缓存
-            projectCacheUtil.clearProjectStatisticsCache(projectId);
-                overviewCacheUtil.clearProjectOverviewCache();
-                overviewCacheUtil.clearStandardOverviewCache();
-                overviewCacheUtil.clearGroupOverviewCache();
-
             List<Long> currentScorerIds = scorerMapper.selectByProjectId(projectId).stream()
                     .map(ProjectScorer::getUserId)
-                    .collect(Collectors.toList());
+                    .toList();
             List<Long> affectedScorerIds = mergeDistinctUserIds(oldScorerIds, currentScorerIds);
-            clearUserProjectCaches(affectedScorerIds, projectId, "updateProject");
-            
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    projectCacheUtil.clearProjectDetailCache(projectId);
+                    projectCacheUtil.clearAllProjectListCache();
+                    projectCacheUtil.clearProjectGroupsCache(projectId);
+                    projectCacheUtil.clearPlatformStatisticsCache();
+                    projectCacheUtil.clearProjectStatisticsCache(projectId);
+                    overviewCacheUtil.clearProjectOverviewCache();
+                    overviewCacheUtil.clearStandardOverviewCache();
+                    overviewCacheUtil.clearGroupOverviewCache();
+                    clearUserProjectCaches(affectedScorerIds, projectId, "updateProject");
+                }
+            });
+
             log.info("编辑项目成功: projectId={}, operator={}", projectId, currentUserId);
 
             return ResponseVO.<Void>success("编辑成功",null);
 
+        } catch (DataAccessException e) {
+            // 事务回滚后，由统一异常处理器区分可重试锁冲突和不可重试的数据错误。
+            throw e;
         } catch (Exception e) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             log.error("编辑项目异常: projectId={}", projectId, e);
-            return ResponseVO.error("编辑失败: " + e.getMessage());
+            return ResponseVO.error("编辑项目失败");
         }
+    }
+
+    private boolean differentMembers(List<Long> requested, List<Long> current) {
+        return requested != null && (requested.size() != current.size()
+                || !new HashSet<>(requested).equals(new HashSet<>(current)));
     }
 
     @Override
@@ -570,14 +598,11 @@ public class ProjectServiceImpl implements IProjectService {
                 return ResponseVO.unauthorized("Token无效");
             }
             boolean isAdmin = "super_admin".equals(currentUser.getRole()) || "admin".equals(currentUser.getRole());
-            if (!isAdmin) {
-                boolean assigned = scorerMapper.selectByProjectId(projectId).stream()
-                        .anyMatch(scorer -> currentUserId.equals(scorer.getUserId()));
-                if (!assigned) {
-                    log.warn("用户无权查看项目详情: userId={}, projectId={}", currentUserId, projectId);
-                    return ResponseVO.forbidden("权限不足");
-                }
+            ScoringScope scope = projectMapper.selectScoringScope(projectId, currentUserId);
+            if (!isAdmin && (scope == null || !scope.eligible())) {
+                return ResponseVO.forbidden("权限不足");
             }
+            boolean peerView = !isAdmin && scope.peer();
 
             // 1.1 兜底纠偏项目状态并触发缓存失效闭环
             reconcileProjectStatuses("getProjectDetail");
@@ -589,7 +614,7 @@ public class ProjectServiceImpl implements IProjectService {
             }
 
             // 3. 尝试从缓存获取详情
-            Object cache = projectCacheUtil.getProjectDetailCache(projectId);
+            Object cache = peerView ? null : projectCacheUtil.getProjectDetailCache(projectId);
             if (cache != null) {
                 ProjectVO cachedVO = (ProjectVO) cache;
                 if (!isStatusFresh(cachedVO.getStatus(), cachedVO.getStartDate(), cachedVO.getEndDate())) {
@@ -613,17 +638,17 @@ public class ProjectServiceImpl implements IProjectService {
             ProjectVO responseVO = new ProjectVO();
             BeanUtils.copyProperties(project, responseVO);
 
-            // 查询关联的小组
-            List<ProjectGroup> groups = groupMapper.selectByProjectId(projectId);
-            List<Long> groupIds = groups.stream().map(ProjectGroup::getGroupInfoId).collect(Collectors.toList());
-            responseVO.setGroupIds(groupIds);
-
-            // 查询关联的打分用户
-            List<ProjectScorer> scorers = scorerMapper.selectByProjectId(projectId);
-            List<Long> scorerIds = scorers.stream().map(ProjectScorer::getUserId).collect(Collectors.toList());
-            responseVO.setScorerIds(scorerIds);
-
-            projectCacheUtil.cacheProjectDetail(projectId, responseVO);
+            List<Long> groupIds = groupMapper.selectByProjectId(projectId).stream()
+                    .map(ProjectGroup::getGroupInfoId).collect(Collectors.toList());
+            if (peerView) {
+                responseVO.setGroupIds(groupIds.stream().filter(scope::allows).toList());
+                responseVO.setScorerIds(Collections.emptyList());
+            } else {
+                responseVO.setGroupIds(groupIds);
+                responseVO.setScorerIds(scorerMapper.selectByProjectId(projectId).stream()
+                        .map(ProjectScorer::getUserId).collect(Collectors.toList()));
+                projectCacheUtil.cacheProjectDetail(projectId, responseVO);
+            }
             log.info("查询项目详情成功: projectId={}", projectId);
 
             return ResponseVO.success("查询成功", responseVO);
@@ -662,53 +687,39 @@ public class ProjectServiceImpl implements IProjectService {
                     size
             );
 
-            // 3. 尝试从缓存获取
-            Object cache = projectCacheUtil.getAuthorizedProjectsCache(cacheKey);
-            if (cache != null) {
-                ProjectPageVO cachedPage = (ProjectPageVO) cache;
+            // 先读当前授权，旧缓存既不能恢复已撤销的项目，也不能覆盖新名单。
+            List<ScoringScope> assigned = projectMapper.selectAssignedScopes(currentUserId);
+            boolean cacheable = assigned.stream().noneMatch(ScoringScope::peer);
+            Map<Long, ScoringScope> scopes = assigned.stream().filter(ScoringScope::eligible)
+                    .collect(Collectors.toMap(ScoringScope::projectId, scope -> scope));
+            Object cache = cacheable ? projectCacheUtil.getAuthorizedProjectsCache(cacheKey) : null;
+            if (cache instanceof ProjectPageVO cachedPage
+                    && cachedPage.getList().stream().allMatch(row -> scopes.containsKey(row.getId()))) {
                 List<Long> staleProjectIds = collectStaleProjectIdsFromPage(cachedPage);
-                if (!staleProjectIds.isEmpty()) {
-                    invalidateStatusChangeCaches(staleProjectIds, "getAuthorizedProjects:cacheHitStale");
-                } else {
-                log.info("【缓存命中】获取授权项目: userId={}, status={}, isEnabled={}, keyWords={}, page={}, size={}, total={}",
-                        currentUserId, safeQuery.getStatus(), safeQuery.getIsEnabled(), safeQuery.getKeyWords(), page, size, cachedPage.getTotal());
-                return ResponseVO.success("查询成功", cachedPage);
+                if (staleProjectIds.isEmpty()) {
+                    return ResponseVO.success("查询成功", cachedPage);
                 }
+                invalidateStatusChangeCaches(staleProjectIds, "getAuthorizedProjects:cacheHitStale");
             }
 
-            // 4. 缓存未命中：查询数据库
-            log.info("【缓存未命中】查询数据库: userId={}, status={}, isEnabled={}, keyWords={}, page={}, size={}",
-                    currentUserId, safeQuery.getStatus(), safeQuery.getIsEnabled(), safeQuery.getKeyWords(), page, size);
-            List<Project> projects = projectMapper.selectPageByScorerId(
-                    currentUserId,
-                    offset,
-                    size,
-                    safeQuery.getStatus(),
-                    safeQuery.getIsEnabled(),
-                    safeQuery.getKeyWords()
-            );
-            Long total = projectMapper.countByScorerId(
-                    currentUserId,
-                    safeQuery.getStatus(),
-                    safeQuery.getIsEnabled(),
-                    safeQuery.getKeyWords()
-            );
+            List<Long> eligibleIds = new ArrayList<>(scopes.keySet());
+            List<Project> projects = eligibleIds.isEmpty() ? Collections.emptyList() : projectMapper.selectPageByProjectIds(
+                    eligibleIds, offset, size, safeQuery.getStatus(), safeQuery.getIsEnabled(), safeQuery.getKeyWords());
+            Long total = eligibleIds.isEmpty() ? 0L : projectMapper.countByProjectIds(
+                    eligibleIds, safeQuery.getStatus(), safeQuery.getIsEnabled(), safeQuery.getKeyWords());
 
-            // 5. 转换为VO
             List<ProjectVO> projectVOs = new ArrayList<>();
-            List<Long> projectIds = projects.stream().map(Project::getId).collect(Collectors.toList());
+            List<Long> projectIds = projects.stream().map(Project::getId).toList();
             Map<Long, List<Long>> groupIdsByProjectId = loadGroupIdsByProjectIds(projectIds);
-            Map<Long, List<Long>> scorerIdsByProjectId = loadScorerIdsByProjectIds(projectIds);
+            Map<Long, List<Long>> scorerIdsByProjectId = loadScorerIdsByProjectIds(
+                    projectIds.stream().filter(id -> !scopes.get(id).peer()).toList());
             for (Project project : projects) {
                 ProjectVO vo = new ProjectVO();
                 BeanUtils.copyProperties(project, vo);
-
-                // 查询关联的小组
-                vo.setGroupIds(groupIdsByProjectId.getOrDefault(project.getId(), Collections.emptyList()));
-
-                // 查询关联的打分用户
+                ScoringScope scope = scopes.get(project.getId());
+                List<Long> groups = groupIdsByProjectId.getOrDefault(project.getId(), Collections.emptyList());
+                vo.setGroupIds(scope.peer() ? groups.stream().filter(scope::allows).toList() : groups);
                 vo.setScorerIds(scorerIdsByProjectId.getOrDefault(project.getId(), Collections.emptyList()));
-
                 projectVOs.add(vo);
             }
 
@@ -718,7 +729,9 @@ public class ProjectServiceImpl implements IProjectService {
             pageVO.setPage(page);
             pageVO.setSize(size);
 
-            projectCacheUtil.cacheAuthorizedProjects(cacheKey, pageVO);
+            if (cacheable) {
+                projectCacheUtil.cacheAuthorizedProjects(cacheKey, pageVO);
+            }
             log.info("查询授权项目列表成功: userId={}, status={}, isEnabled={}, keyWords={}, page={}, size={}, count={}, total={}",
                     currentUserId, safeQuery.getStatus(), safeQuery.getIsEnabled(), safeQuery.getKeyWords(), page, size, projectVOs.size(), total);
 

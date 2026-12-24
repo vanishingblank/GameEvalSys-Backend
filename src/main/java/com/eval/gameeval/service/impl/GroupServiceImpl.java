@@ -1,5 +1,6 @@
 package com.eval.gameeval.service.impl;
 
+import com.eval.gameeval.mapper.PeerScoringMapper;
 import com.eval.gameeval.mapper.ProjectGroupInfoMapper;
 import com.eval.gameeval.mapper.ProjectGroupMapper;
 import com.eval.gameeval.mapper.ProjectMapper;
@@ -19,16 +20,22 @@ import com.eval.gameeval.models.entity.Project;
 import com.eval.gameeval.models.entity.ProjectGroup;
 import com.eval.gameeval.models.entity.ProjectGroupInfo;
 import com.eval.gameeval.models.entity.ProjectScorer;
+import com.eval.gameeval.models.entity.ScoringScope;
 import com.eval.gameeval.models.entity.User;
 import com.eval.gameeval.service.IGroupService;
 import com.eval.gameeval.util.OverviewCacheUtil;
 import com.eval.gameeval.util.ProjectCacheUtil;
 import com.eval.gameeval.util.RedisKeyUtil;
+import com.eval.gameeval.util.ScoringOverviewCacheUtil;
 
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
@@ -55,6 +62,9 @@ public class GroupServiceImpl implements IGroupService {
     private ProjectScorerMapper projectScorerMapper;
 
     @Resource
+    private PeerScoringMapper peerScoringMapper;
+
+    @Resource
     private UserMapper userMapper;
 
     @Resource
@@ -62,6 +72,9 @@ public class GroupServiceImpl implements IGroupService {
 
     @Resource
     private OverviewCacheUtil overviewCacheUtil;
+
+    @Resource
+    private ScoringOverviewCacheUtil scoringOverviewCacheUtil;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -192,6 +205,7 @@ public class GroupServiceImpl implements IGroupService {
                 return ResponseVO.unauthorized("Token无效");
             }
 
+            projectMapper.lockProjectByIdForUpdate(request.getProjectId());
             User currentUser = userMapper.selectById(currentUserId);
             if (currentUser == null) {
                 return ResponseVO.unauthorized("用户不存在");
@@ -212,6 +226,10 @@ public class GroupServiceImpl implements IGroupService {
             Project project = projectMapper.selectById(request.getProjectId());
             if (project == null) {
                 return ResponseVO.badRequest("项目不存在");
+            }
+
+            if (peerScoringMapper.selectRevision(request.getProjectId()) != null) {
+                return ResponseVO.badRequest("互评项目不能直接增删小组");
             }
 
             // 5. 验证项目是否已结束
@@ -237,38 +255,26 @@ public class GroupServiceImpl implements IGroupService {
 
             groupMapper.insert(relation);
 
-            // 8. 重新加载并更新项目级别的缓存（getProjectGroups使用）
-            List<ProjectGroup> updatedRelations = groupMapper.selectByProjectId(request.getProjectId());
-            Map<Long, ProjectGroupInfo> updatedGroupInfoMap = loadGroupInfoMapByIds(updatedRelations.stream()
-                    .map(ProjectGroup::getGroupInfoId)
-                    .distinct()
-                    .toList());
-            List<GroupVO> updatedGroupVOs = new ArrayList<>();
-            for (ProjectGroup rel : updatedRelations) {
-                ProjectGroupInfo info = updatedGroupInfoMap.get(rel.getGroupInfoId());
-                if (info != null) {
-                    GroupVO vo = new GroupVO();
-                    vo.setId(info.getId());
-                    vo.setName(info.getName());
-                    vo.setDescription(info.getDescription());
-                    vo.setProjectId(request.getProjectId());
-                    vo.setRelationId(rel.getId());
-                    vo.setIsEnabled(info.getIsEnabled());
-                    vo.setCreateTime(info.getCreateTime());
-                    vo.setUpdateTime(info.getUpdateTime());
-                    updatedGroupVOs.add(vo);
+            // 8. 仅在提交后失效，避免回滚时把未提交的小组暴露到缓存。
+            Long projectId = relation.getProjectId();
+            List<ProjectScorer> scorers = projectScorerMapper.selectByProjectId(projectId);
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    projectCacheUtil.clearProjectGroupsCache(projectId);
+                    projectCacheUtil.clearProjectDetailCache(projectId);
+                    projectCacheUtil.clearAllProjectListCache();
+                    projectCacheUtil.clearProjectStatisticsCache(projectId);
+                    projectCacheUtil.clearPlatformStatisticsCache();
+                    clearGroupOverviewCache("addGroupToProject");
+                    for (ProjectScorer scorer : scorers) {
+                        projectCacheUtil.clearAuthorizedProjectsCache(scorer.getUserId());
+                        scoringOverviewCacheUtil.clearUserOverviewCache(scorer.getUserId());
+                    }
                 }
-            }
-            // 只更新项目级别的小组缓存（用于getProjectGroups）
-            projectCacheUtil.cacheProjectGroups(request.getProjectId(), updatedGroupVOs);
-            log.debug("已更新项目小组缓存: projectId={}, count={}", request.getProjectId(), updatedGroupVOs.size());
+            });
 
-            // 9. 清除所有相关用户的授权项目缓存
-            List<ProjectScorer> projectScorers = projectScorerMapper.selectByProjectId(request.getProjectId());
-            for (ProjectScorer scorer : projectScorers) {
-                projectCacheUtil.clearAuthorizedProjectsCache(scorer.getUserId());
-            }
-            // 10. 构建响应
+            // 9. 构建响应
             GroupVO responseVO = new GroupVO();
             responseVO.setId(groupInfo.getId());
             responseVO.setName(groupInfo.getName());
@@ -278,16 +284,19 @@ public class GroupServiceImpl implements IGroupService {
             responseVO.setIsEnabled(groupInfo.getIsEnabled());
             responseVO.setCreateTime(groupInfo.getCreateTime());
             responseVO.setUpdateTime(groupInfo.getUpdateTime());
-            clearGroupOverviewCache("addGroupToProject");
 
             log.info("将小组关联到项目成功: groupId={}, projectId={}, relationId={}, operatorId={}",
                     request.getGroupId(), request.getProjectId(), relation.getId(), currentUserId);
 
             return ResponseVO.success("关联成功", responseVO);
 
+        } catch (DataAccessException e) {
+            // 事务回滚后，由统一异常处理器区分可重试锁冲突和不可重试的数据错误。
+            throw e;
         } catch (Exception e) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             log.error("关联小组到项目异常", e);
-            return ResponseVO.error("关联失败: " + e.getMessage());
+            return ResponseVO.error("关联小组到项目失败");
         }
     }
 
@@ -386,7 +395,7 @@ public class GroupServiceImpl implements IGroupService {
     }
 
     @Override
-    public ResponseVO<List<GroupVO>> getProjectGroups(Long currentUserId, Long projectId) {
+    public ResponseVO<List<GroupVO>> getProjectGroups(Long currentUserId, Long projectId, boolean management) {
         try {
             // 1. 验证登录态
             if (currentUserId == null) {
@@ -398,27 +407,18 @@ public class GroupServiceImpl implements IGroupService {
                 return ResponseVO.unauthorized("用户不存在");
             }
 
-            // 2. 验证项目是否存在
-            Project project = projectMapper.selectById(projectId);
-            if (project == null) {
+            ScoringScope scope = projectMapper.selectScoringScope(projectId, currentUserId);
+            if (scope == null) {
                 return ResponseVO.notFound("项目不存在");
             }
-
-            // 3. 新增：检查当前用户是否被授权查看该项目
-            // 用户必须在project_scorer中有该项目的授权记录，否则无权访问
-            List<ProjectScorer> projectScorers = projectScorerMapper.selectByProjectId(projectId);
-            boolean isAuthorized = projectScorers.stream()
-                    .anyMatch(scorer -> scorer.getUserId().equals(currentUserId));
-            if (!isAuthorized) {
-                // 权限校验：只有管理员可以查看非授权小组
-                if (!"super_admin".equals(currentUser.getRole()) && !"admin".equals(currentUser.getRole())) {
-                    log.warn("用户未授权访问项目的小组列表: userId={}, projectId={}", currentUserId, projectId);
-                    return ResponseVO.forbidden("权限不足，只有管理员可以查看非授权的项目小组");
-                }
+            boolean admin = "super_admin".equals(currentUser.getRole()) || "admin".equals(currentUser.getRole());
+            if (management ? !admin : !scope.eligible() && (scope.assigned() || !admin)) {
+                return ResponseVO.forbidden("您没有权限查看该项目小组");
             }
 
-            // 4. 尝试从缓存获取小组列表
-            Object cache = projectCacheUtil.getProjectGroupsCache(projectId);
+            // 评分视图使用当前名单。未分配的管理员仍可查看全部组。
+            boolean scoringView = !management && scope.peer() && scope.assigned();
+            Object cache = scoringView ? null : projectCacheUtil.getProjectGroupsCache(projectId);
             if (cache != null) {
                 @SuppressWarnings("unchecked")
                 List<GroupVO> cachedList = (List<GroupVO>) cache;
@@ -437,6 +437,9 @@ public class GroupServiceImpl implements IGroupService {
                     .distinct()
                     .toList());
             for (ProjectGroup relation : relations) {
+                if (scoringView && !scope.allows(relation.getGroupInfoId())) {
+                    continue;
+                }
                 ProjectGroupInfo groupInfo = groupInfoMap.get(relation.getGroupInfoId());
                 if (groupInfo != null) {
                     GroupVO vo = new GroupVO();
@@ -452,7 +455,9 @@ public class GroupServiceImpl implements IGroupService {
                 }
             }
 
-            projectCacheUtil.cacheProjectGroups(projectId, groupVOs);
+            if (!scoringView) {
+                projectCacheUtil.cacheProjectGroups(projectId, groupVOs);
+            }
             log.info("查询项目小组列表成功: projectId={}, count={}, userId={}", projectId, groupVOs.size(), currentUserId);
 
             return ResponseVO.success("查询成功", groupVOs);

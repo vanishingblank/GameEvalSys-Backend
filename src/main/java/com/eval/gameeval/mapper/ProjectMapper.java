@@ -1,6 +1,7 @@
 package com.eval.gameeval.mapper;
 
 import com.eval.gameeval.models.entity.Project;
+import com.eval.gameeval.models.entity.ScoringScope;
 import org.apache.ibatis.annotations.*;
 
 import java.time.LocalDateTime;
@@ -9,6 +10,33 @@ import java.util.Map;
 
 @Mapper
 public interface ProjectMapper {
+    // 始终以 project_scorer 为前提。名单缺行时两个条件均不成立，不能被当作仅评审。
+    String SCORING_SCOPE = """
+            SELECT p.id AS projectId, ps.user_id IS NOT NULL AS assigned,
+                   pr.project_id IS NOT NULL AS peer,
+                   ps.user_id IS NOT NULL AND (pr.project_id IS NULL OR
+                      pm.group_info_id IS NOT NULL OR COALESCE(pm.review_only, 0) = 1) AS eligible,
+                   pm.group_info_id AS ownGroupId
+            FROM project p
+            LEFT JOIN project_scorer ps ON ps.project_id = p.id AND ps.user_id = #{userId}
+            LEFT JOIN project_peer_roster pr ON pr.project_id = p.id
+            LEFT JOIN project_peer_member pm ON pm.project_id = pr.project_id AND pm.user_id = ps.user_id
+            WHERE p.is_deleted = 0
+            """;
+
+    /** 评分事务首条 SQL。与名单和项目编辑的项目排他锁互斥，等待后读取当前授权。 */
+    @Select(SCORING_SCOPE + " AND p.id = #{projectId} LOCK IN SHARE MODE")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE)
+    ScoringScope lockScoringScope(@Param("projectId") Long projectId, @Param("userId") Long userId);
+
+    @Select(SCORING_SCOPE + " AND p.id = #{projectId}")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE)
+    ScoringScope selectScoringScope(@Param("projectId") Long projectId, @Param("userId") Long userId);
+
+    @Select(SCORING_SCOPE + " AND ps.user_id IS NOT NULL")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE)
+    List<ScoringScope> selectAssignedScopes(@Param("userId") Long userId);
+
     // ========== 查询 ==========
     @Select("SELECT id, name, description, start_date AS startDate, end_date AS endDate, " +
             "status, is_enabled AS isEnabled, standard_id AS standardId, " +
@@ -124,7 +152,7 @@ public interface ProjectMapper {
             "create_time AS createTime, update_time AS updateTime " +
             "FROM project " +
             "WHERE id IN (" +
-            "  SELECT DISTINCT project_id FROM project_scorer WHERE user_id = #{userId}" +
+            "<foreach collection='projectIds' item='id' separator=','>#{id}</foreach>" +
             ") " +
             "AND is_deleted = 0 " +
             "<if test='status != null and status != \"\"'>" +
@@ -139,8 +167,8 @@ public interface ProjectMapper {
             "ORDER BY create_time DESC " +
             "LIMIT #{offset}, #{limit}" +
             "</script>")
-    List<Project> selectPageByScorerId(
-            @Param("userId") Long userId,
+    List<Project> selectPageByProjectIds(
+            @Param("projectIds") List<Long> projectIds,
             @Param("offset") int offset,
             @Param("limit") int limit,
             @Param("status") String status,
@@ -149,9 +177,8 @@ public interface ProjectMapper {
     );
 
     @Select("<script>" +
-            "SELECT COUNT(DISTINCT project_id) FROM project_scorer ps " +
-            "JOIN project p ON p.id = ps.project_id " +
-            "WHERE ps.user_id = #{userId} " +
+            "SELECT COUNT(*) FROM project p WHERE p.id IN (" +
+            "<foreach collection='projectIds' item='id' separator=','>#{id}</foreach>) " +
             "AND p.is_deleted = 0 " +
             "<if test='status != null and status != \"\"'>" +
             "  AND p.status = #{status} " +
@@ -163,7 +190,7 @@ public interface ProjectMapper {
             "  AND (p.name LIKE CONCAT('%', #{keyWords}, '%') OR p.description LIKE CONCAT('%', #{keyWords}, '%')) " +
             "</if>" +
             "</script>")
-    Long countByScorerId(@Param("userId") Long userId, @Param("status") String status, @Param("isEnabled") Boolean isEnabled, @Param("keyWords") String keyWords);
+    Long countByProjectIds(@Param("projectIds") List<Long> projectIds, @Param("status") String status, @Param("isEnabled") Boolean isEnabled, @Param("keyWords") String keyWords);
 
     @Select("SELECT id, name, description, start_date AS startDate, end_date AS endDate, " +
             "status, is_enabled AS isEnabled, standard_id AS standardId, " +
@@ -190,32 +217,25 @@ public interface ProjectMapper {
     /**
      * 查询用户打分概览统计
      */
-    @Select("SELECT " +
-            "  COUNT(1) AS totalProjects, " +
-            "  COALESCE(SUM(CASE WHEN p.status = 'ongoing' THEN 1 ELSE 0 END), 0) AS ongoingProjects, " +
-            "  COALESCE(SUM(CASE " +
-            "    WHEN COALESCE(pg.groupCount, 0) > 0 AND COALESCE(sr.scoredCount, 0) = COALESCE(pg.groupCount, 0) " +
-            "    THEN 1 ELSE 0 END), 0) AS completedProjects, " +
-            "  COALESCE(SUM(CASE " +
-            "    WHEN COALESCE(pg.groupCount, 0) = 0 OR COALESCE(sr.scoredCount, 0) < COALESCE(pg.groupCount, 0) " +
-            "    THEN 1 ELSE 0 END), 0) AS pendingProjects " +
-            "FROM (" +
-            "  SELECT DISTINCT project_id AS projectId " +
-            "  FROM project_scorer " +
-            "  WHERE user_id = #{userId}" +
-            ") ap " +
-            "JOIN project p ON p.id = ap.projectId AND p.is_deleted = 0 " +
-            "LEFT JOIN (" +
-            "  SELECT project_id AS projectId, COUNT(DISTINCT group_info_id) AS groupCount " +
-            "  FROM project_group " +
-            "  GROUP BY project_id" +
-            ") pg ON pg.projectId = ap.projectId " +
-            "LEFT JOIN (" +
-            "  SELECT project_id AS projectId, COUNT(DISTINCT group_info_id) AS scoredCount " +
-            "  FROM scoring_record " +
-            "  WHERE user_id = #{userId} " +
-            "  GROUP BY project_id" +
-            ") sr ON sr.projectId = ap.projectId")
+    @Select("""
+            SELECT COUNT(*) AS totalProjects,
+                   COALESCE(SUM(progress.status = 'ongoing'), 0) AS ongoingProjects,
+                   COALESCE(SUM(progress.targets > 0 AND progress.scored = progress.targets), 0) AS completedProjects,
+                   COALESCE(SUM(progress.targets = 0 OR progress.scored < progress.targets), 0) AS pendingProjects
+            FROM (
+                SELECT p.id, p.status, COUNT(pg.id) AS targets, COUNT(sr.id) AS scored
+                FROM (
+            """ + SCORING_SCOPE + """
+                ) scope
+                JOIN project p ON p.id = scope.projectId
+                LEFT JOIN project_group pg ON pg.project_id = p.id
+                    AND (scope.ownGroupId IS NULL OR pg.group_info_id <> scope.ownGroupId)
+                LEFT JOIN scoring_record sr ON sr.project_id = p.id AND sr.group_info_id = pg.group_info_id
+                    AND sr.user_id = #{userId}
+                WHERE scope.eligible = 1
+                GROUP BY p.id, p.status
+            ) progress
+            """)
     Map<String, Object> selectScoringOverviewByUserId(@Param("userId") Long userId);
 
     /**

@@ -1,5 +1,6 @@
 package com.eval.gameeval.models.DTO.Project;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
@@ -34,8 +35,10 @@ public class ProjectUpdateDTO implements Serializable {
     @Schema(type = "string", pattern = "^[1-9][0-9]*$")
     private Long standardId;
 
+    @ArraySchema(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$"))
     private List<Long> groupIds;
 
+    @ArraySchema(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$"))
     private List<Long> scorerIds;
 
     @Pattern(regexp = "^(AUTO|THRESHOLD)$", message = "恶意判定规则类型不正确，仅支持 AUTO 或 THRESHOLD")
