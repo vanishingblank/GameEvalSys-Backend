@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
@@ -26,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // The generation worker rechecks committed permissions on its own connection.
 @Sql(scripts = "classpath:db/test-fixtures.sql", config = @SqlConfig(transactionMode = SqlConfig.TransactionMode.ISOLATED))
+@Import(LoopbackDeepSeek.class)
 @ContextConfiguration(initializers = AiLedgerTestDatabase.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class AiCapabilityWebIntegrationTest extends BaseAuthWebIntegrationTest {
@@ -38,7 +40,7 @@ class AiCapabilityWebIntegrationTest extends BaseAuthWebIntegrationTest {
         registry.add("app.ai.rubric-enabled", () -> false);
         registry.add("app.ai.endpoint", () -> "");
         registry.add("app.ai.api-key", () -> "");
-        registry.add("app.ai.provider", () -> "openai-compatible");
+        registry.add("app.ai.provider", () -> "deepseek");
         registry.add("app.ai.model", () -> "");
         registry.add("app.ai.daily-tokens", () -> 0);
         registry.add("app.ai.requests-per-minute", () -> 0);
@@ -89,9 +91,9 @@ class AiCapabilityWebIntegrationTest extends BaseAuthWebIntegrationTest {
         long previousDailyTokens = settings.getDailyTokens();
         int previousRate = settings.getRequestsPerMinute();
         try {
-            settings.setEndpoint("http://127.0.0.1:" + provider.getAddress().getPort() + "/v1/chat/completions");
+            settings.setEndpoint("http://127.0.0.1:" + provider.getAddress().getPort() + "/chat/completions");
             settings.setApiKey("synthetic-switch-test-key");
-            settings.setModel("synthetic");
+            settings.setModel("deepseek-flash");
             settings.setDailyTokens(1_000_000);
             settings.setRequestsPerMinute(10);
             settings.setEnabled(true);

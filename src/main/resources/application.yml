@@ -106,7 +106,7 @@ app:
       min-abnormal-count: "${AI_REPORT_MIN_ABNORMAL_COUNT:1}"
     endpoint: ${AI_ENDPOINT:}
     api-key: ${AI_API_KEY:}
-    provider: ${AI_PROVIDER:openai-compatible}
+    provider: ${AI_PROVIDER:deepseek}
     model: ${AI_MODEL:}
     daily-tokens: ${AI_DAILY_TOKENS:0}
     requests-per-minute: ${AI_REQUESTS_PER_MINUTE:0}

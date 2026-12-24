@@ -15,6 +15,9 @@ import java.util.Set;
 @Getter
 @Setter
 public class AiProperties {
+    private static final URI CHAT_URL = URI.create("https://api.deepseek.com/chat/completions");
+    private static final Set<String> MODELS = Set.of("deepseek-flash", "deepseek-v4-pro");
+
     private boolean enabled;
     private boolean rubricEnabled;
     private boolean reportEnabled;
@@ -25,7 +28,7 @@ public class AiProperties {
     private int reportWorkers = 2;
     private String endpoint;
     private String apiKey;
-    private String provider = "openai-compatible";
+    private String provider = "deepseek";
     private String model;
     private long dailyTokens;
     private int requestsPerMinute;
@@ -49,19 +52,13 @@ public class AiProperties {
     }
 
     private boolean configured() {
-        if (!enabled || requestsPerMinute < 1
-                || maxOutputTokens < 1 || maxOutputTokens > 32768 || timeoutSeconds < 1 || timeoutSeconds > 25
-                || model == null || !model.matches("[a-zA-Z0-9_./:-]{1,128}")
-                || provider == null || !provider.matches("[a-zA-Z0-9_.-]{1,64}")
-                || apiKey == null || !apiKey.matches("[!-~]+") || endpoint == null) return false;
-        try {
-            URI uri = URI.create(endpoint);
-            if (uri.getHost() == null || uri.getUserInfo() != null || uri.getFragment() != null
-                    || uri.getQuery() != null) return false;
-            return "https".equals(uri.getScheme()) || ("http".equals(uri.getScheme())
-                    && Set.of("127.0.0.1", "localhost", "[::1]").contains(uri.getHost()));
-        } catch (IllegalArgumentException e) {
-            return false;
-        }
+        return enabled && requestsPerMinute > 0
+                && maxOutputTokens >= 1 && maxOutputTokens <= 32768 && timeoutSeconds >= 1 && timeoutSeconds <= 25
+                && "deepseek".equals(provider) && model != null && MODELS.contains(model)
+                && apiKey != null && apiKey.matches("[!-~]+") && chatEndpoint() != null;
+    }
+
+    public URI chatEndpoint() {
+        return CHAT_URL.toString().equals(endpoint) ? CHAT_URL : null;
     }
 }

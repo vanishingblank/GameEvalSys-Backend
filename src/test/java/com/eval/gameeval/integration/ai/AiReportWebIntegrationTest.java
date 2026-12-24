@@ -17,6 +17,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
@@ -38,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+@Import(LoopbackDeepSeek.class)
 @ContextConfiguration(initializers = AiLedgerTestDatabase.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -55,9 +57,9 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
         r.add("app.ai.enabled", () -> true);
         r.add("app.ai.report-enabled", () -> true);
         r.add("app.ai.report-worker-enabled", () -> false);
-        r.add("app.ai.endpoint", () -> "http://127.0.0.1:1");
+        r.add("app.ai.endpoint", () -> "http://127.0.0.1:1/chat/completions");
         r.add("app.ai.api-key", () -> "synthetic");
-        r.add("app.ai.model", () -> "synthetic");
+        r.add("app.ai.model", () -> "deepseek-flash");
         r.add("app.ai.max-output-tokens", () -> 100);
         r.add("app.ai.requests-per-minute", () -> 100);
         r.add("app.ai.report-daily-tokens", () -> 10000000);
@@ -97,14 +99,14 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
                     return;
                 }
                 byte[] body = objectMapper.writeValueAsBytes(Map.of(
-                        "choices", List.of(Map.of("message", Map.of("content", answer))),
+                        "choices", List.of(Map.of("finish_reason", "stop", "message", Map.of("content", answer))),
                         "usage", Map.of("prompt_tokens", promptTokens, "completion_tokens", completionTokens)));
                 exchange.sendResponseHeaders(200, body.length);
                 exchange.getResponseBody().write(body);
             }
         });
         upstream.start();
-        settings.setEndpoint("http://127.0.0.1:" + upstream.getAddress().getPort() + "/");
+        settings.setEndpoint("http://127.0.0.1:" + upstream.getAddress().getPort() + "/chat/completions");
     }
 
     @AfterEach
@@ -166,6 +168,16 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
         assertThat(requests).singleElement().satisfies(input ->
                 assertThat(input).contains("statistics_report_v1", "SMALL_SAMPLE", "S1")
                         .doesNotContain("aliases", "standardHash", "统计测试", "统计指标", "test_", "9311", "9301"));
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM ai_generation_run WHERE report_id=?
+                  AND provider='deepseek' AND model='deepseek-flash' AND prompt_version='report-v2'
+                  AND schema_version='statistics_report_v1'
+                """, Integer.class, id)).isOne();
+        var sent = objectMapper.readTree(requests.get(0));
+        assertThat(sent.at("/response_format/type").asText()).isEqualTo("json_object");
+        assertThat(sent.at("/messages/0/content").asText()).contains("JSON", "statistics_report_v1");
+        assertThat(sent.at("/thinking/type").asText()).isEqualTo("disabled");
+        assertThat(sent.get("model").asText()).isEqualTo("deepseek-flash");
         for (var request : List.of(get(OTHER + "/" + id), get(OTHER + "/" + id + "/export?format=pdf"),
                 post(OTHER + "/" + id + "/retry").header("Idempotency-Key", "wrong"))) {
             query(request, admin, 404);

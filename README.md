@@ -8,6 +8,8 @@
 
 ## AI 评分辅助
 
+首期仅支持 DeepSeek 官方接口。草稿和统计报告共用服务端模型配置，各自有开关和预算。旧通用供应商配置会使能力不可用，升级前请查看 [DeepSeek 接入与升级](deploy/README.md#deepseek-接入与升级)。
+
 管理员可在新建标准时生成、预览并调整草稿。功能默认关闭，只有手动确认才保存标准。原有标准支持可选分档，不提供整份生成。详见 [接口](docs/api/README.md)、[配置与限额](deploy/README.md) 和 [权限](docs/security/rbac-matrix.md)。
 
 管理员可按项目异步生成统计报告，浏览历史并导出已完成报告的 DOCX 或 PDF。报告默认关闭，使用生成时冻结的统计快照。配置、数据范围和停用流程见 [AI 部署说明](deploy/README.md#ai-评分辅助)。

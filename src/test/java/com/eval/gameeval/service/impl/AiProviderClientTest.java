@@ -2,6 +2,7 @@ package com.eval.gameeval.service.impl;
 
 import com.eval.gameeval.config.AiProperties;
 import com.eval.gameeval.exception.AiException;
+import com.eval.gameeval.integration.ai.LoopbackDeepSeek;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
@@ -21,7 +22,7 @@ import static org.assertj.core.api.Assertions.*;
 @ExtendWith(OutputCaptureExtension.class)
 class AiProviderClientTest {
     private static final String MARKER = "synthetic-provider-marker";
-    private final AiProperties settings = new AiProperties();
+    private final AiProperties settings = new LoopbackDeepSeek.Settings();
     private final ObjectMapper json = new ObjectMapper();
     private final AiProviderClient client = new AiProviderClient(json, settings);
     private HttpServer provider;
@@ -29,10 +30,10 @@ class AiProviderClientTest {
     @BeforeEach
     void start() throws IOException {
         provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        settings.setEndpoint("http://127.0.0.1:" + provider.getAddress().getPort() + "/chat");
+        settings.setEndpoint("http://127.0.0.1:" + provider.getAddress().getPort() + "/chat/completions");
         settings.setEnabled(true);
         settings.setRubricEnabled(true);
-        settings.setModel("synthetic");
+        settings.setModel("deepseek-flash");
         settings.setApiKey(MARKER);
         settings.setDailyTokens(100000);
         settings.setRequestsPerMinute(5);
@@ -49,14 +50,84 @@ class AiProviderClientTest {
         settings.setDailyTokens(100);
         settings.setEndpoint("http://example.invalid/chat");
         assertThat(settings.available()).isFalse();
-        settings.setEndpoint("https://example.invalid/chat");
+        settings.setEndpoint("http://127.0.0.1:" + provider.getAddress().getPort() + "/chat/completions");
+        assertThat(settings.available()).isTrue();
         settings.setApiKey("");
         assertThat(settings.available()).isFalse();
     }
 
     @Test
+    void onlyOfficialDeepSeekConfigurationEnablesBothFeatures() {
+        var production = new AiProperties();
+        production.setEnabled(true);
+        production.setRubricEnabled(true);
+        production.setReportEnabled(true);
+        production.setDailyTokens(10000);
+        production.setReportDailyTokens(10000);
+        production.setRequestsPerMinute(5);
+        production.setApiKey(MARKER);
+        production.setEndpoint("https://api.deepseek.com/chat/completions");
+        production.setModel("deepseek-flash");
+        assertThat(production.getProvider()).isEqualTo("deepseek");
+        assertThat(production.available() && production.reportAvailable()).isTrue();
+        production.setModel("deepseek-v4-pro");
+        assertThat(production.available() && production.reportAvailable()).isTrue();
+        production.setProvider("openai-compatible");
+        assertThat(production.available() || production.reportAvailable()).isFalse();
+        production.setProvider("deepseek");
+        production.setModel("another-model");
+        assertThat(production.available() || production.reportAvailable()).isFalse();
+        production.setModel("deepseek-flash");
+        for (String endpoint : java.util.List.of("", "http://127.0.0.1:9000/chat/completions",
+                "http://api.deepseek.com/chat/completions", "https://api.deepseek.com.example.invalid/chat/completions",
+                "https://api.deepseek.com@other.invalid/chat/completions", "https://api.deepseek.com:444/chat/completions",
+                "https://api.deepseek.com/chat/completions?redirect=1", "https://api.deepseek.com/other")) {
+            production.setEndpoint(endpoint);
+            assertThat(production.available() || production.reportAvailable()).as(endpoint).isFalse();
+        }
+    }
+
+    @Test
+    void jsonModeKeepsSchemaInSystemMessageForFirstCallAndRepair() throws Exception {
+        settings.setModel("deepseek-flash");
+        var schema = json.createObjectNode().put("type", "object").put("additionalProperties", false);
+        for (boolean repair : new boolean[]{false, true}) {
+            var body = json.readTree(client.request("生成草稿", "合成输入", schema, repair));
+            assertThat(body.at("/response_format/type").asText()).isEqualTo("json_object");
+            assertThat(body.path("response_format").size()).isOne();
+            assertThat(body.at("/thinking/type").asText()).isEqualTo("disabled");
+            assertThat(body.path("stream").isBoolean() && !body.path("stream").booleanValue()).isTrue();
+            assertThat(body.path("model").asText()).isEqualTo("deepseek-flash");
+            assertThat(body.path("max_tokens").asInt()).isEqualTo(settings.getMaxOutputTokens());
+            assertThat(body.at("/messages/0/content").asText()).contains("JSON", schema.toString())
+                    .doesNotContain("合成输入", MARKER);
+            assertThat(body.at("/messages/1/content").asText()).isEqualTo("合成输入");
+            assertThat(body.at("/messages/0/content").asText().contains("校验失败")).isEqualTo(repair);
+        }
+    }
+
+    @Test
+    void incompatibleProviderNeverReceivesCredentialsEvenOnDirectDispatch() {
+        var sent = new AtomicInteger();
+        provider.createContext("/", exchange -> {
+            try (exchange) {
+                sent.incrementAndGet();
+                exchange.sendResponseHeaders(400, -1);
+            }
+        });
+        provider.start();
+        byte[] body = request();
+        settings.setProvider("openai-compatible");
+        var cancelled = new AtomicInteger();
+        assertThatThrownBy(() -> client.send(body, deadline(), cancelled::incrementAndGet))
+                .isInstanceOf(AiException.class).extracting("status").isEqualTo(503);
+        assertThat(sent.get()).isZero();
+        assertThat(cancelled.get()).isOne();
+    }
+
+    @Test
     void unknownUsageRemainsUnknown() {
-        reply(200, "{\"choices\":[{\"message\":{\"content\":\"draft\"}}]}");
+        reply(200, "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"draft\"}}]}");
         var result = client.send(request(), deadline(), this::unexpectedCancellation);
         assertThat(result.text()).isEqualTo("draft");
         assertThat(result.inputTokens()).isNull();
@@ -65,8 +136,8 @@ class AiProviderClientTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "{\"choices\":[{\"message\":{\"content\":\"draft\"}}],\"usage\":{},\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":0}}",
-            "{\"choices\":[{\"message\":{\"content\":\"draft\"}}]} {}"
+            "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"draft\"}}],\"usage\":{},\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":0}}",
+            "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"draft\"}}]} {}"
     })
     void refusesAmbiguousUpstreamEnvelope(String response) {
         reply(200, response);
@@ -81,16 +152,31 @@ class AiProviderClientTest {
             "{\"prompt_tokens\":5,\"completion_tokens\":2,\"total_tokens\":10}"
     })
     void treatsImpossibleUsageAsUnknown(String usage) {
-        reply(200, "{\"choices\":[{\"message\":{\"content\":\"draft\"}}],\"usage\":" + usage + "}");
+        reply(200, "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"draft\"}}],\"usage\":" + usage + "}");
         var result = client.send(request(), deadline(), this::unexpectedCancellation);
         assertThat(result.text()).isEqualTo("draft");
         assertThat(result.inputTokens()).isNull();
         assertThat(result.outputTokens()).isNull();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"message\":{\"content\":\"draft\"}}",
+            "{\"finish_reason\":\"stop\",\"message\":{\"content\":\"   \",\"reasoning_content\":\"private\"}}",
+            "{\"finish_reason\":\"length\",\"message\":{\"content\":\"partial\"}}"
+    })
+    void incompleteDeepSeekChoicesCannotBeDeliveredButUsageStillCounts(String choice) {
+        reply(200, "{\"choices\":[" + choice + "],\"usage\":{\"prompt_tokens\":6,\"completion_tokens\":3,"
+                + "\"prompt_cache_hit_tokens\":4,\"prompt_cache_miss_tokens\":2,\"total_tokens\":9}}");
+        var result = client.send(request(), deadline(), this::unexpectedCancellation);
+        assertThat(result.text()).isNull();
+        assertThat(result.inputTokens()).isEqualTo(6L);
+        assertThat(result.outputTokens()).isEqualTo(3L);
+    }
+
     @Test
     void slowResponseTimesOutAfterRequestStarted() {
-        provider.createContext("/chat", exchange -> {
+        provider.createContext("/chat/completions", exchange -> {
             try (exchange) {
                 exchange.getRequestBody().readAllBytes();
                 exchange.sendResponseHeaders(200, 0);
@@ -116,7 +202,7 @@ class AiProviderClientTest {
     @ParameterizedTest
     @ValueSource(ints = {262144, 262145})
     void enforcesChunkedResponseLimit(int bytes) {
-        String body = "{\"choices\":[{\"message\":{\"content\":\"draft\"}}]}";
+        String body = "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"draft\"}}]}";
         reply(200, body + " ".repeat(bytes - body.length()));
         if (bytes == 262144) {
             assertThat(client.send(request(), deadline(), this::unexpectedCancellation).text()).isEqualTo("draft");
@@ -144,7 +230,7 @@ class AiProviderClientTest {
     private byte[] request() { return client.request("strict", MARKER, json.createObjectNode(), false); }
     private long deadline() { return System.nanoTime() + TimeUnit.SECONDS.toNanos(5); }
     private void reply(int status, String body) {
-        provider.createContext("/chat", exchange -> {
+        provider.createContext("/chat/completions", exchange -> {
             try (exchange) {
                 exchange.getRequestBody().readAllBytes();
                 exchange.sendResponseHeaders(status, 0);
