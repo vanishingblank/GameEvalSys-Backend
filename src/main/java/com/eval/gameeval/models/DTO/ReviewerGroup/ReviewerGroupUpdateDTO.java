@@ -1,5 +1,7 @@
 package com.eval.gameeval.models.DTO.ReviewerGroup;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -36,5 +38,6 @@ public class ReviewerGroupUpdateDTO implements Serializable {
      * 评审组成员ID列表（可选，全量替换）
      * 传入null或空列表会清空所有成员
      */
+    @ArraySchema(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$"))
     private List<Long> memberIds;
 }

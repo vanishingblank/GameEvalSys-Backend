@@ -81,6 +81,7 @@ public interface ScoringRecordMapper {
             "total_score AS totalScore, is_malicious AS isMalicious, create_time AS createTime, update_time AS updateTime " +
             "FROM scoring_record " +
             "WHERE project_id = #{projectId} AND user_id = #{userId} " +
+            "<if test='ownGroupId != null'> AND group_info_id != #{ownGroupId} </if>" +
             "<if test='isMalicious != null'>" +
             "  AND is_malicious = #{isMalicious} " +
             "</if>" +
@@ -92,19 +93,20 @@ public interface ScoringRecordMapper {
             @Param("userId") Long userId,
             @Param("offset") int offset,
             @Param("limit") int limit,
-            @Param("isMalicious") Integer isMalicious
+            @Param("isMalicious") Integer isMalicious, @Param("ownGroupId") Long ownGroupId
     );
 
     @Select("<script>" +
             "SELECT COUNT(*) FROM scoring_record " +
             "WHERE project_id = #{projectId} AND user_id = #{userId} " +
+            "<if test='ownGroupId != null'> AND group_info_id != #{ownGroupId} </if>" +
             "<if test='isMalicious != null'>" +
             "  AND is_malicious = #{isMalicious} " +
             "</if>" +
             "</script>")
     Long countByProjectAndUser(@Param("projectId") Long projectId,
                                @Param("userId") Long userId,
-                               @Param("isMalicious") Integer isMalicious);
+                               @Param("isMalicious") Integer isMalicious, @Param("ownGroupId") Long ownGroupId);
 
     /**
      * 查询小组平均分

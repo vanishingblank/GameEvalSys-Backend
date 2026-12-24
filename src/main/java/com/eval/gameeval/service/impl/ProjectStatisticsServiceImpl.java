@@ -188,9 +188,11 @@ public class ProjectStatisticsServiceImpl implements IProjectStatisticsService {
                 return ResponseVO.unauthorized("用户信息无效");
             }
 
-            Object cache = scoringOverviewCacheUtil.getUserOverviewCache(currentUserId);
-            if (cache != null) {
-                ScoringOverviewVO cachedOverview = (ScoringOverviewVO) cache;
+            List<ScoringScope> assigned = projectMapper.selectAssignedScopes(currentUserId);
+            boolean cacheable = assigned.stream().noneMatch(ScoringScope::peer);
+            Object cache = cacheable ? scoringOverviewCacheUtil.getUserOverviewCache(currentUserId) : null;
+            if (cache instanceof ScoringOverviewVO cachedOverview
+                    && Objects.equals(cachedOverview.getTotalProjects(), (long) assigned.size())) {
                 log.info("【缓存命中】获取用户打分概览: userId={}, total={}",
                         currentUserId, cachedOverview.getTotalProjects());
                 return ResponseVO.success("获取成功", cachedOverview);
@@ -206,7 +208,9 @@ public class ProjectStatisticsServiceImpl implements IProjectStatisticsService {
                     .setCompletedProjects(toLong(overviewMap.get("completedProjects")))
                     .setPendingProjects(toLong(overviewMap.get("pendingProjects")));
 
-            scoringOverviewCacheUtil.cacheUserOverview(currentUserId, overviewVO);
+            if (cacheable) {
+                scoringOverviewCacheUtil.cacheUserOverview(currentUserId, overviewVO);
+            }
             log.info("获取用户打分概览成功: userId={}, total={}",
                     currentUserId, overviewVO.getTotalProjects());
             return ResponseVO.success("获取成功", overviewVO);

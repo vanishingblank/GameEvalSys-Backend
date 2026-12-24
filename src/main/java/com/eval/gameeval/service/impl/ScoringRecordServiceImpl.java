@@ -79,9 +79,6 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
     private ProjectGroupInfoMapper groupInfoMapper;
 
     @Autowired
-    private ProjectScorerMapper scorerMapper;
-
-    @Autowired
     private ScoringIndicatorMapper indicatorMapper;
 
     @Autowired
@@ -115,7 +112,7 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
      *       后返回错误响应），保证不会出现“主记录已更新但明细还是旧的”等部分写入。</li>
      *   <li>缓存失效、统计汇总重算、恶意标记重算全部注册在事务提交之后（afterCommit）执行；
      *       事务回滚或提交失败时不会清缓存、也不会触发重算。</li>
-     *   <li>并发控制：先对 {@code project_group} 关联行加行锁，串行化同一项目-小组的评分写入；
+     *   <li>并发控制：先共享锁定项目和评分范围，再锁 {@code project_group} 行串行化同组评分；
      *       再通过锁定读（{@code SELECT ... FOR UPDATE}）读取最新主记录。首次插入命中
      *       {@code uk_project_group_user} 唯一约束时自动重试为修改，仍无法处理时抛出
      *       {@link ScoringConflictException}（HTTP 200 + code=409 + retryable=true）。</li>
@@ -128,9 +125,6 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
         if (currentUserId == null) {
             throw BusinessException.unauthorized("Token无效");
         }
-        if (userMapper.selectById(currentUserId) == null) {
-            throw BusinessException.unauthorized("用户不存在");
-        }
         if (request == null) {
             throw BusinessException.badRequest("打分请求不能为空");
         }
@@ -141,8 +135,12 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
         }
 
         // ---------- 2. 项目状态与时间窗口校验 ----------
+        ScoringScope scope = projectMapper.lockScoringScope(projectId, currentUserId);
+        if (userMapper.selectById(currentUserId) == null) {
+            throw BusinessException.unauthorized("用户不存在");
+        }
         Project project = projectMapper.selectById(projectId);
-        if (project == null) {
+        if (scope == null || project == null) {
             throw BusinessException.badRequest("项目不存在");
         }
         if (!"ongoing".equals(project.getStatus())) {
@@ -168,11 +166,12 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
         }
 
         // ---------- 4. 评审资格校验 ----------
-        List<ProjectScorer> projectScorers = scorerMapper.selectByProjectId(projectId);
-        boolean isScorer = projectScorers != null
-                && projectScorers.stream().anyMatch(scorer -> currentUserId.equals(scorer.getUserId()));
-        if (!isScorer) {
+        if (!scope.eligible()) {
             throw BusinessException.forbidden("您没有权限为该项目打分");
+        }
+
+        if (!scope.allows(groupId)) {
+            throw BusinessException.forbidden("不能为本组打分");
         }
 
         // ---------- 5. 评分集合结构校验（空/重复/空值/精度/可存储范围） ----------
@@ -372,6 +371,14 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
                 return ResponseVO.unauthorized("Token无效");
             }
 
+            ScoringScope scope = projectMapper.selectScoringScope(query.getProjectId(), currentUserId);
+            if (scope == null || !scope.assigned()) {
+                return ResponseVO.notFound("未找到打分记录");
+            }
+            if (!scope.allows(query.getGroupId())) {
+                return ResponseVO.forbidden("您没有权限查看该小组的打分记录");
+            }
+
             // 2. 查询打分记录
             ScoringRecord record = recordMapper.selectByUniqueKey(
                     query.getProjectId(),
@@ -418,16 +425,11 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
                 return ResponseVO.unauthorized("Token无效");
             }
 
-            // 2. 校验项目
-            Project project = projectMapper.selectById(projectId);
-            if (project == null) {
+            ScoringScope scope = projectMapper.selectScoringScope(projectId, currentUserId);
+            if (scope == null) {
                 return ResponseVO.notFound("项目不存在");
             }
-
-            // 3. 校验当前用户是否为该项目打分用户
-            boolean isScorer = scorerMapper.selectByProjectId(projectId).stream()
-                    .anyMatch(scorer -> scorer.getUserId().equals(currentUserId));
-            if (!isScorer) {
+            if (!scope.eligible()) {
                 return ResponseVO.forbidden("您没有权限查看该项目打分记录");
             }
 
@@ -441,7 +443,7 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
 
             // 5. 读取缓存
             String cacheKey = RedisKeyUtil.buildScoringRecordPageKey(projectId, currentUserId, isMalicious, page, size);
-            Object cache = scoringRecordCacheUtil.getUserProjectRecordsCache(cacheKey);
+            Object cache = scope.peer() ? null : scoringRecordCacheUtil.getUserProjectRecordsCache(cacheKey);
             if (cache != null) {
                 ScoringRecordPageVO cachedPage = (ScoringRecordPageVO) cache;
                 log.info("【缓存命中】获取用户项目打分页记录: projectId={}, userId={}, isMalicious={}, page={}, size={}, total={}",
@@ -450,8 +452,9 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
             }
 
             // 6. 查询记录与总数
-            List<ScoringRecord> records = recordMapper.selectPageByProjectAndUser(projectId, currentUserId, offset, size, isMalicious);
-            Long total = recordMapper.countByProjectAndUser(projectId, currentUserId, isMalicious);
+            List<ScoringRecord> records = recordMapper.selectPageByProjectAndUser(
+                    projectId, currentUserId, offset, size, isMalicious, scope.ownGroupId());
+            Long total = recordMapper.countByProjectAndUser(projectId, currentUserId, isMalicious, scope.ownGroupId());
 
             // 7. 批量查询明细并构建VO
             List<Long> recordIds = records.stream().map(ScoringRecord::getId).collect(Collectors.toList());
@@ -473,7 +476,9 @@ public class ScoringRecordServiceImpl implements IScoringRecordService {
             pageVO.setSize(size);
 
             // 8. 写入缓存
-            scoringRecordCacheUtil.cacheUserProjectRecords(cacheKey, pageVO);
+            if (!scope.peer()) {
+                scoringRecordCacheUtil.cacheUserProjectRecords(cacheKey, pageVO);
+            }
 
             log.info("获取用户项目打分页记录成功: projectId={}, userId={}, isMalicious={}, page={}, size={}, count={}, total={}",
                     projectId, currentUserId, isMalicious, page, size, recordVOList.size(), total);

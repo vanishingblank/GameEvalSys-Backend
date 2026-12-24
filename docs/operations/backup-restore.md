@@ -102,7 +102,7 @@ mariadb-dump --defaults-extra-file=/root/.backup-my.cnf \
 FILE=/data/backup/mariadb/gameeval_YYYYMMDD_HHMMSS.sql.gz
 gzip -t "$FILE" && echo 'gzip: OK'
 sha256sum -c "$FILE.sha256"
-gunzip -c "$FILE" | grep -c '^CREATE TABLE'                 # 与当前库表数量对照（V5 为 24 张业务表，Flyway 另建历史表，合计 25 张）
+gunzip -c "$FILE" | grep -c '^CREATE TABLE'                 # 与当前库表数量对照（V6 为 26 张业务表，Flyway 另建历史表，合计 27 张）
 gunzip -c "$FILE" | grep -c 'EVENT `update_project_status`' # 应 ≥1（--events）
 gunzip -c "$FILE" | tail -1 | grep -q 'Dump completed'       # 防止截断
 ```
@@ -211,7 +211,7 @@ docker compose exec mariadb sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -D 
 - 事件 `update_project_status` 存在且状态 `ENABLED`；`@@event_scheduler=ON`（Docker 通过 `--event-scheduler=ON`；LXC 需服务配置开启）。
 - 应用账号能连接并读写（`gameeval` 用户授权存在）；后端启动成功，`/admin/monitor/health` 或实际业务只读接口正常（使用测试/管理员账号，勿在生产随意造数）。
 - Redis 已按 §5.4 清理/重建，避免旧会话与旧缓存指向恢复前的数据；如恢复了更早的备份，登录态应要求重新登录。
-- 启动后检查后端日志中的 Flyway 迁移记录（`Successfully applied`/`Schema is up to date`）与迁移版本，确认无失败/校验不匹配（`validate-on-migrate=true`）；当前版本的 `gameeval` 共 **25** 张表（24 张业务表及 `flyway_schema_history`）。启动到 V5 后，历史表包含 V1 及 V2–V5 的成功记录，从旧版本恢复时 Flyway 会追加待迁移版本。若失败，按 [database-migration.md](./database-migration.md) §7 的失败恢复处理（修复根因 → `flyway repair` 清理失败记录 → 重跑幂等迁移；或从迁移前备份恢复），不要重复强制迁移或手工改历史表。
+- 启动后检查后端日志中的 Flyway 迁移记录（`Successfully applied`/`Schema is up to date`）与迁移版本，确认无失败/校验不匹配（`validate-on-migrate=true`）；当前版本的 `gameeval` 共 **27** 张表（26 张业务表及 `flyway_schema_history`）。启动到 V6 后，历史表包含 V1 及 V2–V6 的成功记录，从旧版本恢复时 Flyway 会追加待迁移版本。若失败，按 [database-migration.md](./database-migration.md) §7 的失败恢复处理（修复根因 → `flyway repair` 清理失败记录 → 重跑幂等迁移；或从迁移前备份恢复），不要重复强制迁移或手工改历史表。
 - 如数据恢复涉及统计/恶意标记：汇总表在备份中已恢复；若担心与明细不一致，可在低峰期触发一次汇总/恶意标记重建（见 §6.2），不要手工改汇总表。
 
 ### 4.5 单表/局部恢复与常见问题
@@ -292,7 +292,7 @@ docker compose exec redis sh -c 'redis-cli -a "$REDIS_PASSWORD" -n 0 FLUSHDB'
 
 ### 6.1 Schema 变更与迁移
 
-- 权威 Schema 与版本化迁移由 **B07（#31）** 统一管理；禁止直接对生产库执行临时 DDL。当前机制：`deploy/shared/mariadb/01-schema.sql` 是全新安装权威 schema，依次包含建库头部、V1 原文与 V3+ 片段。后端启动时 Flyway 11.8.2 执行待迁移版本。V3 的 AI 运行、调用与预算表、V4 的评分分档列、V5 的报告表及运行租约字段随业务数据一起备份与恢复，数据以备份时间点为准。旧版本备份恢复后，按目标版本应用待迁移文件。详见 [迁移手册](./database-migration.md) 与 [ADR-0003](../adr/0003-install-schema-increments.md)。
+- 权威 Schema 与版本化迁移由 **B07（#31）** 统一管理；禁止直接对生产库执行临时 DDL。当前机制：`deploy/shared/mariadb/01-schema.sql` 是全新安装权威 schema，依次包含建库头部、V1 原文与 V3+ 片段。后端启动时 Flyway 11.8.2 执行待迁移版本。V3 的 AI 运行、调用与预算表、V4 的评分分档列、V5 的报告表及运行租约字段、V6 的互评名单及个人归属随业务数据一起备份与恢复，数据以备份时间点为准。旧版本备份恢复后，按目标版本应用待迁移文件。详见 [迁移手册](./database-migration.md) 与 [ADR-0003](../adr/0003-install-schema-increments.md)。
 - **报告恢复与个人数据保护**：冻结快照含报告别名到内部 ID 的映射。对备份、临时恢复库和下载件限制访问及留存，避免在日志或工单中输出快照。恢复后的首次启动保持 `AI_REPORT_ENABLED=false`，避免备份中的历史队列再次外呼。启用前核对任务终态、未知用量和备份之后供应商已计量的调用。参见 [停用与收尾](../../deploy/README.md#停用与收尾)。
 - **备份/恢复与 Flyway 的交互**：备份包含 `flyway_schema_history` 表（若该库已由 Flyway 管理），恢复后首次启动时 Flyway 会自动将库升级到当前应用版本所需的最新迁移（例如恢复的是旧版本备份）；恢复旧备份并启动前应确认允许该升级并保留升级前备份。若需运行**旧版本应用**，必须保证旧版本与当前 Schema 兼容，或同时回退到与旧应用匹配的 Schema/备份；不要用 `FLYWAY_ENABLED=false` 长期绕过迁移。
 - 任何迁移前：完整备份（§3）+ 在旧版 Schema 的副本/隔离环境演练升级 + 记录迁移版本与校验结果。

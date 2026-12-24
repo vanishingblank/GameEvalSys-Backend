@@ -110,7 +110,8 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 | `POST /projects/{id}/end` | ✓ | ✓ | ✗ SEC | ✗ SEC | 结束项目 |
 | `GET /projects/{id}` | ✓ | ✓ | ◐ | ✗ SVC | 管理员任意项目；scorer 仅 `project_scorer` 已分配项目；其他 403（不存在的项目对非管理员也返回 403，避免存在性探测） |
 | `GET /projects/authorized` | ◐ | ◐ | ◐ | ◐ | 按 `project_scorer` 返回当前用户被分配项目（admin/normal 无分配时为 0 条） |
-| `GET /projects/{id}/groups` | ✓ | ✓ | ◐ | ◐ | 管理员任意；其他仅已分配 scorer（normal 未分配则 SVC 403） |
+| `GET /projects/{id}/peer-roster`、`PUT /projects/{id}/peer-roster` | ✓ | ✓ | ✗ SEC | ✗ SEC | 服务层复验管理员。整单保存，名单版本冲突或已有评分拒绝修改 |
+| `GET /projects/{id}/groups` | ✓ | ✓ | ◐ | ◐ | 管理页指定 `management=true`，仅管理员读取全部组。默认按本人可评范围返回，未分配的管理员可查看全部组 |
 | `GET /projects/{id}/records` | ✗ SVC | ✗ SVC | ◐ | ✗ SVC | 当前用户在该项目的打分记录；非管理员未分配返回 SVC 403；管理员不自动放行（按“我的记录”语义） |
 | `GET /projects/{id}/statistics` | ✓ | ✓ | ✗ SEC | ✗ SEC | 项目统计仅管理端 |
 | `GET /projects/{id}/statistics/groups/{gid}` | ✓ | ✓ | ✗ SEC | ✗ SEC | 分组指标统计仅管理端 |
@@ -183,6 +184,7 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 | 资源 | 校验点 | 规则 | 测试 |
 | --- | --- | --- | --- |
 | 项目详情 | `ProjectServiceImpl.getProjectDetail` | 管理员任意；其他角色必须是 `project_scorer` 记录；先校验归属再做缓存/存在性判断，非管理员对不存在项目同样 403 | `AuthRbacMatrixIntegrationTest#projectDetailOwnershipIsScopedToAssignedScorerOrAdmin` |
+| 互评范围 | `ScoringScope`、`PeerRosterServiceImpl` | 普通项目照旧。启用互评后，评分人须有有效分配，分组者排除本组，仅评审者含所有组。详情、任务、历史、概览、提交和改分按本人范围校验。管理员对项目的管理权不授予代评权 | `PeerScoringIntegrationTest`、`PeerRosterWebIntegrationTest`、`PeerRosterTransactionIntegrationTest` |
 | 项目小组 | `GroupServiceImpl.getProjectGroups` | 管理员任意；其他角色需 `project_scorer` | `#projectScopedEndpointsRespectAssignment` |
 | 项目打分记录 | `ScoringRecordServiceImpl.getUserProjectRecords` / `submitScore` | 已分配 scorer 且只能读写自己的记录 | `#projectScopedEndpointsRespectAssignment`、`#scoringRecordPermissionsAndOwnership` |
 | 授权项目列表 | `ProjectServiceImpl.getAuthorizedProjects` | 仅返回当前用户 `project_scorer` 项目 | `#projectScopedEndpointsRespectAssignment` |

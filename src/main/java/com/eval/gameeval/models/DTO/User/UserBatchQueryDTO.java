@@ -1,5 +1,7 @@
 package com.eval.gameeval.models.DTO.User;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -24,6 +26,7 @@ public class UserBatchQueryDTO implements Serializable {
      */
     @NotEmpty(message = "用户ID列表不能为空")
     @Size(min = 1, max = 100, message = "一次最多查询100个用户")
+    @ArraySchema(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$"))
     private List<Long> ids;
 
     /**

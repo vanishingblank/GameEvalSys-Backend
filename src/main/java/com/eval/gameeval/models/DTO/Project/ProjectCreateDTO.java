@@ -1,5 +1,6 @@
 package com.eval.gameeval.models.DTO.Project;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import jakarta.validation.constraints.*;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -41,10 +42,12 @@ public class ProjectCreateDTO implements Serializable {
 
     @NotEmpty(message = "小组ID列表不能为空")
     @Size(min = 1, message = "至少需要一个小组")
+    @ArraySchema(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$"))
     private List<Long> groupIds;
 
     @NotNull(message = "评审组ID不能为空")
     @Min(value = 1, message = "评审组ID必须大于0")
+    @Schema(type = "string", pattern = "^[1-9][0-9]*$")
     private Long reviewerGroupId;
 
     @Pattern(regexp = "^(AUTO|THRESHOLD)$", message = "恶意判定规则类型不正确，仅支持 AUTO 或 THRESHOLD")

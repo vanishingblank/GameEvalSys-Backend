@@ -91,6 +91,8 @@ class SchemaMigrationPathsTest {
                         }
                         flyway.validate();
                         assertThat(flyway.info().pending()).isEmpty();
+                        assertThat(rows(sql, "SELECT COUNT(*) FROM project_peer_roster")).containsExactly("0");
+                        assertThat(rows(sql, "SELECT COUNT(*) FROM project_peer_member")).containsExactly("0");
                         assertThat(flyway.info().applied()).hasSizeGreaterThanOrEqualTo(2);
                         List<String> actual = snapshot(sql);
                         if (reference == null) reference = actual;

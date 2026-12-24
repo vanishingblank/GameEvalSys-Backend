@@ -11,6 +11,8 @@ import com.eval.gameeval.service.IGroupService;
 import com.eval.gameeval.service.IProjectService;
 import com.eval.gameeval.service.IScoringRecordService;
 import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
@@ -54,7 +56,7 @@ public class ProjectController {
     @PutMapping("/{projectId}")
     @LogRecord(value = "编辑项目", module = "Project")
     public ResponseEntity<ResponseVO<Void>> updateProject(
-            @PathVariable Long projectId,
+            @Parameter(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$")) @PathVariable Long projectId,
             @Valid @RequestBody ProjectUpdateDTO request) {
         Long currentUserId = currentUserContext.getCurrentUserId();
         ResponseVO<Void> response = projectService.updateProject(currentUserId, projectId, request);
@@ -67,7 +69,7 @@ public class ProjectController {
     @PostMapping("/{projectId}/end")
     @LogRecord(value = "结束项目", module = "Project")
     public ResponseEntity<ResponseVO<Void>> endProject(
-            @PathVariable Long projectId) {
+            @Parameter(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$")) @PathVariable Long projectId) {
         Long currentUserId = currentUserContext.getCurrentUserId();
         ResponseVO<Void> response = projectService.endProject(currentUserId, projectId);
         return ResponseEntity.ok(response);
@@ -96,7 +98,7 @@ public class ProjectController {
      */
     @GetMapping("/{projectId}")
     public ResponseEntity<ResponseVO<ProjectVO>> getProjectDetail(
-            @PathVariable Long projectId) {
+            @Parameter(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$")) @PathVariable Long projectId) {
         Long currentUserId = currentUserContext.getCurrentUserId();
         ResponseVO<ProjectVO> response = projectService.getProjectDetail(currentUserId, projectId);
         return ResponseEntity.ok(response);
@@ -115,9 +117,10 @@ public class ProjectController {
 
     @GetMapping("/{projectId}/groups")
     public ResponseEntity<ResponseVO<List<GroupVO>>> getProjectGroups(
-            @PathVariable Long projectId) {
+            @Parameter(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$")) @PathVariable Long projectId,
+            @RequestParam(defaultValue = "false") boolean management) {
         Long currentUserId = currentUserContext.getCurrentUserId();
-        ResponseVO<List<GroupVO>> response = groupService.getProjectGroups(currentUserId, projectId);
+        ResponseVO<List<GroupVO>> response = groupService.getProjectGroups(currentUserId, projectId, management);
         return ResponseEntity.ok(response);
     }
 
@@ -126,7 +129,7 @@ public class ProjectController {
      */
     @GetMapping("/{projectId}/records")
     public ResponseEntity<ResponseVO<ScoringRecordPageVO>> getUserProjectRecords(
-            @PathVariable Long projectId,
+            @Parameter(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$")) @PathVariable Long projectId,
             @Valid ScoringRecordPageQueryDTO query) {
         Long currentUserId = currentUserContext.getCurrentUserId();
         ResponseVO<ScoringRecordPageVO> response = scoringRecordService.getUserProjectRecords(currentUserId, projectId, query);

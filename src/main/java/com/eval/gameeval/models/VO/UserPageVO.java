@@ -1,6 +1,10 @@
 package com.eval.gameeval.models.VO;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -44,6 +48,8 @@ public class UserPageVO implements Serializable {
         @Serial
         private static final long serialVersionUID = 1L;
 
+        @JsonSerialize(using = ToStringSerializer.class)
+        @Schema(type = "string", pattern = "^[1-9][0-9]*$")
         private Long id;
         private String username;
         private String name;
@@ -53,6 +59,8 @@ public class UserPageVO implements Serializable {
         @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
         private LocalDateTime createTime;
 
+        @JsonSerialize(contentUsing = ToStringSerializer.class)
+        @ArraySchema(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$"))
         private List<Long> reviewerGroupIds;
     }
 }

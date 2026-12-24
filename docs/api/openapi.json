@@ -369,12 +369,12 @@
       "GroupAddToProjectDTO" : {
         "properties" : {
           "groupId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "projectId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           }
         },
         "required" : [ "groupId", "projectId" ],
@@ -608,8 +608,8 @@
             "type" : "string"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "isEnabled" : {
             "format" : "int32",
@@ -619,12 +619,12 @@
             "type" : "string"
           },
           "projectId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "relationId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "updateTime" : {
             "format" : "date-time",
@@ -1202,6 +1202,115 @@
         },
         "type" : "object"
       },
+      "PeerRosterAssignment" : {
+        "properties" : {
+          "groupId" : {
+            "description" : "仅评审时为空，其他成员必须指定本项目小组",
+            "nullable" : true,
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          },
+          "reviewOnly" : {
+            "default" : false,
+            "type" : "boolean"
+          },
+          "userId" : {
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        },
+        "required" : [ "userId" ],
+        "type" : "object"
+      },
+      "PeerRosterGroup" : {
+        "properties" : {
+          "groupId" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PeerRosterMember" : {
+        "properties" : {
+          "available" : {
+            "type" : "boolean"
+          },
+          "groupId" : {
+            "nullable" : true,
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "reviewOnly" : {
+            "type" : "boolean"
+          },
+          "userId" : {
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PeerRosterRequest" : {
+        "properties" : {
+          "groupIds" : {
+            "description" : "读取时完整的候选作品组 ID，拒绝过期分组",
+            "items" : {
+              "description" : "读取时完整的候选作品组 ID，拒绝过期分组",
+              "pattern" : "[1-9][0-9]{0,18}",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "members" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PeerRosterAssignment"
+            },
+            "type" : "array"
+          },
+          "revision" : {
+            "pattern" : "0|[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        },
+        "required" : [ "groupIds", "members", "revision" ],
+        "type" : "object"
+      },
+      "PeerRosterVO" : {
+        "properties" : {
+          "editable" : {
+            "type" : "boolean"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "groups" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PeerRosterGroup"
+            },
+            "type" : "array"
+          },
+          "members" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PeerRosterMember"
+            },
+            "type" : "array"
+          },
+          "projectId" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "PlatformStatisticsVO" : {
         "properties" : {
           "averageScoreTrend" : {
@@ -1255,8 +1364,10 @@
           },
           "groupIds" : {
             "items" : {
-              "format" : "int64",
-              "type" : "integer"
+              "maxLength" : 2147483647,
+              "minLength" : 1,
+              "pattern" : "^[1-9][0-9]*$",
+              "type" : "string"
             },
             "maxItems" : 2147483647,
             "minItems" : 1,
@@ -1281,9 +1392,8 @@
             "type" : "string"
           },
           "reviewerGroupId" : {
-            "format" : "int64",
-            "minimum" : 1,
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "standardId" : {
             "pattern" : "^[1-9][0-9]*$",
@@ -1338,8 +1448,8 @@
             "type" : "string"
           },
           "creatorId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "description" : {
             "type" : "string"
@@ -1356,14 +1466,14 @@
           },
           "groupIds" : {
             "items" : {
-              "format" : "int64",
-              "type" : "integer"
+              "pattern" : "^[1-9][0-9]*$",
+              "type" : "string"
             },
             "type" : "array"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "isEnabled" : {
             "type" : "boolean"
@@ -1381,13 +1491,13 @@
             "type" : "string"
           },
           "reviewerGroupId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "scorerIds" : {
             "items" : {
-              "format" : "int64",
-              "type" : "integer"
+              "pattern" : "^[1-9][0-9]*$",
+              "type" : "string"
             },
             "type" : "array"
           },
@@ -1545,8 +1655,8 @@
           },
           "groupIds" : {
             "items" : {
-              "format" : "int64",
-              "type" : "integer"
+              "pattern" : "^[1-9][0-9]*$",
+              "type" : "string"
             },
             "type" : "array"
           },
@@ -1568,8 +1678,8 @@
           },
           "scorerIds" : {
             "items" : {
-              "format" : "int64",
-              "type" : "integer"
+              "pattern" : "^[1-9][0-9]*$",
+              "type" : "string"
             },
             "type" : "array"
           },
@@ -1625,8 +1735,8 @@
             "type" : "string"
           },
           "creatorId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "description" : {
             "type" : "string"
@@ -1643,14 +1753,14 @@
           },
           "groupIds" : {
             "items" : {
-              "format" : "int64",
-              "type" : "integer"
+              "pattern" : "^[1-9][0-9]*$",
+              "type" : "string"
             },
             "type" : "array"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "isEnabled" : {
             "type" : "boolean"
@@ -1669,8 +1779,8 @@
           },
           "scorerIds" : {
             "items" : {
-              "format" : "int64",
-              "type" : "integer"
+              "pattern" : "^[1-9][0-9]*$",
+              "type" : "string"
             },
             "type" : "array"
           },
@@ -2402,6 +2512,24 @@
         },
         "type" : "object"
       },
+      "ResponseVOPeerRosterVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PeerRosterVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "ResponseVOPlatformStatisticsVO" : {
         "properties" : {
           "code" : {
@@ -2913,8 +3041,8 @@
           },
           "memberIds" : {
             "items" : {
-              "format" : "int64",
-              "type" : "integer"
+              "pattern" : "^[1-9][0-9]*$",
+              "type" : "string"
             },
             "type" : "array"
           },
@@ -3008,8 +3136,8 @@
           },
           "memberIds" : {
             "items" : {
-              "format" : "int64",
-              "type" : "integer"
+              "pattern" : "^[1-9][0-9]*$",
+              "type" : "string"
             },
             "type" : "array"
           },
@@ -3026,23 +3154,23 @@
             "type" : "string"
           },
           "creatorId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "description" : {
             "type" : "string"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "isEnabled" : {
             "type" : "boolean"
           },
           "memberIds" : {
             "items" : {
-              "format" : "int64",
-              "type" : "integer"
+              "pattern" : "^[1-9][0-9]*$",
+              "type" : "string"
             },
             "type" : "array"
           },
@@ -3148,8 +3276,8 @@
       "ScoreDTO" : {
         "properties" : {
           "indicatorId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "score" : {
             "type" : "number"
@@ -3161,8 +3289,8 @@
       "ScoreVO" : {
         "properties" : {
           "indicatorId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "score" : {
             "type" : "number"
@@ -3213,12 +3341,12 @@
       "ScoringRecordCreateDTO" : {
         "properties" : {
           "groupId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "projectId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "scores" : {
             "items" : {
@@ -3277,12 +3405,12 @@
       "ScoringRecordQueryDTO" : {
         "properties" : {
           "groupId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "projectId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           }
         },
         "required" : [ "groupId", "projectId" ],
@@ -3295,20 +3423,20 @@
             "type" : "string"
           },
           "groupId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "isMalicious" : {
             "format" : "int32",
             "type" : "integer"
           },
           "projectId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "scores" : {
             "items" : {
@@ -3324,8 +3452,8 @@
             "type" : "string"
           },
           "userId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -3892,8 +4020,10 @@
         "properties" : {
           "ids" : {
             "items" : {
-              "format" : "int64",
-              "type" : "integer"
+              "maxLength" : 100,
+              "minLength" : 1,
+              "pattern" : "^[1-9][0-9]*$",
+              "type" : "string"
             },
             "maxItems" : 100,
             "minItems" : 1,
@@ -3972,8 +4102,8 @@
             "type" : "string"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "isEnabled" : {
             "type" : "boolean"
@@ -4119,8 +4249,8 @@
             "type" : "string"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "isEnabled" : {
             "type" : "boolean"
@@ -4130,8 +4260,8 @@
           },
           "reviewerGroupIds" : {
             "items" : {
-              "format" : "int64",
-              "type" : "integer"
+              "pattern" : "^[1-9][0-9]*$",
+              "type" : "string"
             },
             "type" : "array"
           },
@@ -5163,8 +5293,8 @@
           "name" : "groupId",
           "required" : true,
           "schema" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           }
         } ],
         "requestBody" : {
@@ -5195,6 +5325,15 @@
     "/groups/{groupId}/add-to-project" : {
       "post" : {
         "operationId" : "addGroupToProject",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -5324,8 +5463,8 @@
           "name" : "projectId",
           "required" : true,
           "schema" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -5349,8 +5488,8 @@
           "name" : "projectId",
           "required" : true,
           "schema" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           }
         } ],
         "requestBody" : {
@@ -5728,8 +5867,8 @@
           "name" : "projectId",
           "required" : true,
           "schema" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -5848,8 +5987,16 @@
           "name" : "projectId",
           "required" : true,
           "schema" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "management",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
           }
         } ],
         "responses" : {
@@ -5867,6 +6014,72 @@
         "tags" : [ "projects" ]
       }
     },
+    "/projects/{projectId}/peer-roster" : {
+      "get" : {
+        "operationId" : "getPeerRoster",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "maximum" : 9223372036854776000,
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOPeerRosterVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "管理员查看项目互评名单，未启用时版本为 0",
+        "tags" : [ "projects" ]
+      },
+      "put" : {
+        "operationId" : "savePeerRoster",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "maximum" : 9223372036854776000,
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PeerRosterRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOPeerRosterVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "首次评分前按版本保存完整名单并启用互评，版本冲突需重新读取",
+        "tags" : [ "projects" ]
+      }
+    },
     "/projects/{projectId}/records" : {
       "get" : {
         "operationId" : "getUserProjectRecords",
@@ -5875,8 +6088,8 @@
           "name" : "projectId",
           "required" : true,
           "schema" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           }
         }, {
           "in" : "query",
