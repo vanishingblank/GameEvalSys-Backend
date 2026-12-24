@@ -73,6 +73,9 @@ jobs:
       - name: Check schema/migration sync (B07)
         run: ./deploy/shared/mariadb/check-schema-sync.sh
 
+      - name: Exercise schema guard against temporary copies
+        run: ./deploy/shared/mariadb/test-check-schema-sync.sh
+
       - name: Initialize isolated test database
         run: |
           set -euo pipefail
