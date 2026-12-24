@@ -1,6 +1,9 @@
 package com.eval.gameeval.models.VO;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -29,6 +32,8 @@ public class ProjectVO implements Serializable {
 
     private String status;
     private Boolean isEnabled;
+    @JsonSerialize(using = ToStringSerializer.class)
+    @Schema(type = "string", pattern = "^[1-9][0-9]*$")
     private Long standardId;
     private String maliciousRuleType;
     private BigDecimal maliciousScoreLower;

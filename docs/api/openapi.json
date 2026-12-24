@@ -1238,9 +1238,8 @@
             "type" : "integer"
           },
           "standardId" : {
-            "format" : "int64",
-            "minimum" : 1,
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "startDate" : {
             "format" : "date-time",
@@ -1345,8 +1344,8 @@
             "type" : "array"
           },
           "standardId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "startDate" : {
             "format" : "date-time",
@@ -1527,8 +1526,8 @@
             "type" : "array"
           },
           "standardId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "startDate" : {
             "format" : "date-time",
@@ -1628,8 +1627,8 @@
             "type" : "array"
           },
           "standardId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "startDate" : {
             "format" : "date-time",

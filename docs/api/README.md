@@ -119,4 +119,4 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-openapi TEST_DB=gameeval_w3_openapi
 - `POST /ai/scoring-standards/drafts` 接收 20–2000 字的 brief、1–100 的整数 totalScore（默认 100）和 includeRubricLevels（默认 true）。`POST /ai/scoring-standards/drafts/revise` 将 brief 换成完整 draft 和 2–300 字 instruction。上限为 1 MiB，每个明确操作提供独立的 `Idempotency-Key`，仅允许 1–96 个英文字母、数字、点、下划线、冒号和连字符。网络重放保留原键。
 - 返回 `data.generationId` 字符串、`data.draft` 和 `data.validation`。草稿无持久化标准 ID。该键已登记时，即使请求结果丢失，也只返回 HTTP 200、code 409、retryable=false。需要使用者确认新的生成动作。HTTP 400 是输入校验失败，422 表示一次修复后仍无效，429 表示额度或频率超限，503 表示 AI_UNAVAILABLE 或 AI_TIMEOUT。错误详情见 data.errorCode。
 - 只有显式保存才向 `/scoring-standards` 发送标准。指标 rubricLevels 省略或 null 在新建时表示无分档，在编辑时保留原值。传 [] 清空，传 2–5 档替换。整数端点升序连续，按下一档下界划分小数，最高档含满分。保留旧档与新分值不兼容时拒绝整单。目标总分只约束生成与调整。
-- 标准详情、列表及新建结果的标准、分类、指标和分类引用 ID 序列化为十进制字符串。更新接口仍接受旧数字 ID 和十进制字符串。客户端不得用 Number 转换 64 位 ID。
+- 标准详情、列表及新建结果的标准、分类、指标和分类引用 ID 序列化为十进制字符串。项目创建、列表和详情中的 `standardId` 也采用十进制字符串。创建与更新请求兼容旧数字 ID 和十进制字符串。仅修改项目名称时省略 `standardId`，保留原绑定。客户端不得用 Number 转换 64 位 ID。
