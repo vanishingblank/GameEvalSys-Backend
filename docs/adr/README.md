@@ -13,6 +13,7 @@
 |---|---|---|---|---|---|
 | [ADR-0001](./0001-auth-session-and-response-contract.md) | 认证会话模型与统一响应契约 | Accepted（B05 #30 实现补充见修订记录） | 2026-12-23 | #26、#30 | JWT Access Token + Redis 会话 + 每请求 DB 用户/角色校验；Refresh 严格单次轮换并拉黑旧 Access；`ResponseVO` 与 HTTP 状态并存（含 409 `retryable`）；代理信任边界、CORS 预检、日志脱敏；后端授权为唯一依据 |
 | [ADR-0002](./0002-schema-authority-and-migrations.md) | 权威 Schema 与版本化迁移机制 | Accepted | 2026-12-23 | #26、#31 | `deploy/shared/mariadb/01-schema.sql`（LXC 副本字节一致）为权威全新安装 Schema；Flyway 11.8.2（V1 baseline + 幂等 V2 旧部署升级，`baseline-on-migrate=true`、`baseline-version=1`）；不执行 `SET GLOBAL`；详见 `docs/operations/database-migration.md` |
+| [ADR-0003](./0003-install-schema-increments.md) | 全新安装 Schema 的前向增量校验 | Accepted | 2026-12-24 | AI-B01 | 固定 V1/V2 摘要，安装 SQL 按版本追加并校验 V3+ 原文，隔离 MariaDB 验证三条迁移路径 |
 
 > 说明：ADR-0001、ADR-0002 均已于 2026-12-23 接受并落盘；操作步骤（初始化、升级、失败恢复、账号权限）以 `docs/operations/` 为准。已 Accepted 的结论不直接改写；B05 #30 在 ADR-0001 既定决策框架内做了实现补充（含刷新轮换/撤销、每请求 DB 校验、代理信任边界、错误契约与日志脱敏），已在文末追加「修订记录」，未改变决策方向；后续如改变决策方向须新增 ADR 并在此登记，旧 ADR 标注 `Superseded by ADR-NNNN`。完整接口矩阵与接受风险见 [docs/security/rbac-matrix.md](../security/rbac-matrix.md)。
 

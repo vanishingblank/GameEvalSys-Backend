@@ -63,19 +63,21 @@
 
 ```text
 deploy/shared/mariadb/01-schema.sql
-  = 数据库创建/USE 头部 + src/main/resources/db/migration/V1__baseline_schema.sql 主体
+  = 数据库创建/USE 头部 + src/main/resources/db/migration/V1__baseline_schema.sql 原文
+    + 按版本数值升序排列的 V3+ 片段
 deploy/lxc-multi-ct/ct-mariadb/01-schema.sql
   = deploy/shared/mariadb/01-schema.sql 的字节一致副本
 ```
 
 - `01-schema.sql` 必须保留 `CREATE DATABASE IF NOT EXISTS gameeval ...;` 与 `USE gameeval;`（Docker entrypoint、`deploy/test/init-test-db.sh` 的 sed 改写与 LXC 手工导入依赖这两行格式）。
-- `V1__baseline_schema.sql` **不得**包含 `CREATE DATABASE`/`USE`（Flyway 在目标 schema 内执行）。
-- 校验同步：
+- `V1__baseline_schema.sql` **不得**包含 `CREATE DATABASE`/`USE`（Flyway 在目标 schema 内执行）。V1/V2 摘要固定。V2 由 Flyway 执行，安装 SQL 从 V3 开始追加。
+- 门禁依次核对 LXC 副本、V1/V2 摘要和安装 SQL 主体字节。自测使用临时文件验证正常追加与拒绝场景。
 
 ```bash
 cd GameEvalSys-Backend
 sha256sum deploy/shared/mariadb/01-schema.sql deploy/lxc-multi-ct/ct-mariadb/01-schema.sql
-./deploy/shared/mariadb/check-schema-sync.sh   # 校验 LXC 副本一致 + 01-schema 主体与 V1 一致
+./deploy/shared/mariadb/check-schema-sync.sh
+./deploy/shared/mariadb/test-check-schema-sync.sh
 ```
 
 ### 3.2 表、字符集与事件
@@ -90,11 +92,28 @@ sha256sum deploy/shared/mariadb/01-schema.sql deploy/lxc-multi-ct/ct-mariadb/01-
 ### 3.3 新增结构变更（V3+）流程
 
 1. 备份（升级前必须；见 §7）。
-2. 新建 `src/main/resources/db/migration/V{N}__<简短描述>.sql`（N 递增；**已发布的 V1/V2/V3… 不可修改**，否则 Flyway 校验失败）。
-3. 同步更新 `deploy/shared/mariadb/01-schema.sql` 与 `deploy/lxc-multi-ct/ct-mariadb/01-schema.sql`（使全新安装与升级后一致；同步手段：在 V1 基线上累加，或按现行方式由 V1 主体生成头部文件），并运行 `check-schema-sync.sh`。
-4. 互联网/隔离库验证：旧版库副本升级、空库/01-schema 新库、升级后结构对比、数据与约束、重复执行。
+2. 新建 `src/main/resources/db/migration/V<N>__<描述>.sql`。使用递增的十进制整数版本号，可跳号，每个版本唯一且没有前导零。描述以英文字母或数字开头，后续可含下划线和连字符。已发布的迁移保持原文。
+3. 在 `deploy/shared/mariadb/01-schema.sql` 尾部写入独占一行的 `-- BEGIN <迁移文件名>`，紧接迁移文件的原文和末尾换行，再写入 `-- END <迁移文件名>`。片段按数值版本顺序紧邻排列，迁移原文须保留末尾换行并避开保留边界标记。示例使用 `-- BEGIN V3__ai_generation.sql` 和 `-- END V3__ai_generation.sql`。更新 LXC 的字节一致副本，并运行 `check-schema-sync.sh`。
+4. 在隔离环境执行 `./scripts/run-backend-tests.sh clean verify`，由 `SchemaMigrationPathsTest` 验证空库 Flyway、最新安装 SQL 后 Flyway、含合成数据的 V2 库升级。对比结构、菜单种子和保留的旧数据，并验证再次迁移无变化。
 5. 同步测试夹具（`src/test/resources/db/test-fixtures.sql`）、文档与必要的备份说明；在 PR 中说明变更与回滚方式。
 6. 迁移只做**可重复、向前兼容**的变更；删除列/表、改类型等破坏性变更须单独评审并走“扩展-回填-收缩”多版本流程。
+
+以下示例假设 V3 是下一份尚未追加的迁移，文件已通过人工审查且可重复执行。将文件名替换为实际版本后，仅在开发工作树执行一次。安装 SQL 会先执行该片段，Flyway 随后再次执行并写入历史。
+
+```bash
+name=V3__ai_generation.sql
+file="src/main/resources/db/migration/$name"
+shared=deploy/shared/mariadb/01-schema.sql
+test -s "$file" && ! grep -Fqx -- "-- BEGIN $name" "$shared" || exit 1
+{
+  printf '%s\n' "-- BEGIN $name"
+  cat "$file"
+  printf '%s\n' "-- END $name"
+} >> "$shared"
+cp "$shared" deploy/lxc-multi-ct/ct-mariadb/01-schema.sql
+./deploy/shared/mariadb/check-schema-sync.sh
+./deploy/shared/mariadb/test-check-schema-sync.sh
+```
 
 ## 4. 版本化迁移机制（Flyway）
 
