@@ -19,6 +19,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 COMPOSE_FILE="$ROOT/deploy/test/docker-compose.yml"
 MAVEN_IMAGE="${MAVEN_IMAGE:-maven:3.9-eclipse-temurin-17}"
 TEST_DB_NAME="${TEST_DB_NAME:-gameeval_test}"
+if [[ ! "$TEST_DB_NAME" =~ ^[a-zA-Z0-9_]{1,64}$ || "${TEST_DB_NAME,,}" =~ ^(gameeval|mysql|information_schema|performance_schema|sys)$ ]]; then
+  echo "TEST_DB_NAME 必须是独立测试库名，仅支持 1–64 个字母、数字或下划线。" >&2
+  exit 1
+fi
 MARIADB_TEST_PORT="${MARIADB_TEST_PORT:-13306}"
 REDIS_TEST_PORT="${REDIS_TEST_PORT:-16380}"
 MARIADB_ROOT_PASSWORD="${MARIADB_ROOT_PASSWORD:-root123456}"
@@ -40,6 +44,7 @@ docker run --rm --network host \
   -v "$ROOT":/app \
   -v gameeval-m2:/root/.m2 \
   -w /app \
+  -e TEST_DB_NAME \
   -e SPRING_DATASOURCE_URL="jdbc:mariadb://127.0.0.1:${MARIADB_TEST_PORT}/${TEST_DB_NAME}?useUnicode=true&characterEncoding=utf8&allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=Asia/Shanghai" \
   -e SPRING_DATASOURCE_USERNAME=root \
   -e SPRING_DATASOURCE_PASSWORD="$MARIADB_ROOT_PASSWORD" \
