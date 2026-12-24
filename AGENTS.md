@@ -270,7 +270,7 @@ APP_ADMIN_INIT_ENABLED=false APP_CACHE_SCHEDULER_ENABLED=false \
 - refresh 严格单次轮换（无宽限期）：多标签/并发刷新未串行化可能触发重登；前端以 `refreshPromise` 串行化。
 - `admin` 可查看/踢其他 `admin` 会话、可重置非 `super_admin` 用户密码（含其他 admin），仅禁止操作 `super_admin`；`admin` 仍可管理其他管理员账号（除删除/改角色/提权限制）。
 - 服务层直调残留：`ReviewerGroupServiceImpl` list/detail、`MenuServiceImpl.isAdmin`、`GroupServiceImpl.getAllGroups` 的旧角色判断在 HTTP 层已由 `SecurityConfig` 收紧，但直接调用服务层不受保护（纵深防御待改进）；`submissions` 未限制仅 `normal` 提交（评审/管理员也可提交，属既有行为）。
-- 统计摘要并发重建（B08 发现；Issue #46 已修复并发死锁）：同项目重建已由项目行 `SELECT ... FOR UPDATE` 串行化（`B08-ASYNC-03/04/05` 覆盖，0 死锁牺牲者）；**仍未修**：`rebuildProjectStatisticsSummaryAsync` 无重试（失败仅日志）、无摘要任务状态/手工重建入口、无任务去重；项目行锁期间同项目评分写入/项目编辑短暂等待。
+- 统计摘要并发重建（B08 发现；Issue #46 已修复并发死锁）：同项目重建已由项目行 `SELECT ... FOR UPDATE` 串行化（`B08-ASYNC-03/04/05` 覆盖，0 死锁牺牲者）；**仍未修**：`rebuildProjectStatisticsSummaryAsync` 无重试（失败仅日志）、无摘要任务状态/手工重建入口、无任务去重；项目行锁期间引用 `project` 的子表写入（评分、`project_group`、`project_scorer`、`submission_record` 等）与项目编辑短暂等待，不同项目仅在项目行锁层面不互斥，摘要表共享索引并发/间隙锁未单独实测，大项目/长重建 `lock wait timeout` 未验证；既有锁序反转未修复（详见 `docs/operations/statistics-consistency.md` §6.2 第 11 项）。
 - 请求 ID 边界（G06-B）：仅 HTTP 请求线程有 MDC；`@Async`/调度/SSE 推送无 requestId；`/admin/monitor/logs` 不含 requestId；无文件 appender/跨服务 traceId；监控错误摘要可能含 DB 账号/主机（不含口令，仅 super_admin 可见）。
 - OpenAPI 边界（F07-B）：错误响应未逐接口建模、RBAC 角色未写入 operation、导出无响应体 schema、SSE 仅默认 schema；`OPENAPI_ENABLED` 默认开启（仅 super_admin 可访问），生产可按需关闭；未接外部 validator、未实测前端 TS 生成与真实反代/HTTPS。
 - 代理信任默认含私网段（适配 Docker/LXC nginx）；若后端端口被不可信内网直达，应通过 `APP_SECURITY_TRUSTED_PROXIES` 收窄；伪造头仅影响登录审计 IP/位置，不影响认证授权。

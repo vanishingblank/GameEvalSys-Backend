@@ -322,7 +322,7 @@ class AsyncRebuildConsistencyIntegrationTest extends AbstractStatisticsIntegrati
     }
 
     @Test
-    @DisplayName("B08-ASYNC-04: 项目行锁串行化证据 → 持有项目行锁期间并发重建进入 LOCK WAIT 并阻塞，释放后全部完成、无重复行")
+    @DisplayName("B08-ASYNC-04: 项目行锁串行化证据 → 持有项目行锁期间并发重建等待项目行锁并被串行化（bounded wait 未完成），释放后全部完成、无重复行")
     void concurrentRebuildsShouldBlockOnProjectRowLockAndSerialize() throws Exception {
         clearSummaryRows(PROJECT_THRESHOLD);
         int rebuildThreads = 2;

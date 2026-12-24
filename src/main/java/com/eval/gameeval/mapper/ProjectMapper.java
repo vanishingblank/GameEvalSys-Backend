@@ -37,8 +37,9 @@ public interface ProjectMapper {
     /**
      * 锁定未逻辑删除的项目行（{@code SELECT ... FOR UPDATE}），用于同项目统计摘要重建串行化。
      *
-     * <p>返回 {@code null} 表示项目不存在或已逻辑删除，此时调用方不获得任何项目行锁；
-     * 调用方应跳过重建，与既有 {@link #selectById(Long)} 为 {@code null} 时的语义一致。</p>
+     * <p>返回 {@code null} 表示项目不存在或已逻辑删除（不会匹配到项目行），调用方应跳过重建，
+     * 与既有 {@link #selectById(Long)} 为 {@code null} 时的语义一致。注意：返回 {@code null} 并不代表
+     * 本次锁定读未持有任何锁——REPEATABLE READ 下唯一索引等值查询未命中时仍可能持有间隙锁直到事务结束。</p>
      *
      * <p>注意：该查询会持有项目行排他锁直到所在事务提交/回滚。统计摘要重建必须把它作为
      * 事务内第一条 SQL：锁等待结束后再执行普通一致性读，可保证读取快照建立在获得锁之后

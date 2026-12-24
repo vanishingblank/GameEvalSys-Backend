@@ -129,7 +129,7 @@ REPO_DIR=/root/gameeval-sys/.work/followup/be-b08 /root/gameeval-sys/.work/run-b
 | D1 | THRESHOLD 分支标记后只清缓存、未触发摘要刷新（直接 `return`） | 阈值重算改变恶意标记后，摘要表旧异常数/处理后均分持续生效；统计接口优先读摘要 → 返回过期统计 | `ProjectMaliciousRebuildTaskService` 在 THRESHOLD 分支同步调用摘要重建 | B08-MAL-01/02、B08-UNIT-10 |
 | D2 | AUTO 分支仅在“找到恶意记录”后才触发摘要重建；无离群（清空旧标记）与项目无评分数据分支不刷新摘要 | 旧标记被清空后摘要仍保留旧异常数/处理后均分；项目评分清空后摘要表残留旧小组/指标/评委行 | 在空数据与无离群分支同样同步刷新摘要（空数据时重建会删除旧摘要行） | B08-MAL-05/06、B08-UNIT-18/19 |
 | D3 | 恶意任务以 `rebuildProjectStatisticsSummaryAsync` 异步触发摘要重建：任务 `SUCCESS` 不代表摘要已完成；摘要重建失败被静默丢弃，任务仍显示 `SUCCESS`，无法诊断/重试 | Issue #32 验收“异步重算失败可诊断、可恢复”不满足；`SUCCESS` 语义不可信 | 改为在任务内同步调用 `rebuildProjectStatisticsSummary`（`refreshStatisticsSummary`），失败进入任务重试并最终 `FAILED`；`SUCCESS` 表示标记+摘要均已刷新；同时避免额外异步跳数 | B08-UNIT-22/23、B08-FAIL-02、B08-MAL-01/04 |
-| D4（Issue #46） | 同项目并发摘要重建无互斥：多个事务同时 `DELETE`+`INSERT` 摘要表可触发 MariaDB `DeadlockLoserDataAccessException`；`rebuildProjectStatisticsSummaryAsync` 无重试；AUTO 写路径同时触发“评分 afterCommit 异步摘要重建”与“恶意任务同步摘要重建” | 并发重建出现死锁牺牲者（直接调用抛异常、异步仅日志）；旧 `B08-ASYNC-03` 只能“允许死锁牺牲者”并依赖任务重试收敛，无法证明不再死锁 | `ProjectMapper` 新增 `lockProjectByIdForUpdate`（`SELECT id FROM project WHERE id=? AND is_deleted=0 FOR UPDATE`），`rebuildProjectStatisticsSummary` 事务首位调用；项目不存在/已逻辑删除（返回 null）跳过，保持既有语义。`@Async` 为最外层代理，异步线程的 `@Transactional` 开启事务、自调用复用同一事务，项目行锁随异步事务提交/回滚释放；恶意任务经注入代理同步调用进入独立事务。同项目重建串行、不同项目互不阻塞 | B08-ASYNC-03（4 线程×3 轮并发直接重建全部成功、0 死锁/异常；并发 AUTO 任务 `retryCount=1` 且日志无“准备重试”）、B08-ASYNC-04（持项目行锁期间 2 个重建线程均阻塞未完成，释放后全部成功且无重复行）、B08-ASYNC-05（3 并发评分写入 + 2 并发直接重建交错，无异常，最终 9 样本/3 异常/11 行与 oracle 一致）、B08-ASYNC-02（AUTO 写路径 `retryCount=1`、无重试/摘要失败日志）、B08-SUM-01/02/03（锁为事务首条 SQL、null/不存在跳过、空项目清摘要） |
+| D4（Issue #46） | 同项目并发摘要重建无互斥：多个事务同时 `DELETE`+`INSERT` 摘要表可触发 MariaDB `DeadlockLoserDataAccessException`；`rebuildProjectStatisticsSummaryAsync` 无重试；AUTO 写路径同时触发“评分 afterCommit 异步摘要重建”与“恶意任务同步摘要重建” | 并发重建出现死锁牺牲者（直接调用抛异常、异步仅日志）；旧 `B08-ASYNC-03` 只能“允许死锁牺牲者”并依赖任务重试收敛，无法证明不再死锁 | `ProjectMapper` 新增 `lockProjectByIdForUpdate`（`SELECT id FROM project WHERE id=? AND is_deleted=0 FOR UPDATE`），`rebuildProjectStatisticsSummary` 事务首位调用；项目不存在/已逻辑删除（返回 null）跳过，保持既有语义。`@Async` 为最外层代理，异步线程的 `@Transactional` 开启事务、自调用复用同一事务，项目行锁随异步事务提交/回滚释放；恶意任务经注入代理同步调用进入独立事务。同项目重建串行；不同项目在项目行锁层面不互斥（摘要表共享索引上的并发/间隙锁未单独实测，残余风险见 §6.2 第 11 项） | B08-ASYNC-03（4 线程×3 轮并发直接重建全部成功、0 死锁/异常；并发 AUTO 任务 `retryCount=1` 且日志无“准备重试”）、B08-ASYNC-04（持项目行锁期间 2 个重建线程等待项目行锁而被串行化、bounded wait 未完成，释放后全部成功且无重复行）、B08-ASYNC-05（3 并发评分写入 + 2 并发直接重建交错，无异常，最终 9 样本/3 异常/11 行与 oracle 一致）、B08-ASYNC-02（AUTO 写路径 `retryCount=1`、无重试/摘要失败日志）、B08-SUM-01/02/03（锁为事务首条 SQL、null/不存在跳过、空项目清摘要） |
 
 变更文件（仅允许范围）：
 
@@ -150,7 +150,7 @@ REPO_DIR=/root/gameeval-sys/.work/followup/be-b08 /root/gameeval-sys/.work/run-b
 
 - **锁时机**：`lockProjectByIdForUpdate` 必须是重建事务内第一条 SQL。REPEATABLE READ 下普通 SELECT 才建立 read view，锁定读不会；先获锁再读取可保证摘要快照包含获锁前所有已提交评分写入；获锁后新提交的评分写入会触发各自重建并排在当前事务之后。
 - **释放**：同步入口由 `@Transactional` 事务提交/回滚释放；异步入口由异步线程上的 `@Transactional` 事务释放（`@Async` 位于最外层，自调用复用同一事务；测试同步执行器下若在调用方事务内执行则加入该事务）；恶意任务同步调用经注入代理进入独立事务释放；`ProjectStatisticsSummaryInitializer` 逐项目走同一同步入口。
-- **副作用（已知、可接受）**：重建事务持有项目行排他锁期间，同项目评分写入（`scoring_record` 外键校验需取父项目行共享锁）与项目更新会短暂等待重建提交；不同项目互不阻塞。未发现新死锁环：重建不锁 `project_group`/`scoring_record` 行，评分写入与项目更新均先取自身锁再等待项目行，重建不需要这些锁。并发评分写入与重建交错由 `B08-ASYNC-05` 实测。
+- **副作用（已知、可接受）**：重建事务持有项目行排他锁期间，引用 `project` 的子表写入（评分 `scoring_record`、`project_group`、`project_scorer`、`submission_record` 等，InnoDB 外键校验需对父项目行取共享锁）以及项目编辑（`updateProject` 会更新 `project` 行）都会短暂等待重建提交。该等待发生在项目行锁层面，**不同项目在项目行锁层面不互斥**；但摘要表共享索引上的并发/间隙锁未单独实测，大项目/长重建场景下的 `innodb_lock_wait_timeout` 未验证（残余风险见 §6.2 第 11 项）。锁序说明：重建自身只持项目行锁、不获取 `project_group` 等锁；既有代码中评分写入先锁 `project_group` 再经外键校验等待父项目行共享锁，`updateProject` 先更新 `project` 行再操作 `project_group` 等子表，二者存在既有锁序反转——**非本 PR 引入，本 PR 未修复该既有锁序问题**。本 PR 测试未观测到新死锁；并发评分写入与重建交错由 `B08-ASYNC-05` 实测。
 - **未做**：未给 `rebuildProjectStatisticsSummaryAsync` 增加事务外重试；未引入 Redis/分布式锁组件；未实现任务去重与摘要重建任务状态键（仍见 §6.2）。
 
 ### 6.2 未修复 / 已知限制（如实记录，不计为已修复）
@@ -165,6 +165,7 @@ REPO_DIR=/root/gameeval-sys/.work/followup/be-b08 /root/gameeval-sys/.work/run-b
 8. **`CacheMaintenanceScheduler`**：测试环境 `app.cache.scheduler.enabled=false`，其调度预热/纠偏路径未在本次新增覆盖（既有调度逻辑未改动）。
 9. **项目规则变更触发路径**：`ProjectServiceImpl.updateProject` 在规则变化时 afterCommit 触发恶意重算；本次通过恶意任务直接调用与评分写路径覆盖规则执行，未新增 updateProject 端到端用例（`ScoringRecordServiceImpl`/`ProjectServiceImpl` 非本次修复范围）。
 10. **统计与导出的“同一快照”**：统计接口读摘要表，导出读原始记录；二者口径一致，但非同一事务快照。若在两次调用之间发生评分写入且摘要尚未刷新，可能出现短暂差异（窗口见 §4.3）。
+11. **项目行锁串行化的残余风险（Issue #46 引入/未验证项）**：重建持项目行锁期间，引用 `project` 的子表写入（评分 `scoring_record`、`project_group`、`project_scorer`、`submission_record` 等，外键校验需对父项目行取共享锁）与项目编辑会短暂等待；不同项目仅在项目行锁层面不互斥，摘要表共享索引上的并发/间隙锁未单独实测；大项目或长重建导致 `innodb_lock_wait_timeout` 的风险未验证。既有锁序反转（评分写入先锁 `project_group` 再经外键等父项目行；`updateProject` 先更新 `project` 行再操作 `project_group` 等子表）非本 PR 引入，本 PR 未修复。本次测试仅证明同项目重建串行化后无摘要表 `DELETE`/`INSERT` 死锁与并发写+重建最终收敛，未覆盖上述残余风险。
 
 ## 7. 后续建议
 
