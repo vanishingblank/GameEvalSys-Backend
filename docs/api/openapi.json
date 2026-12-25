@@ -44,6 +44,243 @@
         },
         "type" : "object"
       },
+      "AiSettingsUpdateDTO" : {
+        "properties" : {
+          "apiKey" : {
+            "maxLength" : 512,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "dailyTokens" : {
+            "format" : "int64",
+            "maximum" : 2000000000,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "endpoint" : {
+            "maxLength" : 512,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "maxOutputTokens" : {
+            "format" : "int32",
+            "maximum" : 32768,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "model" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "reportDailyTokens" : {
+            "format" : "int64",
+            "maximum" : 2000000000,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "reportEnabled" : {
+            "type" : "boolean"
+          },
+          "reportLeaseSeconds" : {
+            "format" : "int32",
+            "maximum" : 600,
+            "minimum" : 6,
+            "type" : "integer"
+          },
+          "reportQueueLimit" : {
+            "format" : "int32",
+            "maximum" : 10000,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "reportWorkerEnabled" : {
+            "type" : "boolean"
+          },
+          "reportWorkers" : {
+            "format" : "int32",
+            "maximum" : 16,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "requestsPerMinute" : {
+            "format" : "int32",
+            "maximum" : 1000,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "reviewDailyTokens" : {
+            "format" : "int64",
+            "maximum" : 2000000000,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "reviewEnabled" : {
+            "type" : "boolean"
+          },
+          "rubricEnabled" : {
+            "type" : "boolean"
+          },
+          "submissionDailyTokens" : {
+            "format" : "int64",
+            "maximum" : 2000000000,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "submissionEnabled" : {
+            "type" : "boolean"
+          },
+          "submissionLeaseSeconds" : {
+            "format" : "int32",
+            "maximum" : 600,
+            "minimum" : 6,
+            "type" : "integer"
+          },
+          "submissionQueueLimit" : {
+            "format" : "int32",
+            "maximum" : 10000,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "submissionWorkerEnabled" : {
+            "type" : "boolean"
+          },
+          "submissionWorkers" : {
+            "format" : "int32",
+            "maximum" : 16,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "timeoutSeconds" : {
+            "format" : "int32",
+            "maximum" : 25,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "dailyTokens", "enabled", "endpoint", "maxOutputTokens", "model", "reportDailyTokens", "reportEnabled", "reportLeaseSeconds", "reportQueueLimit", "reportWorkerEnabled", "reportWorkers", "requestsPerMinute", "reviewDailyTokens", "reviewEnabled", "rubricEnabled", "submissionDailyTokens", "submissionEnabled", "submissionLeaseSeconds", "submissionQueueLimit", "submissionWorkerEnabled", "submissionWorkers", "timeoutSeconds" ],
+        "type" : "object"
+      },
+      "AiSettingsVO" : {
+        "properties" : {
+          "apiKeyConfigured" : {
+            "type" : "boolean"
+          },
+          "apiKeySource" : {
+            "type" : "string"
+          },
+          "dailyTokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "endpoint" : {
+            "type" : "string"
+          },
+          "maxOutputTokens" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "provider" : {
+            "type" : "string"
+          },
+          "reportDailyTokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reportEnabled" : {
+            "type" : "boolean"
+          },
+          "reportLeaseSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "reportQueueLimit" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "reportWorkerEnabled" : {
+            "type" : "boolean"
+          },
+          "reportWorkers" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "requestsPerMinute" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "reviewDailyTokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reviewEnabled" : {
+            "type" : "boolean"
+          },
+          "revision" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "rubricEnabled" : {
+            "type" : "boolean"
+          },
+          "runtime" : {
+            "$ref" : "#/components/schemas/Runtime"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "submissionDailyTokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "submissionEnabled" : {
+            "type" : "boolean"
+          },
+          "submissionLeaseSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "submissionQueueLimit" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "submissionUploadDir" : {
+            "type" : "string"
+          },
+          "submissionWorkerEnabled" : {
+            "type" : "boolean"
+          },
+          "submissionWorkers" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "timeoutSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updatedBy" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "updatedByName" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "AuthProfileVO" : {
         "properties" : {
           "id" : {
@@ -315,6 +552,72 @@
           },
           "usernameMasked" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DimensionScore" : {
+        "properties" : {
+          "aiEvidence" : {
+            "maxLength" : 300,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "comment" : {
+            "maxLength" : 300,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "dimensionId" : {
+            "type" : "string"
+          },
+          "dimensionName" : {
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "indicatorId" : {
+            "type" : "string"
+          },
+          "maxScore" : {
+            "type" : "number"
+          },
+          "minScore" : {
+            "type" : "number"
+          },
+          "score" : {
+            "exclusiveMaximum" : false,
+            "exclusiveMinimum" : false,
+            "maximum" : 9.999999999E7,
+            "minimum" : 0,
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "DimensionScoreVO" : {
+        "properties" : {
+          "aiEvidence" : {
+            "type" : "string"
+          },
+          "comment" : {
+            "type" : "string"
+          },
+          "dimensionId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "dimensionName" : {
+            "type" : "string"
+          },
+          "maxScore" : {
+            "type" : "number"
+          },
+          "minScore" : {
+            "type" : "number"
+          },
+          "score" : {
+            "type" : "number"
           }
         },
         "type" : "object"
@@ -2091,6 +2394,24 @@
         },
         "type" : "object"
       },
+      "ResponseVOAiSettingsVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/AiSettingsVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "ResponseVOAuthProfileVO" : {
         "properties" : {
           "code" : {
@@ -3036,6 +3357,24 @@
         },
         "type" : "object"
       },
+      "ResponseVOSubmissionPageVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/SubmissionPageVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "ResponseVOSubmissionRecordVO" : {
         "properties" : {
           "code" : {
@@ -3062,6 +3401,24 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/SubmissionScoreVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOSubmissionStatsVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/SubmissionStatsVO"
           },
           "message" : {
             "type" : "string"
@@ -3415,6 +3772,23 @@
             "description" : "档位整数下界，含该分",
             "format" : "int32",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Runtime" : {
+        "properties" : {
+          "report" : {
+            "type" : "boolean"
+          },
+          "review" : {
+            "type" : "boolean"
+          },
+          "rubricDraft" : {
+            "type" : "boolean"
+          },
+          "submission" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -3827,6 +4201,37 @@
         "required" : [ "fileHash", "fileOriginalName", "filePath", "fileReceipt", "fileSize", "pptHash", "pptOriginalName", "pptPath", "pptReceipt", "pptSize", "projectId" ],
         "type" : "object"
       },
+      "SubmissionGradingQueryDTO" : {
+        "properties" : {
+          "keyword" : {
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "page" : {
+            "format" : "int32",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "projectId" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "status" : {
+            "maxLength" : 20,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "SubmissionHistoryPageVO" : {
         "properties" : {
           "list" : {
@@ -3865,6 +4270,29 @@
           "size" : {
             "format" : "int32",
             "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SubmissionPageVO" : {
+        "properties" : {
+          "list" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SubmissionRecordVO"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
             "type" : "integer"
           }
         },
@@ -3993,8 +4421,28 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "totalScore" : {
+            "type" : "number"
+          },
           "updatedAt" : {
             "format" : "date-time",
+            "type" : "string"
+          },
+          "userId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "userName" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SubmissionReturnRequest" : {
+        "properties" : {
+          "comment" : {
+            "maxLength" : 1000,
+            "minLength" : 0,
             "type" : "string"
           }
         },
@@ -4011,16 +4459,80 @@
         "required" : [ "submissionId" ],
         "type" : "object"
       },
-      "SubmissionScoreVO" : {
+      "SubmissionScoreRequest" : {
         "properties" : {
+          "comment" : {
+            "maxLength" : 1000,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "dimensionScores" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DimensionScore"
+            },
+            "maxItems" : 100,
+            "minItems" : 0,
+            "type" : "array"
+          },
           "maxScore" : {
             "type" : "number"
+          },
+          "totalScore" : {
+            "exclusiveMaximum" : false,
+            "exclusiveMinimum" : false,
+            "maximum" : 9.999999999E7,
+            "minimum" : 0,
+            "type" : "number"
+          }
+        },
+        "required" : [ "totalScore" ],
+        "type" : "object"
+      },
+      "SubmissionScoreVO" : {
+        "properties" : {
+          "aiConfidence" : {
+            "type" : "number"
+          },
+          "aiReasoning" : {
+            "type" : "string"
+          },
+          "comment" : {
+            "type" : "string"
+          },
+          "dimensionScores" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DimensionScoreVO"
+            },
+            "type" : "array"
+          },
+          "errorCode" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "isFinal" : {
+            "type" : "boolean"
+          },
+          "maxScore" : {
+            "type" : "number"
+          },
+          "retryable" : {
+            "type" : "boolean"
           },
           "reviewComment" : {
             "type" : "string"
           },
           "scoredAt" : {
             "format" : "date-time",
+            "type" : "string"
+          },
+          "scorerId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "scorerType" : {
             "type" : "string"
           },
           "status" : {
@@ -4032,6 +4544,34 @@
           },
           "totalScore" : {
             "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "SubmissionStatsVO" : {
+        "properties" : {
+          "averageScore" : {
+            "type" : "number"
+          },
+          "pending" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "returned" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "scored" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "scoring" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -4490,6 +5030,52 @@
   },
   "openapi" : "3.0.1",
   "paths" : {
+    "/admin/ai-settings" : {
+      "get" : {
+        "operationId" : "get",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOAiSettingsVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "读取 AI 运行配置（脱敏，不返回 API Key）",
+        "tags" : [ "admin-ai-settings" ]
+      },
+      "put" : {
+        "operationId" : "update",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AiSettingsUpdateDTO"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOAiSettingsVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "保存 AI 运行配置（实时生效；API Key 留空表示保持不变）",
+        "tags" : [ "admin-ai-settings" ]
+      }
+    },
     "/admin/menus" : {
       "get" : {
         "operationId" : "listMenus",
@@ -6840,6 +7426,59 @@
         "tags" : [ "submissions" ]
       }
     },
+    "/submissions/grading-list" : {
+      "get" : {
+        "operationId" : "getGradingList",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/SubmissionGradingQueryDTO"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionPageVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submission-grading" ]
+      }
+    },
+    "/submissions/grading-stats" : {
+      "get" : {
+        "operationId" : "getGradingStats",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "projectId",
+          "required" : false,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionStatsVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submission-grading" ]
+      }
+    },
     "/submissions/my" : {
       "get" : {
         "operationId" : "getMySubmission",
@@ -6934,6 +7573,170 @@
           }
         },
         "tags" : [ "submissions" ]
+      }
+    },
+    "/submissions/{submissionId}" : {
+      "get" : {
+        "operationId" : "getGradingDetail",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "submissionId",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionRecordVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submission-grading" ]
+      }
+    },
+    "/submissions/{submissionId}/ai-score" : {
+      "get" : {
+        "operationId" : "getAiScore",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "submissionId",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionScoreVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submission-grading" ]
+      }
+    },
+    "/submissions/{submissionId}/return" : {
+      "post" : {
+        "operationId" : "returnSubmission",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "submissionId",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SubmissionReturnRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionScoreVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submission-grading" ]
+      }
+    },
+    "/submissions/{submissionId}/score" : {
+      "post" : {
+        "operationId" : "saveScore",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "submissionId",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SubmissionScoreRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionScoreVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submission-grading" ]
+      }
+    },
+    "/submissions/{submissionId}/score/finalize" : {
+      "put" : {
+        "operationId" : "finalizeScore",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "submissionId",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SubmissionScoreRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionScoreVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submission-grading" ]
       }
     },
     "/users" : {
@@ -7185,6 +7988,9 @@
     "bearerAuth" : [ ]
   } ],
   "tags" : [ {
+    "description" : "AI 运行配置，仅超级管理员",
+    "name" : "admin-ai-settings"
+  }, {
     "description" : "动态菜单与路由配置（super_admin）",
     "name" : "admin-menus"
   }, {
@@ -7229,6 +8035,9 @@
   }, {
     "description" : "打分标准与指标管理（写操作与概览仅 admin/super_admin）",
     "name" : "scoring-standards"
+  }, {
+    "description" : "教师作业评分与 AI 参考评分（admin/super_admin/scorer）",
+    "name" : "submission-grading"
   }, {
     "description" : "作品提交记录、历史与上传回调",
     "name" : "submissions"

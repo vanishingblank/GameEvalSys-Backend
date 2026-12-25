@@ -15,7 +15,7 @@
 | 全新安装权威 Schema | `deploy/shared/mariadb/01-schema.sql`；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为**字节一致**的同步副本（`sha256` 相同） |
 | 版本化迁移 | 引入 **Flyway 11.8.2**（`flyway-core` + `flyway-mysql`，在 `pom.xml` 覆盖 Spring Boot 3.2.5 管理的 9.22.3） |
 | 已有库基线 | `baseline-on-migrate=true`、`baseline-version=1`：已有非空库首次接入时记为 V1 基线，随后执行 V2 及后续迁移 |
-| 迁移文件 | `src/main/resources/db/migration/` 包含 V1 基线、V2 旧部署补齐、V3 AI 运行审计与预算、V4 可空评分分档、V5 统计报告及运行租约、V6 学生互评名单 |
+| 迁移文件 | `src/main/resources/db/migration/` 包含 V1 基线、V2 旧部署补齐、V3 AI 运行审计与预算、V4 可空评分分档、V5 统计报告及运行租约、V6 学生互评名单、V7 作业 AI 评分任务与菜单 |
 | 全新库两条路径 | 路径 A 先导入 `01-schema.sql`，然后由 Flyway 标记 V1 并执行 V2 及后续迁移。路径 B 由 Flyway 在空库执行 V1 起的完整迁移链。 |
 | 历史脚本 | `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 已废弃/归档，不再作为初始化或迁移依据（保留，未删除） |
 | 事件调度器 | 权威 schema 与 V1/V2 只创建事件 `update_project_status`（`CREATE EVENT IF NOT EXISTS`）；**不执行 `SET GLOBAL event_scheduler`**，调度器由服务配置开启（Docker `--event-scheduler=ON`，LXC `event_scheduler=ON`） |
@@ -82,8 +82,8 @@ sha256sum deploy/shared/mariadb/01-schema.sql deploy/lxc-multi-ct/ct-mariadb/01-
 
 ### 3.2 表、字符集与事件
 
-- 当前安装有 26 张业务表，Flyway 另建历史表，合计 27 张。V1 的 20 张业务表包括：`sys_user`、`sys_menu`、`sys_role_menu`、`scoring_standard`、`scoring_indicator_category`、`scoring_indicator`、`project`、`project_group_info`、`project_group`、`project_scorer`、`scoring_record`、`scoring_record_detail`、`submission_record`、`submission_score`、`project_statistics_project_summary`、`project_statistics_group_summary`、`project_statistics_indicator_summary`、`project_statistics_scorer_distribution_summary`、`reviewer_group`、`reviewer_group_member`。
-- 种子：20 条 `sys_menu`、35 条 `sys_role_menu`（与旧 schema/`sql.sql` 一致；已有库 baseline 时不会重复插入）。
+- 当前安装有 28 张业务表，Flyway 另建历史表，合计 29 张。V1 的 20 张业务表包括：`sys_user`、`sys_menu`、`sys_role_menu`、`scoring_standard`、`scoring_indicator_category`、`scoring_indicator`、`project`、`project_group_info`、`project_group`、`project_scorer`、`scoring_record`、`scoring_record_detail`、`submission_record`、`submission_score`、`project_statistics_project_summary`、`project_statistics_group_summary`、`project_statistics_indicator_summary`、`project_statistics_scorer_distribution_summary`、`reviewer_group`、`reviewer_group_member`。V3 增加 `ai_generation_run`、`ai_budget_bucket`、`ai_generation_call`，V5 增加 `ai_statistics_report`，V6 增加 `project_peer_roster`、`project_peer_member`，V7 增加 `ai_submission_grade`，V8 增加 `ai_settings`（AI 运行配置单行表）。
+- 种子：V1 基线为 20 条 `sys_menu`、35 条 `sys_role_menu`（与旧 schema/`sql.sql` 一致；已有库 baseline 时不会重复插入）；V7 追加「提交作业」「作业评分」2 条菜单和 4 条角色菜单；V8 追加「AI 配置」1 条超管菜单和 1 条 `super_admin` 角色菜单，当前全新安装为 23 条菜单、40 条角色菜单。
 - 事件：`update_project_status`（每天 00:01 按 `start_date`/`end_date` 重算 `project.status`）。`01-schema.sql`、V1 使用 `DELIMITER $$ ... BEGIN ... END$$ ... DELIMITER ;`，V2 使用 `CREATE EVENT IF NOT EXISTS`（已有事件不覆盖）。
 - **调度器开关**：schema/V1/V2 不再执行 `SET GLOBAL event_scheduler=ON`。Docker Compose 已通过 `--event-scheduler=ON` 开启；LXC 原生 MariaDB 需在配置文件中设置 `event_scheduler=ON` 并重启（见 §6）。应用内 `CacheMaintenanceScheduler` 会定时纠偏项目状态，作为双保险。
 - 字符集/排序规则：库创建为 `utf8mb4 / utf8mb4_unicode_ci`；所有表沿用 `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`（不显式指定 `COLLATE`，与旧表一致；MariaDB 11.4 下实际表排序规则为 `utf8mb4_uca1400_ai_ci`）。**新增表/迁移不要在同一库内引入显式不同的 `COLLATE`**，否则与旧表关联比较时可能出现 `Illegal mix of collations`。
@@ -179,7 +179,7 @@ spring:
 | 旧版 deploy schema 库（无历史表，含旧数据） | 记为 V1 基线，经 V2 补齐旧结构，再执行已发布的后续迁移 | `1 BASELINE`、`2 SQL` 及后续版本 |
 | `sql.sql` 初始化的库（无历史表、无事件） | 记为 V1 基线，由 V2 补建事件，再执行已发布的后续迁移 | `1 BASELINE`、`2 SQL` 及后续版本 |
 | 已迁移到 V2 的库 | 校验已有历史，执行 V2 之后的待应用迁移 | 已有历史保留，追加新版本 |
-| 已迁移到 V5 的库 | 校验已有历史，执行 V6 | 保留已有记录，追加 `6 SQL` |
+| 已迁移到 V6 的库 | 校验已有历史，执行 V7 | 保留已有记录，追加 `7 SQL` |
 | 已迁移到最新版本的库 | 校验通过，无迁移 | 不变 |
 | 2026-04-21 软删除改造之前的极老库 | **不保证**：V2 需要已存在当前基础表/列（可能因缺列/表失败） | 见 §4.4 |
 
@@ -227,9 +227,20 @@ spring:
 
 新增 `project_peer_roster` 和 `project_peer_member`。无回填，存量项目沿用普通规则。备份和恢复须包含两表，恢复后核验成员归属、仅评审标记和已有评分。全体服务实例升级后再启用互评。旧后端无法阻止自评，已启用互评时应先暂停评分入口，保留名单及记录并前向修复，禁止靠删名单回退。
 
+#### V7 `V7__ai_submission_grading.sql`
+
+新增 `ai_submission_grade`（每个提交一个当前 AI 评分任务引用、输入摘要、状态、结果、错误码、重试标记与时间字段；`submission_id` 主键，`current_run_id` 唯一外键关联 `ai_generation_run`）。为 `submission_score` 增加可空 `ai_confidence DECIMAL(3,2)` 与 `ai_reasoning TEXT`。向 `sys_menu` 追加 `normal-submission`（提交作业，角色 `normal`）和 `scoring-submissions`（作业评分，角色 `scorer/admin/super_admin`）。全部使用 `IF NOT EXISTS`/`WHERE NOT EXISTS`/`INSERT IGNORE`，无数据回填。备份恢复须包含新表及新列；已有作业 AI 任务为运行态数据，升级停写窗口按任务租约清理。
+
+#### V8 `V8__ai_settings.sql`
+
+- 新增 `ai_settings`（单行，主键固定 `id=1`），保存 AI 总开关、四个功能开关、完整 Chat Completions 地址、模型、API Key 密文、各项每日 Token 预算、分钟请求上限、输出上限、超时、报告/作业后台任务的开关/线程数/租约/队列上限、修订号与最后修改人/时间。`updated_by` 可空外键关联 `sys_user(id)` 并在用户删除时置空。
+- `api_key_ciphertext` 仅保存 AES-GCM 密文（`v1:` 前缀）；加密主密钥来自 `APP_SETTINGS_ENCRYPTION_KEY`（未设置时回退非默认占位值的 `JWT_SECRET` 派生）。升级/恢复环境时须保持主密钥一致，否则旧密文不可解密，需在界面重新填写 Key；不要把主密钥与数据库备份放在同一份不受控介质中。
+- 向 `sys_menu` 追加 `super-ai-settings`（AI 配置，仅超级管理员，路径 `/super-admin/ai-settings`，组件 `super-ai-settings`）并授权 `super_admin`。使用 `CREATE TABLE IF NOT EXISTS`、`WHERE NOT EXISTS`、`INSERT IGNORE`，无数据回填；已有部署升级后界面配置为空，继续沿用原环境变量。
+- 备份恢复须包含 `ai_settings`，且将其按敏感数据保护（虽为密文，但有密文与主密钥仍可能恢复 Key）。该表为运行配置，回退到不含 V8 的旧后端前应先停用全部 AI 功能并备份该表/确认旧后端不读取；Flyway 默认只前进，回退旧镜像需先恢复升级前数据库备份（见 `backup-restore.md`）。
+
 ### 4.6 手工执行迁移（应用启动之外）
 
-**首选**：升级后端镜像并启动（Docker/LXC 均适用），Flyway 在应用启动时自动执行。日志中确认。以下为 B07 隔离验证时的日志示例，当前版本应以 V6 历史为准。
+**首选**：升级后端镜像并启动（Docker/LXC 均适用），Flyway 在应用启动时自动执行。日志中确认。以下为 B07 隔离验证时的日志示例，当前版本应包含 V2–V8 的成功记录，旧日志示例仅展示 V1/V2。
 
 ```text
 Flyway ... Database: jdbc:mariadb://.../gameeval (MariaDB 11.4)
@@ -298,7 +309,7 @@ SELECT @@event_scheduler;
 SQL
 ```
 
-当前预期 `tables=27`（26 张业务表及 `flyway_schema_history`），安装路径的历史含 `1 BASELINE` 及 V2–V6 的成功记录，事件存在且 `event_scheduler=ON`。空库由 Flyway 建库时，V1 的记录类型为 `SQL`。
+当前预期 `tables=29`（28 张业务表及 `flyway_schema_history`），安装路径的历史含 `1 BASELINE` 及 V2–V8 的成功记录，事件存在且 `event_scheduler=ON`。空库由 Flyway 建库时，V1 的记录类型为 `SQL`。
 
 > 注意：MariaDB entrypoint 只在数据目录为空时导入 `01-schema.sql`；**已存在数据目录不会因更换 `01-schema.sql` 而自动升级**，升级走 §5.2。
 > 若希望完全由 Flyway 建库（路径 B）：保持数据目录为空，先创建空 `gameeval` 库并授权（或临时移除 schema 挂载），启动后 Flyway 从 V1 执行至当前版本。三路结构等价由 §5.3 的集成测试验证。模板默认采用路径 A。
@@ -378,7 +389,7 @@ SQL
 
 - **升级前必须备份**并校验；没有可恢复备份不动生产库。
 - 迁移失败时 Flyway 会中止应用启动（fail-fast），在 `flyway_schema_history` 写入 `success=0` 的记录；MariaDB 的 DDL 非事务性，失败前已执行的语句**不会自动回滚**。
-- V2–V6 可在修复根因后重跑。不要手工删除历史表或直接改 `flyway_schema_history`。
+- V2–V8 可在修复根因后重跑。不要手工删除历史表或直接改 `flyway_schema_history`。
 - `flyway clean` 已禁用；任何情况下不要在共享/生产库执行 `DROP DATABASE`/`TRUNCATE`。
 
 ### 7.2 常见失败与处理
@@ -399,7 +410,7 @@ SQL
 
 1. 停止后端，保留日志与 `flyway_schema_history` 现场。
 2. 定位根因（SQL 错误、缺表、权限、版本不匹配）；修复脚本/账号/环境。
-3. 若失败的 V2–V6 只应用了部分 DDL，先核对已执行的变更并修复根因，再清理失败记录：
+3. 若失败的 V2–V8 只应用了部分 DDL，先核对已执行的变更并修复根因，再清理失败记录：
 
    ```bash
    # 将 <...> 替换为实际连接信息；Flyway CLI 镜像已实测
@@ -517,7 +528,7 @@ Successfully applied 1 migration to schema `gameeval_test`, now at version v2
 
 ### 8.5 `init-test-db.sh` / CI 兼容性
 
-- 直接运行 `deploy/test/init-test-db.sh`（独立临时库 `gameeval_mig_init`，`mariadb:11.4` 容器 + `MARIADB_HOST=127.0.0.1`）：输出 `Initialized test database 'gameeval_mig_init' from /schema/01-schema.sql`，exit=0；结果 20 张业务表、20 条菜单、1 个事件。
+- 直接运行 `deploy/test/init-test-db.sh`（独立临时库 `gameeval_mig_init`，`mariadb:11.4` 容器 + `MARIADB_HOST=127.0.0.1`）：输出 `Initialized test database 'gameeval_mig_init' from /schema/01-schema.sql`，exit=0；当时结果 20 张业务表、20 条菜单、1 个事件（当前权威 schema 已为 28 张业务表、23 条菜单、1 个事件）。
 - `deploy/test/init-test-db.sh` 依赖的 `CREATE DATABASE IF NOT EXISTS gameeval` 与 `^USE gameeval;` 在权威 schema 中保留；CI 初始化步骤无需修改。
 - `.work/init-test-db.sh`（Lead 本地 helper）应切到 `deploy/shared/mariadb/01-schema.sql`（原默认是 `sql.sql`）；不是仓库交付物。
 
@@ -531,7 +542,7 @@ Successfully applied 1 migration to schema `gameeval_test`, now at version v2
 6. **历史脚本残留**：`sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`devDataTransfer/*.sql` 仍在仓库中（已加废弃说明/归档说明）；后续可评估删除，但需确认无外部脚本引用。`sqlScheduler.sql` 含重复事件定义，切勿再执行。
 7. **索引名历史差异**：极老库按 `20260421_sys_user_isDelete.sql` 升级后索引为 `idx_sys_user_deleted_enabled`；V2 不做重命名（无功能影响），结构对比时需归一化。
 8. **表排序规则随 MariaDB 版本**：MariaDB 11.4 下 `DEFAULT CHARSET=utf8mb4` 的表为 `utf8mb4_uca1400_ai_ci`；若未来迁移到不同大版本，全新安装与旧库升级后的表排序规则可能不同，跨库对比/升级前需评估；同一库内不要混用不同 `COLLATE`。
-9. **`submission_score` 暂未被业务代码使用**（当前仅 `submission_record` 读写，`final_score` 直接存于提交记录）；表已纳入 schema 与迁移，供后续 AI/教师双轨评分使用。
+9. **`submission_score` 使用方式**：V7 起 AI 参考分以 `scorer_type='ai', is_final=0` 镜像写入，教师最终确认以 `scorer_type='teacher', is_final=1` 写入，最终成绩仍写 `submission_record.final_score`。AI 参考行不作为学生成绩来源；任务状态与当前版本以 `ai_submission_grade` 为准。
 10. **`gameeval_test` 当前数据**：仍是从 `sql.sql` 初始化的历史测试库；Flyway 已使其具备事件与历史表，无需重置；若团队希望测试库严格从权威 schema 初始化，可在确认无并发测试时用 `deploy/test/init-test-db.sh` 重建。
 11. **CI 结构同步检查**：`deploy/shared/mariadb/check-schema-sync.sh` 已接入 `.github/workflows/ci.yml`（2026-12-23 合并后；尚未在真实 GitHub Actions 运行验证）。
 

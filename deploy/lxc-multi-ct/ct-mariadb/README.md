@@ -71,7 +71,7 @@
      SELECT @@event_scheduler;"
    ```
 
-   当前预期 27 张表（26 张业务表及历史表）。`flyway_schema_history` 包含 V1（路径 A 为 `BASELINE`，路径 B 为 `SQL`）和 V2–V6 成功记录，事件存在且调度器为 `ON`。
+   当前预期 29 张表（28 张业务表及历史表）。`flyway_schema_history` 包含 V1（路径 A 为 `BASELINE`，路径 B 为 `SQL`）和 V2–V8 成功记录，事件存在且调度器为 `ON`。
 
 ## 3. 升级已有 CT-DB
 
@@ -81,7 +81,7 @@
    **方式 A（默认）：后端启动自动迁移**
 
    在 `CT-APP` 更新后端镜像并 `docker compose --env-file .env up -d --build backend`（或先停后端再启动）。
-   后端以 `DB_USER` 启动，Flyway 为无历史的旧库记录 V1 基线，再执行待迁移版本。V2 补齐旧版结构，V3 新增 AI 运行审计与预算三张表，V4 新增可空评分分档列，V5 新增统计报告表与运行租约字段，V6 新增互评名单与成员两表。
+   后端以 `DB_USER` 启动，Flyway 为无历史的旧库记录 V1 基线，再执行待迁移版本。V2 补齐旧版结构，V3 新增 AI 运行审计与预算三张表，V4 新增可空评分分档列，V5 新增统计报告表与运行租约字段，V6 新增互评名单与成员两表，V7 新增作业 AI 评分任务表、AI 参考分字段与「提交作业」「作业评分」菜单。
 
    **方式 B：迁移账号先行**
 
@@ -116,7 +116,7 @@
 
 ## 5. 失败恢复
 
-- 迁移失败时 Flyway 在 `flyway_schema_history` 写入 `success=0` 并阻断启动；V2–V6 可重复执行，修复根因后可用 `flyway repair` 清理失败记录并重新 `migrate`（实测流程见迁移手册 §7.3）。
+- 迁移失败时 Flyway 在 `flyway_schema_history` 写入 `success=0` 并阻断启动；V2–V8 可重复执行，修复根因后可用 `flyway repair` 清理失败记录并重新 `migrate`（实测流程见迁移手册 §7.3）。
 - 若已出现数据异常或无法确认残留影响：按备份/恢复手册恢复升级前备份并回退镜像；恢复后校验历史表无失败记录、事件存在、表结构/行数与备份一致。
 - 任何情况下不要在生产/共享库执行 `DROP DATABASE`、`TRUNCATE` 或 `flyway clean`。
 

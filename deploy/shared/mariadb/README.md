@@ -8,7 +8,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `01-schema.sql` | **全新安装权威 Schema**：`CREATE DATABASE/USE gameeval`、26 张业务表、索引/外键、菜单/角色菜单种子及 `update_project_status` 事件 |
+| `01-schema.sql` | **全新安装权威 Schema**：`CREATE DATABASE/USE gameeval`、28 张业务表（含 V8 `ai_settings`）、索引/外键、菜单/角色菜单种子及 `update_project_status` 事件 |
 | `check-schema-sync.sh` | 校验两份安装文件一致、V1/V2 摘要及安装文件中的 V1 原文与 V3+ 安装片段 |
 
 同步关系：
@@ -41,8 +41,8 @@ cd GameEvalSys-Backend
 
 | 路径 | 初始化 | 后端首次启动 | 最终结构 |
 |---|---|---|---|
-| A（默认） | 导入 `01-schema.sql`（非空库、无历史表） | 记录 V1 基线，幂等执行 V2–V6 | 当前权威结构 |
-| B | 仅创建空库 `gameeval`（`utf8mb4`/`utf8mb4_unicode_ci`）并授权 | 依次执行 V1–V6 | 与 A 完全一致 |
+| A（默认） | 导入 `01-schema.sql`（非空库、无历史表） | 记录 V1 基线，幂等执行 V2–V8 | 当前权威结构 |
+| B | 仅创建空库 `gameeval`（`utf8mb4`/`utf8mb4_unicode_ci`）并授权 | 依次执行 V1–V8 | 与 A 完全一致 |
 
 ## 3. 已有库升级
 
@@ -52,9 +52,9 @@ cd GameEvalSys-Backend
 
 1. **先备份并校验**（见 [`docs/operations/backup-restore.md`](../../../docs/operations/backup-restore.md)）。
 2. 停止后端，更新镜像并启动。确认日志显示所有待迁移版本已成功应用，或已有结构处于最新版本。
-3. 只读校验表数量（26 张业务表及历史表）、V6 成功记录、事件和 `@@event_scheduler`。
+3. 只读校验表数量（28 张业务表及历史表）、V8 成功记录、事件和 `@@event_scheduler`。
 
-- 旧版 deploy schema（18 表）先由 V2 补齐基线结构，随后应用 V3–V6。V3 新增 AI 运行审计与预算三张表，V4 追加可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增统计报告表与运行租约字段，V6 新增互评名单与成员两表。
+- 旧版 deploy schema（18 表）先由 V2 补齐基线结构，随后应用 V3–V8。V3 新增 AI 运行审计与预算三张表，V4 追加可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增统计报告表与运行租约字段，V6 新增互评名单与成员两表，V7 新增作业 AI 评分任务表、AI 参考分字段与提交/评分菜单，V8 新增 AI 运行配置表 `ai_settings` 与超管「AI 配置」菜单。
 - 极老库（2026-04-21 软删除改造之前）不适用 V2，请从备份恢复/重建，或按
   [`src/main/resources/db/devDataTransfer/README.md`](../../../src/main/resources/db/devDataTransfer/README.md) 顺序先做历史升级。
 - 失败恢复（`flyway repair` + 重跑、或恢复备份）见迁移手册 §7。

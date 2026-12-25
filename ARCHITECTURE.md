@@ -86,6 +86,7 @@ GameEvalSys Backend 是面向“项目评分”场景的 Spring Boot 单体应�
 | 打分标准 | `ScoringStandardController` | `/scoring-standards`：创建、列表、详情、概览、更新 |
 | 打分记录 | `ScoringRecordController` | `/scoring/records`：`POST` 提交/修改打分、`GET` 查询；`ScoringOverviewController`：`GET /scoring/overview` |
 | 作业提交 | `SubmissionController` | `/submissions`：`/my/projects`、`/my`、`POST` 创建/覆盖提交、`/my/history`、`/my/score`、`POST /callback`（BFF 上传回调） |
+| 作业评分 | `SubmissionGradingController` | `/submissions/grading-list`、`/grading-stats`、`/{id}`、`/{id}/ai-score`、`POST /{id}/score`、`PUT /{id}/score/finalize`、`POST /{id}/return` |
 | 管理端会话 | `AdminSessionController` | `/admin`：`/sessions`、`/online-users`、`/online-users/overview`、`POST /sessions/{sid}/kick`、`POST /users/{userId}/kick-all` |
 | 菜单管理 | `MenuController` | `/admin/menus`：列表、详情、SQL、创建、更新、删除 |
 | 服务监控 | `SystemMonitorController` | `/admin/monitor`：`/stream`（SSE）、`/dashboard`、`/overview`、`/health`、`/datasource`、`/redis`、`/jvm`、`/os`、`/config`、`/logs` |
@@ -103,7 +104,10 @@ GameEvalSys Backend 是面向“项目评分”场景的 Spring Boot 单体应�
 | `ProjectStatisticsServiceImpl` | 项目/平台统计查询、异常分数、Excel 导出（Apache POI）、统计缓存与平台统计预热；读取汇总表并做归一化/异常处理 |
 | `ProjectStatisticsSummaryRebuildService` | 异步/事务化的统计汇总重建：删除并重写项目、小组、指标、评委分布四张汇总表 |
 | `ProjectMaliciousRebuildTaskService` | `@Async` 项目恶意标记重算：阈值模式或 MAD 离群算法（`AUTO`），最多重试 2 次；任务状态写入 Redis |
-| `SubmissionServiceImpl` | 学生提交列表/详情/历史/成绩查询、创建/覆盖提交（校验项目提交开关、时间窗、回执）、BFF 上传回调（仅处理当前登录用户） |
+| `SubmissionServiceImpl` | 学生提交列表/详情/历史/成绩查询、创建/覆盖提交（校验项目提交开关、时间窗、回执）、BFF 上传回调（仅处理当前登录用户）；提交提交后按项目 AI 开关登记后台评分任务 |
+| `SubmissionGradingServiceImpl` | 教师/评分员按项目归属查询作业、AI 参考分与统计；保存草稿、确认最终成绩、打回；AI 参考分必须有匹配当前提交版本的 `READY` 任务 |
+| `service/submission/*` | AI 作业评分后台链路：`SubmissionGradeJobs` 幂等登记与队列控制、`SubmissionGradeLeases` 租约/栅栏/发布、`SubmissionGradeWorker` 工作线程、`SubmissionContentExtractor` 文件文本提取、`SubmissionRubricLoader` 标准读取、`SubmissionGradeMeter` 独立额度 |
+| `AiSubmissionGrader` | 组装 DeepSeek 请求、校验逐指标结构/范围/精度、服务端汇总总分，非法输出最多修复一次 |
 | `MenuServiceImpl` | 菜单树/SQL 查询与菜单 CRUD；菜单变化后递增路由缓存版本号 |
 | `SystemMonitorServiceImpl` | 采集 JVM/OS/数据源/Redis/配置/最近告警日志；SSE 监控流（`ScheduledExecutorService`，非 `@Async`） |
 
@@ -267,11 +271,14 @@ GET /auth/sessions/me → 当前用户的会话列表（含在线判定/最近�
 - 汇总表由 `ProjectStatisticsSummaryRebuildService` 重建（删除旧汇总 + 重写四张表），异步入口在 `afterCommit` 触发；`ProjectStatisticsSummaryInitializer` 在启动时若四张汇总表全空则按项目回填（`app.statistics.summary.backfill.enabled`，默认 `true`）。
 - AI 统计报告由 `ReportSnapshotService` 在工作线程首次处理时从同一只读事务读取评分源表，核对异常标记后冻结统计口径和数据。供应商收到去标识化的候选句和限制说明，只返回候选键。报告正文、附录和 DOCX/PDF 使用本地冻结数据组装。快照中的别名到内部 ID 映射仅保存在本地，保护要求见 [AI 部署说明](deploy/README.md#ai-评分辅助)。
 
-### 4.5 作业提交与上传回调
+### 4.5 作业提交、AI 评分与教师确认
 
-- `POST /submissions`：`SubmissionServiceImpl.createSubmission` 校验项目启用/允许提交/提交时间窗/是否允许覆盖；用 `FileReceiptVerifier` 校验 project 与 ppt 回执（issuer、audience、userId、projectId、fileType、uploadId、`/uploads/` 路径、64 位 SHA-256、size、有效期与签发/过期关系）；写入或更新 `submission_record`（`submit_count` 递增），重置评审相关字段为待评审。**既有行为（未改）**：提交接口未限制仅 `normal` 角色提交，评审/管理员也可作为提交人（数据归属由 `userId` 强制保证）；若产品要求仅学生提交需另行确认（见 `docs/security/rbac-matrix.md` §10.12）。
+- `POST /submissions`：`SubmissionServiceImpl.createSubmission` 校验项目启用/允许提交/提交时间窗/是否允许覆盖；用 `FileReceiptVerifier` 校验 project 与 ppt 回执（issuer、audience、userId、projectId、fileType、uploadId、`/uploads/` 路径、64 位 SHA-256、size、有效期与签发/过期关系）；写入或更新 `submission_record`（`submit_count` 递增），重置评审相关字段为待评审；提交成功提交后仅当项目 `enable_ai_scoring=true` 登记 AI 任务。登记在 `afterCommit` 回调中独立事务执行并自行捕获异常，不阻塞提交、不在请求线程调用模型。**既有行为（未改）**：提交接口未限制仅 `normal` 角色提交，评审/管理员也可作为提交人（数据归属由 `userId` 强制保证）；若产品要求仅学生提交需另行确认（见 `docs/security/rbac-matrix.md` §10.12）。
 - `POST /submissions/callback`：Controller 强制把 `request.userId` 覆盖为当前登录用户 ID，再交给 `SubmissionServiceImpl.handleUploadCallback`，只允许操作当前用户自己的提交记录（防止越权写他人提交）。
-- 读取接口仅返回当前用户自己的提交/成绩/历史（跨用户访问返回 404，B05 矩阵测试验证）；`/submissions/**` 对所有已认证角色开放（`SecurityConfig` 仅要求认证）。
+- AI 评分任务：`SubmissionGradeJobs` 以 `submission_id` 定位 `ai_submission_grade`，按提交版本摘要去重并在覆盖提交时取消旧排队运行。`SubmissionGradeWorker` 在独立线程池领取任务，经租约栅栏调用 `SubmissionContentExtractor`（只读 `app.ai.submission-upload-dir` 内文件，校验哈希/大小，拒绝路径穿越与符号链接）和 `AiSubmissionGrader`，输出写入 `submission_score(scorer_type='ai', is_final=0)`。模型只拿到项目/标准/提交说明/提取文本，不拿账号、学号或上传路径；输入声明为待评数据并拒绝提示词指令，输出经结构、指标完整性、范围和两位小数校验、服务端汇总总分。失败状态记录安全错误码而不泄露上游正文。功能另用 `SUBMISSION` 分钟请求与每日 Token 额度。
+- 教师评分接口：`GET /submissions/grading-list`、`GET /submissions/grading-stats`、`GET /submissions/{id}`、`GET /submissions/{id}/ai-score`、`POST /submissions/{id}/score`（草稿）、`PUT /submissions/{id}/score/finalize`、`POST /submissions/{id}/return`。仅 `admin/super_admin/scorer` 可访问，且 `scorer` 只能访问分配给自己的项目；AI 参考分需状态 `READY` 且 `input_hash` 与当前提交版本一致才返回。教师确认最终分才写 `submission_record.final_score/reviewer_id/review_comment/reviewed_at/status=scored`；草稿不改最终分，学生 `/submissions/my/score` 只能看到教师确认后的成绩。AI 参考分 `is_final` 恒为 0。
+- AI 运行配置界面：`GET/PUT /admin/ai-settings` 仅 `super_admin`；`AiSettingsService` 在启动时及每约 5 秒比较 `ai_settings.revision` 加载数据库配置（无记录则沿用环境变量），保存后实时更新 `AiProperties` 并调用 `SubmissionGradeWorker/ReportWorker.ensureStarted()`。API Key 只写不读，优先使用 `APP_SETTINGS_ENCRYPTION_KEY`（回退非占位 `JWT_SECRET`）AES-GCM 加密；接口与审计不返回/记录明文或密文。工作线程数需重启完全生效；上传目录与报告异常阈值仍由环境变量管理。
+- 读取接口仅返回当前用户自己的提交/成绩/历史（跨用户访问返回 404，B05 矩阵测试验证）；除上述教师评分接口外，`/submissions/**` 对所有已认证角色开放（`SecurityConfig` 仅要求认证）。教师评分接口的角色限制在 `SecurityConfig`，项目归属与资源归属在 `SubmissionGradingServiceImpl` 校验。
 
 ### 4.6 监控与 SSE
 
@@ -297,7 +304,9 @@ GET /auth/sessions/me → 当前用户的会话列表（含在线判定/最近�
 | 5 | `/users/**`、`/reviewer-groups/**`、`/groups/**`、`/statistics/**` | `hasAnyAuthority("ROLE_admin", "ROLE_super_admin")` |
 | 6 | `GET /scoring-standards/overview`、`POST /scoring-standards`、`PUT /scoring-standards/**` | `hasAnyAuthority("ROLE_admin", "ROLE_super_admin")` |
 | 7 | `GET /projects`、`GET /projects/overview`、`POST /projects`、`PUT /projects/**`、`POST /projects/*/end`、`/projects/*/statistics/**`、`/projects/*/export/**` | `hasAnyAuthority("ROLE_admin", "ROLE_super_admin")` |
-| 8 | 其余所有请求（含 `/projects/authorized`、`GET /projects/{id}`、`/projects/{id}/groups`、`/projects/{id}/records`、`GET /scoring-standards/**`、`/scoring/**`、`/submissions/**`、`/auth/me`、`/auth/routes`、`/auth/sessions/me`） | `authenticated()` |
+| 8 | `GET /submissions/my/score`（须先于下一条匹配） | `authenticated()` |
+| 9 | 作业评分路径 `/submissions/grading-list`、`/submissions/grading-stats`、`/submissions/*/ai-score`、`/submissions/*/score/**`、`/submissions/*/score`、`/submissions/*/return` 等 | `hasAnyAuthority("ROLE_admin", "ROLE_super_admin", "ROLE_scorer")`（项目归属在服务层复验；`GET /submissions/{id}` 在服务层校验） |
+| 10 | 其余所有请求（含 `/projects/authorized`、`GET /projects/{id}`、`/projects/{id}/groups`、`/projects/{id}/records`、`GET /scoring-standards/**`、`/scoring/**`、其余 `/submissions/**`、`/auth/me`、`/auth/routes`、`/auth/sessions/me`） | `authenticated()` |
 
 - **CORS 预检**：`SecurityConfig` 启用 `.cors(withDefaults())` 复用 `CorsConfig`；`OPTIONS` 预检在鉴权前处理（允许来源 200、不允许来源 403）；实际跨域请求按允许来源返回 CORS 头。`app.cors.allowed-origins=*` 会退化为 `allowedOriginPatterns("*")` + 凭据，生产禁止 `*`。
 - Session 策略 `STATELESS`；CSRF 禁用（依赖 Bearer Token + HttpOnly Refresh Cookie + CORS 白名单 + `SameSite`/`Secure`）。授权头/`accessToken` 规则见 §5.2/§5.3；未知路由 404 见 §4.1。
@@ -424,9 +433,9 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 
 ## 8. 数据模型与 Schema 约定
 
-**权威来源**：`deploy/shared/mariadb/01-schema.sql`（26 张业务表、2 组菜单与角色菜单种子及 `update_project_status` 事件。应用启动后 Flyway 另建 `flyway_schema_history`，库内共 **27** 张表）是全新安装的权威 Schema；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（2026-12-23 实测 `diff` 为空）。历史脚本 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql` 与 `db/devDataTransfer/*.sql` 已标为历史/废弃，不再作为初始化或迁移来源（见 `src/main/resources/db/README.md`、`devDataTransfer/README.md`）。
+**权威来源**：`deploy/shared/mariadb/01-schema.sql`（28 张业务表、菜单与角色菜单种子及 `update_project_status` 事件。应用启动后 Flyway 另建 `flyway_schema_history`，库内共 **29** 张表）是全新安装的权威 Schema；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（2026-12-23 实测 `diff` 为空）。历史脚本 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql` 与 `db/devDataTransfer/*.sql` 已标为历史/废弃，不再作为初始化或迁移来源（见 `src/main/resources/db/README.md`、`devDataTransfer/README.md`）。
 
-**版本化迁移（B07 #31）**：引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`），迁移脚本位于 `src/main/resources/db/migration/`：`V1__baseline_schema.sql` 是空库基线，`V2__upgrade_from_legacy_deploy_schema.sql` 补齐旧版 deploy schema。V3 新增 AI 运行、调用和预算三张审计与计量表，V4 新增可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增 `ai_statistics_report` 与运行表的报告关联和租约令牌字段，V6 新增互评名单与成员两表。`application.yml` 配置：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。
+**版本化迁移（B07 #31）**：引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`），迁移脚本位于 `src/main/resources/db/migration/`：`V1__baseline_schema.sql` 是空库基线，`V2__upgrade_from_legacy_deploy_schema.sql` 补齐旧版 deploy schema。V3 新增 AI 运行、调用和预算三张审计与计量表，V4 新增可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增 `ai_statistics_report` 与运行表的报告关联和租约令牌字段，V6 新增互评名单与成员两表，V7 新增作业 AI 评分任务表 `ai_submission_grade`、`submission_score.ai_confidence/ai_reasoning` 列及学生「提交作业」与教师「作业评分」菜单，V8 新增 AI 运行配置表 `ai_settings`（单行，API Key 以 AES-GCM 密文保存）及超管「AI 配置」菜单。`application.yml` 配置：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。
 
 - 空库由 Flyway 从 V1 起依次执行到当前版本。
 - 已有库若尚无迁移历史，Flyway 以 `baseline-version=1` 记录基线，再执行 V2 及后续迁移。最新安装 SQL 已含 V3+ 片段，Flyway 会幂等执行并记录这些版本。
@@ -466,6 +475,7 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 | `APP_ADMIN_INIT_*` | 初始管理员 | 生产建议关闭或仅首次部署时开启并立即移除口令 |
 | `FLYWAY_ENABLED` | Flyway 启动迁移开关（默认 `true`） | 仅排障/特殊迁移设为 `false`；关闭后不会自动升级 Schema |
 | `APP_CACHE_SCHEDULER_*` / `APP_STATISTICS_SUMMARY_BACKFILL_ENABLED` | 缓存调度与回填开关 | 测试环境关闭调度；回填仅在四张汇总表全空时执行 |
+| `AI_*`、`APP_SETTINGS_ENCRYPTION_KEY` | AI 草稿/复核/报告/作业评分配置，及界面保存 API Key 的加密主密钥 | 默认全部关闭；首次通过超管「AI 配置」保存前以 `AI_*` 为来源，保存后以 `ai_settings` 数据库单行为准；作业评分仍需只读挂载上传目录；变量见 `deploy/README.md#ai-评分辅助` |
 | `IP2REGION_XDB_PATHS` | IP 离线库路径 | 默认同时加载 v4 + v6 classpath 资源 |
 
 ### 9.3 部署拓扑关键差异
@@ -508,6 +518,10 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 `AiCapabilityController` 和 `AiRubricController` 负责读取能力、生成与调整。草稿服务限定 JSON 字段、纯文本、分类和指标数量、分档及目标总分。模型只接收当前输入，不能写入标准。`AiGenerationService` 通过独立的 `AiRunLedger` 短事务登记请求，按键去重，竞争预算和结算。入口提取当前用户 ID，在无排队的专用线程池同步等待生成结果。任务自行核对已提交的角色和开关，外呼使用有界的 `AiProviderClient`，脱离数据库事务。等待数据库连接与每条账本 SQL 均受请求截止时间限制。只有收到完整候选正文且校验失败时才允许修复一次，两个调用共享截止时间。用量结算与内容能否交付分开判断。进程中断后运行记录按两分钟租期收尾，结果不明的调用仍占预算。
 
 标准创建和更新在事务内先校验目标树。更新按标准、分类、指标锁定读取，保留未提交的原分档，成功提交后才失效详情、列表和概览缓存。历史评分明细的外键保护仍然生效。接口见 [API 契约](docs/api/README.md)，配置见 [部署说明](deploy/README.md)。
+
+### 作业 AI 评分参考
+
+`SubmissionGradeJobs` 只在提交提交后登记任务，按提交内容摘要（项目、提交次数、说明、文件路径/哈希/大小/原名、答辩材料）去重；`SubmissionGradeWorker` 以租约领取并执行，`SubmissionContentExtractor` 从只读上传目录提取文本，`AiSubmissionGrader` 将提取内容作为不可信数据调用 DeepSeek。模型输出经严格 JSON 解析、指标完整性/范围/精度校验后由服务端汇总总分，非法时最多修复一次。`SubmissionGradeLeases` 在领取、外呼前后和发布前核对权限、当前提交版本、租约版本与用量；发布只写 `scorer_type='ai', is_final=0` 的参考分。教师确认接口在服务层复验项目归属，最终分只由教师确认写入 `submission_record`，学生接口只返回最终成绩。失败保留错误码供工作台解释，教师仍可人工评分。配置、预算、支持格式与停用流程见 [AI 部署说明](deploy/README.md#ai-评分辅助)。
 
 ### 互评截止后复核
 

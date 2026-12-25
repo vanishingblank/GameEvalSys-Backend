@@ -23,10 +23,10 @@
 
 | 角色 | 菜单基线（`sys_role_menu`，仅前端展示） | 后端核心能力 |
 | --- | --- | --- |
-| `super_admin` | 全部菜单（含 `super-admin` 目录、监控、菜单管理） | 所有管理端接口 + 菜单管理 + 监控 + Actuator + 会话踢下线 |
-| `admin` | 管理面板、项目管理、评审组、打分标准、用户管理、受审队伍、项目/平台统计、首页 | 管理端业务接口（用户/项目/小组/评审组/标准/统计/导出）+ 在线用户与会话踢下线（不可踢 super_admin） |
-| `scorer` | 首页、打分项目列表、项目打分 | `/projects/authorized`、已分配项目的详情/小组/记录、标准详情、打分提交/查询、个人概览、个人会话 |
-| `normal` | 首页 | `/projects/authorized`、已分配项目的详情/小组/记录（首页调用）、提交相关（`/submissions/my*`）、标准详情、`/auth/me`、`/auth/routes`、`/users/me/password` |
+| `super_admin` | 全部菜单（含 `super-admin` 目录、监控、菜单管理、AI 配置） | 所有管理端接口 + 菜单管理 + AI 运行配置 + 监控 + Actuator + 会话踢下线 |
+| `admin` | 管理面板、项目管理、评审组、打分标准、用户管理、受审队伍、项目/平台统计、作业评分、首页 | 管理端业务接口（用户/项目/小组/评审组/标准/统计/导出）+ 在线用户与会话踢下线（不可踢 super_admin） |
+| `scorer` | 首页、打分项目列表、项目打分、作业评分 | `/projects/authorized`、已分配项目的详情/小组/记录、标准详情、打分提交/查询、个人概览、个人会话；作业评分仅限被分配项目的提交 |
+| `normal` | 首页、提交作业 | `/projects/authorized`、已分配项目的详情/小组/记录（首页调用）、提交相关（`/submissions/my*`）、标准详情、`/auth/me`、`/auth/routes`、`/users/me/password` |
 
 ## 2. 安全层规则与状态码约定
 
@@ -34,7 +34,7 @@
 
 ```text
 permitAll:            POST /auth/login, /auth/logout, /auth/refresh
-super_admin:          /actuator/**, /admin/monitor/**, /admin/menus/**, /v3/api-docs/**, /swagger-ui/**（OPENAPI_ENABLED 控制）
+super_admin:          /actuator/**, /admin/monitor/**, /admin/menus/**, /admin/ai-settings**, /v3/api-docs/**, /swagger-ui/**（OPENAPI_ENABLED 控制）
 admin | super_admin:  /admin/sessions, /admin/sessions/**, /admin/online-users, /admin/online-users/**,
                       /admin/users/**, /admin/**
 authenticated:        PUT /users/me/password
@@ -42,9 +42,14 @@ admin | super_admin:  /users/**, /reviewer-groups/**, /groups/**, /statistics/**
                       GET /scoring-standards/overview, POST /scoring-standards, PUT /scoring-standards/**,
                       GET /projects, GET /projects/overview, POST /projects, PUT /projects/**,
                       POST /projects/*/end, /projects/*/statistics/**, /projects/*/export/**
+authenticated:        GET /submissions/my/score（先于教师规则，仅本人）
+admin | super_admin | scorer:
+                      /submissions/grading-list、/submissions/grading-stats、/submissions/*/ai-score、
+                      /submissions/*/score、/submissions/*/score/**、/submissions/*/return
+                      （服务层复验项目归属；GET /submissions/{id} 也在服务层校验）
 authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/sessions/me、/projects/authorized、
                       /projects/{id}、/projects/{id}/groups、/projects/{id}/records、GET /scoring-standards**、
-                      /scoring/**、/submissions/**）
+                      /scoring/**、其余 /submissions/**）
 ```
 
 - `GET /projects/{id}` 不在安全层做角色限制，由 `ProjectServiceImpl.getProjectDetail` 做**归属校验**（管理员或已分配 `project_scorer`）。
@@ -157,9 +162,15 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 | `GET /submissions/my/projects` | ◐ | ◐ | ◐ | ◐ | 所有启用提交的项目（只读） |
 | `GET /submissions/my`、`GET /submissions/my/history` | ◐ | ◐ | ◐ | ◐ | 仅当前用户自己的提交记录 |
 | `GET /submissions/my/score` | ◐ | ◐ | ◐ | ◐ | 仅当前用户自己的提交；他人 submissionId 返回 404 |
-| `POST /submissions`、`POST /submissions/callback` | ✓ | ✓ | ✓ | ✓ | 服务层强制 `userId = 当前用户`，不可代他人提交；回调文件凭证经 `FileReceiptVerifier` 校验 |
+| `POST /submissions`、`POST /submissions/callback` | ✓ | ✓ | ✓ | ✓ | 服务层强制 `userId = 当前用户`，不可代他人提交；回调文件凭证经 `FileReceiptVerifier` 校验。开启 AI 评分的项目提交成功后由事务提交后登记后台任务（不在请求线程调用模型） |
+| `GET /submissions/grading-list`、`GET /submissions/grading-stats` | ✓ | ✓ | ◐ | ✗ SEC | 教师工作台列表/统计；`scorer` 仅能查询 `project_scorer` 分配给自己的项目，项目归属在服务层校验 |
+| `GET /submissions/{submissionId}` | ✓ | ✓ | ◐ | ✗ SEC | 评分详情；`scorer` 仅限分配项目，越权返回业务 403/404 |
+| `GET /submissions/{submissionId}/ai-score` | ✓ | ✓ | ◐ | ✗ SEC | 只返回当前提交版本且 `READY` 的 AI 参考分；排队/生成中/失败返回对应状态，不触发模型 |
+| `POST /submissions/{submissionId}/score` | ✓ | ✓ | ◐ | ✗ SEC | 保存教师评分草稿，不改变最终成绩；已评分提交拒绝草稿修改 |
+| `PUT /submissions/{submissionId}/score/finalize` | ✓ | ✓ | ◐ | ✗ SEC | 教师确认最终评分，写入 `submission_record` 后才对学生可见 |
+| `POST /submissions/{submissionId}/return` | ✓ | ✓ | ◐ | ✗ SEC | 打回并清除最终分和最终标记 |
 
-> 说明：提交相关接口当前未按角色额外限制（评审/管理员也可作为提交人），属既有行为；数据归属由 `userId` 强制保证。是否限制仅 `normal` 提交需产品确认，未在本次变更。
+> 说明：提交相关学生接口当前未按角色额外限制（评审/管理员也可作为提交人），属既有行为；数据归属由 `userId` 强制保证。是否限制仅 `normal` 提交需产品确认，未在本次变更。教师评分接口已在 `SecurityConfig` 限制为 `admin/super_admin/scorer`，项目归属由服务层复验；学生 `GET /submissions/my/score` 只返回教师确认后的最终成绩。AI 参考分 `is_final` 恒为 0。
 
 ### 3.9 Admin Session / Online Users（`/admin`）
 
@@ -176,6 +187,8 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 | --- | --- | --- | --- | --- | --- |
 | `GET /admin/monitor/**`（含 SSE `/stream`） | ✓ | ✗ SEC | ✗ SEC | ✗ SEC | 服务器监控仅 super_admin；SSE 允许 `accessToken` 查询参数回退（仅精确路径 `/admin/monitor/stream`，仍受 super_admin 约束） |
 | `GET/POST/PUT/DELETE /admin/menus/**` | ✓ | ✗ SEC | ✗ SEC | ✗ SEC | 修复前 admin 可访问 `/admin/menus`；现仅 super_admin（与菜单管理功能定位一致） |
+| `GET /admin/ai-settings` | ✓ | ✗ SEC | ✗ SEC | ✗ SEC | 仅 super_admin；返回脱敏 AI 运行配置、来源、修订号与运行时就绪状态，**不返回 API Key 明文/密文** |
+| `PUT /admin/ai-settings` | ✓ | ✗ SEC | ✗ SEC | ✗ SEC | 仅 super_admin；保存后写 `ai_settings` 并实时应用/多实例约 5 秒同步。API Key 可写不可读，AES-GCM 加密落库；审计切面关闭请求/响应体记录。校验失败返回业务码 400/HTTP 400，不落库 |
 | `/actuator/**` | ✓ | ✗ SEC | ✗ SEC | ✗ SEC | 未认证 401；默认仅 health 暴露；无公开 `/health` 端点（健康检查走 `/admin/monitor/health`，super_admin） |
 | `/v3/api-docs`、`/v3/api-docs/**`、`/v3/api-docs.yaml`、`/swagger-ui.html`、`/swagger-ui/**`（F07-B） | ✓ | ✗ SEC | ✗ SEC | ✗ SEC | 仅 `super_admin`；`OPENAPI_ENABLED=false` 时全部 404（`OpenApiContractTest`/`OpenApiDisabledTest`）；未认证 `/swagger-ui/index.html` 为 404（既有未知路由语义，不泄露内容） |
 
@@ -426,6 +439,8 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-auth TEST_DB=gameeval_test_auth RED
 | POST /projects/{projectId}/ai-reports 及 /{reportId}/retry | 401 | 403 | 同上。新建或重试校验请求者和操作键，重试还要求 FAILED 且可重试 |
 | GET /projects/{projectId}/score-reviews 及 /{groupId} | 401 | 403 | 限管理权限和启用互评的项目。评分截止前不返回样本数、版本与内容 |
 | POST /projects/{projectId}/score-reviews/{groupId} | 401 | 403 | 手动提交版本和幂等键。会话、角色、项目、小组、截止状态及版本在执行前和交付前重新核对 |
+| 作业 AI 评分相关 `GET /submissions/grading-*`、`/{id}/ai-score`、`POST /{id}/score`、`PUT /{id}/score/finalize`、`POST /{id}/return` | 401 | normal 403；scorer 仅限分配项目（越权业务 403） | admin/super 可访问全部未删除项目；`GET /submissions/{id}` 也在服务层校验。AI 结果仅当前版本 `READY` 可读，不触发模型 |
+| `GET/PUT /admin/ai-settings`（AI 运行配置界面） | 401 | 403 | 仅 super_admin 可读写；admin 403 | 界面菜单 `super-ai-settings` 仅授权 `super_admin`。Key 只写不读；读取仅返回 `apiKeyConfigured`/`apiKeySource`；加密主密钥默认拒绝占位值 |
 
 Spring Security 限制路径，服务层读取当前主体并核对账号启用状态及角色。后端在外呼前和返回前复核。模型接口不使用记录参数或响应体的日志切面，不记录上游异常正文、输入或生成结果。审计保存输入指纹、操作标识摘要、模型和版本、状态、时间与计量。客户端使用随机幂等键，服务端仅保存其 SHA-256 摘要。标准的显式创建、编辑只记录操作、耗时与结果状态。MyBatis 改用 SLF4J，Mapper 默认 INFO，避免向控制台写入 SQL 参数和结果正文。测试见 `integration/ai` 和 `AiProviderClientTest`。
 

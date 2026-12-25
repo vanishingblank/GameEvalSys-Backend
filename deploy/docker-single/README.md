@@ -54,10 +54,11 @@ chmod 600 .env
 | `IP2REGION_XDB_PATHS` | 默认同时加载 `classpath:/ip2region/ip2region.xdb` 与 `ip2region_v6.xdb`；自定义路径时设置 |
 | `BACKEND_PORT` | 宿主机后端端口，默认 8080 |
 | `FLYWAY_ENABLED` | Flyway 启动迁移开关，默认 `true`；仅排障/特殊迁移设为 `false`（关闭后不会自动升级 Schema） |
-| `AI_*` | 评分标准草稿与统计报告默认关闭，变量、限额和收尾见 [AI 部署说明](../README.md#ai-评分辅助) |
+| `AI_*`、`AI_SUBMISSION_*` | 评分标准草稿、复核、统计报告与作业 AI 评分参考默认关闭；变量、预算、上传目录只读挂载和收尾见 [AI 部署说明](../README.md#ai-评分辅助) |
+| `UPLOAD_DIR` | 宿主机上传文件目录，默认 `./data/uploads`，以只读方式挂载到后端 `/uploads`；启用作业 AI 评分时须与 upload-bff 实际存储一致 |
 | `OPENAPI_ENABLED` | OpenAPI 契约与 Swagger UI 开关，默认 `true`（仅 `super_admin` 可访问 `/v3/api-docs`、`/swagger-ui/**`）；生产不需要在线文档时设为 `false`（404） |
 | `APP_SECURITY_TRUSTED_PROXIES` | 可信代理网段（默认回环+私网）；仅直连对端属于可信代理时才读取 `X-Forwarded-For`/`X-Real-IP`；后端可能被不可信内网直达时收窄 |
-| `MARIADB_DATA_DIR`、`REDIS_DATA_DIR` | 宿主机数据目录，默认 `./data/mariadb`、`./data/redis` |
+| `MARIADB_DATA_DIR`、`REDIS_DATA_DIR`、`UPLOAD_DIR` | 宿主机数据目录，默认 `./data/mariadb`、`./data/redis`、`./data/uploads`（上传目录只读挂载给后端） |
 | `APP_REDIS_USER`、`APP_REDIS_USER_PASSWORD` | 可选 Redis ACL 预置；后端当前使用默认用户 + `REDIS_PASSWORD` 认证，不消费该 ACL 用户；保持 `APP_REDIS_USER_PASSWORD` 为空即可（详见 §7） |
 
 ### 3.2 启动
@@ -154,9 +155,9 @@ docker compose exec backend sh       # 进入后端容器（只读排查；不�
 
 ### 5.5 数据库初始化与 Schema 变更
 
-- 全新安装：数据目录为空时 MariaDB 自动导入 `../shared/mariadb/01-schema.sql`。后端启动时 Flyway 记录 V1 基线并执行 V2–V6，验证见 [§3.3](#33-部署后验证)。**已有数据目录不会因修改 `01-schema.sql` 而自动升级**。
+- 全新安装：数据目录为空时 MariaDB 自动导入 `../shared/mariadb/01-schema.sql`。后端启动时 Flyway 记录 V1 基线并执行 V2–V8，验证见 [§3.3](#33-部署后验证)。**已有数据目录不会因修改 `01-schema.sql` 而自动升级**。
 - 升级既有库（B07 #31）：后端启动时 Flyway 自动执行 `src/main/resources/db/migration/` 中高于当前版本的迁移（旧部署 schema 由 `V2__upgrade_from_legacy_deploy_schema.sql` 幂等升级；后续变更新增 `V{N}__*.sql`）。迁移前必须先完整备份（见 §6）并确认数据库账号具备相应 DDL/`EVENT` 权限；`docker-single` 的 `MARIADB_USER` 由 MariaDB 镜像授予 `MARIADB_DATABASE.*` 全部权限，可执行迁移；如按最小权限拆分迁移/运行账号，请按 `docs/operations/database-migration.md` 配置。迁移失败/中断的恢复步骤见该文档与 `docs/operations/backup-restore.md`。**不要直接删除 `./data/mariadb` 再初始化**（会丢失全部业务数据）。
-- 也可在隔离环境先创建空库再由应用启动让 Flyway 执行 V1–V6；`docker-single` 当前默认仍由 MariaDB initdb 导入权威 schema。
+- 也可在隔离环境先创建空库再由应用启动让 Flyway 执行 V1–V8；`docker-single` 当前默认仍由 MariaDB initdb 导入权威 schema。
 - `FLYWAY_ENABLED=false` 仅用于排障/特殊迁移（需自行确保 Schema 已迁移到位），正常发布不要关闭。
 - 历史脚本 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 已废弃/归档，不再用于本部署初始化。
 

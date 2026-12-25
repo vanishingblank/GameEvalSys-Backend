@@ -8,7 +8,7 @@
 
 | 路径 | 内容 | 使用方 |
 |---|---|---|
-| `mariadb/01-schema.sql` | **全新安装权威 Schema**：创建 `gameeval` 库（`utf8mb4`/`utf8mb4_unicode_ci`）、26 张业务表（含 V3 的 AI 审计与预算三表、V5 的统计报告表和 V6 的互评名单两表）、V4 可空评分分档列及 V5 报告运行租约字段、索引/外键、菜单与角色菜单种子数据（2 组 `INSERT`）、事件 `update_project_status`；不执行 `SET GLOBAL event_scheduler` | `deploy/docker-single`（挂载到 MariaDB `/docker-entrypoint-initdb.d/`）；`deploy/test/init-test-db.sh`（改写库名后导入 `gameeval_test`）；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（字节一致，`check-schema-sync.sh` 校验） |
+| `mariadb/01-schema.sql` | **全新安装权威 Schema**：创建 `gameeval` 库（`utf8mb4`/`utf8mb4_unicode_ci`）、28 张业务表（含 V3 的 AI 审计与预算三表、V5 的统计报告表、V6 的互评名单两表、V7 的作业 AI 评分任务表和 V8 的 AI 运行配置单行表 `ai_settings`）、V4 可空评分分档列及 V5 报告运行租约字段、索引/外键、菜单与角色菜单种子数据（2 组 `INSERT`）、事件 `update_project_status`；不执行 `SET GLOBAL event_scheduler` | `deploy/docker-single`（挂载到 MariaDB `/docker-entrypoint-initdb.d/`）；`deploy/test/init-test-db.sh`（改写库名后导入 `gameeval_test`）；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（字节一致，`check-schema-sync.sh` 校验） |
 | `mariadb/check-schema-sync.sh` | 校验 shared 与 LXC 副本字节一致、V1/V2 摘要、V1 原文与按数值排序的 V3+ 安装片段 | 修改 Schema 后运行：`./deploy/shared/mariadb/check-schema-sync.sh` |
 | `mariadb/README.md` | 权威 Schema 文件、全新安装/升级、事件与账号权限说明 | B07（#31）交付，详见 [mariadb/README.md](./mariadb/README.md) |
 | `redis/redis.conf` | Redis 持久化与运行配置：`bind 0.0.0.0`、`protected-mode yes`、`appendonly yes`、`appendfsync everysec`、RDB `save 900 1 / 300 10 / 60 10000`、`dir /data` | `deploy/docker-single`（挂载到 `/usr/local/etc/redis/redis.conf`）；`deploy/lxc-multi-ct/ct-redis/redis.conf` 为同步副本（实测 `diff` 为空） |
@@ -24,7 +24,7 @@
 
 - **Docker 单机（`../docker-single`）**：MariaDB 首次启动且数据目录为空时自动执行挂载的 `mariadb/01-schema.sql`；Redis 启动后用 `redis/redis.conf` 加载配置，`redis-init` 根据 `APP_REDIS_USER_PASSWORD` 决定是否创建 ACL 用户，并写入 `system:bootstrap:timestamp`。
 - **LXC（`../lxc-multi-ct`）**：`CT-DB` 上 `mariadb -uroot -p < ct-mariadb/01-schema.sql` 导入（与 shared 保持一致的副本）；`CT-REDIS` 使用 `ct-redis/redis.conf` 并执行 `ct-redis/redis-init.sh`；`CT-APP` 只运行后端容器。
-- `mariadb/01-schema.sql` 依次包含建库头部、V1 原文和 V3+ 安装片段。Flyway 11.8.2 默认随应用启动，在非空且无历史的库记录 V1 基线，再执行 V2 及后续版本。空库从 V1 开始执行完整迁移链。应用启动后共 **27** 张表（26 张业务表及 `flyway_schema_history`）。既有库升级、失败恢复、迁移版本记录、Flyway 与 compose 初始化职责边界、以及应用/迁移账号权限以 [../../docs/operations/database-migration.md](../../docs/operations/database-migration.md)、[mariadb/README.md](./mariadb/README.md) 和 [../lxc-multi-ct/ct-mariadb/README.md](../lxc-multi-ct/ct-mariadb/README.md) 为准。**禁止直接修改生产库结构或手工执行 DDL；`FLYWAY_ENABLED=false` 仅限排障/特殊迁移。**
+- `mariadb/01-schema.sql` 依次包含建库头部、V1 原文和 V3+ 安装片段。Flyway 11.8.2 默认随应用启动，在非空且无历史的库记录 V1 基线，再执行 V2 及后续版本。空库从 V1 开始执行完整迁移链。应用启动后共 **29** 张表（28 张业务表及 `flyway_schema_history`）。既有库升级、失败恢复、迁移版本记录、Flyway 与 compose 初始化职责边界、以及应用/迁移账号权限以 [../../docs/operations/database-migration.md](../../docs/operations/database-migration.md)、[mariadb/README.md](./mariadb/README.md) 和 [../lxc-multi-ct/ct-mariadb/README.md](../lxc-multi-ct/ct-mariadb/README.md) 为准。**禁止直接修改生产库结构或手工执行 DDL；`FLYWAY_ENABLED=false` 仅限排障/特殊迁移。**
 - 历史脚本（`src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql`）已标为历史/废弃（见 `src/main/resources/db/README.md` 与 `db/devDataTransfer/README.md`），不再作为新环境初始化依据。
 
 ## 3. Redis 持久化与初始化说明
@@ -57,7 +57,7 @@ Redis（`redis/redis.conf` / `redis/redis-init.sh`）：
 cd GameEvalSys-Backend
 # 校验两份安装文件、V1/V2 摘要、V1 原文及 V3+ 安装片段
 ./deploy/shared/mariadb/check-schema-sync.sh
-# 当前安装文件应含 26 张业务表、1 个事件和 2 组种子 INSERT
+# 当前安装文件应含 28 张业务表、1 个事件和种子 INSERT
 grep -c '^CREATE TABLE' deploy/shared/mariadb/01-schema.sql
 grep -c '^CREATE EVENT' deploy/shared/mariadb/01-schema.sql
 grep -n '^CREATE EVENT\|^INSERT INTO' deploy/shared/mariadb/01-schema.sql
@@ -66,6 +66,6 @@ diff -q deploy/shared/redis/redis.conf deploy/lxc-multi-ct/ct-redis/redis.conf
 sh -n deploy/shared/redis/redis-init.sh && echo 'redis-init.sh syntax OK'
 ```
 
-> 当前仅导入安装 SQL 时有 26 张业务表。应用启动后有 27 张表，预装路径的历史表包含 `1 BASELINE` 及 V2–V6 的成功记录。空库由 Flyway 建库时，V1 记录类型为 `SQL`。
+> 当前仅导入安装 SQL 时有 28 张业务表。应用启动后有 29 张表，预装路径的历史表包含 `1 BASELINE` 及 V2–V8 的成功记录。空库由 Flyway 建库时，V1 记录类型为 `SQL`。
 
 > 共享资产不包含任何真实凭据或业务数据；禁止在此目录提交 `.env`、备份文件或生产数据。

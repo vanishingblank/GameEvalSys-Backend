@@ -16,10 +16,10 @@
 
 | 存储 | 内容 | 是否权威数据 | 备份要求 |
 |---|---|---|---|
-| **MariaDB**（`gameeval` 或 `DB_NAME`） | 用户（`sys_user`）、项目（`project`）、小组/评审组、打分标准/指标/分类、打分记录与明细、统计汇总表（4 张）、提交记录（`submission_record`，以及当前/迁移后的提交评分表）、菜单与角色菜单（`sys_menu`/`sys_role_menu`）、事件 `update_project_status` | **是** | 必须定期逻辑备份；任何 Schema 变更、批量数据变更、版本升级前额外备份 |
+| **MariaDB**（`gameeval` 或 `DB_NAME`） | 用户（`sys_user`）、项目（`project`）、小组/评审组、打分标准/指标/分类、打分记录与明细、统计汇总表（4 张）、提交记录（`submission_record`，以及当前/迁移后的提交评分表）、AI 运行配置（`ai_settings`，含加密后的 API Key）、菜单与角色菜单（`sys_menu`/`sys_role_menu`）、事件 `update_project_status` | **是** | 必须定期逻辑备份；任何 Schema 变更、批量数据变更、版本升级前额外备份。`ai_settings` 含加密密钥材料，备份仍需按敏感数据加密存储与限制访问 |
 | **Redis** | 会话/刷新令牌/黑名单/tokenVersion、在线索引、业务缓存、路由缓存、恶意重算任务状态 | **否**（运行态） | 按需快照以保留登录态/减少重建；**丢失不影响业务数据正确性**，但会导致全部用户重新登录 |
 | **上传文件（upload-bff 侧）** | 学生提交的项目文件/PPT 本体（数据库仅保存 `/uploads/...` 路径、哈希、大小、原始文件名） | 由 upload-bff 管理 | **不在本仓库备份范围**；恢复数据库时需与 upload-bff 的文件备份/版本协调，否则会出现“记录存在但文件不可用” |
-| **部署配置/密钥** | `.env`、外部配置、`JWT_SECRET`、`FILE_RECEIPT_SECRET`、MariaDB/Redis 凭据、TLS 证书 | 配置资产 | 与数据库备份分开管理：加密离线保存/密钥管理系统，不放进数据库 dump，不提交到 Git |
+| **部署配置/密钥** | `.env`、外部配置、`JWT_SECRET`、`APP_SETTINGS_ENCRYPTION_KEY`、`FILE_RECEIPT_SECRET`、MariaDB/Redis 凭据、TLS 证书 | 配置资产 | 与数据库备份分开管理：加密离线保存/密钥管理系统，不放进数据库 dump，不提交到 Git。`ai_settings` 中的 API Key 密文依赖 `APP_SETTINGS_ENCRYPTION_KEY`（或回退的 `JWT_SECRET`）；恢复备份到主密钥不同的环境时，需在「AI 配置」界面重新填写 API Key |
 
 > 数据库 dump **不包含** MariaDB 用户/授权（如 LXC 手工创建的 `gameeval` 应用用户）和操作系统级配置；重建数据库服务器后需按部署文档重新创建最小权限应用用户并恢复授权。
 
@@ -102,7 +102,7 @@ mariadb-dump --defaults-extra-file=/root/.backup-my.cnf \
 FILE=/data/backup/mariadb/gameeval_YYYYMMDD_HHMMSS.sql.gz
 gzip -t "$FILE" && echo 'gzip: OK'
 sha256sum -c "$FILE.sha256"
-gunzip -c "$FILE" | grep -c '^CREATE TABLE'                 # 与当前库表数量对照（V6 为 26 张业务表，Flyway 另建历史表，合计 27 张）
+gunzip -c "$FILE" | grep -c '^CREATE TABLE'                 # 与当前库表数量对照（V8 为 28 张业务表，Flyway 另建历史表，合计 29 张）
 gunzip -c "$FILE" | grep -c 'EVENT `update_project_status`' # 应 ≥1（--events）
 gunzip -c "$FILE" | tail -1 | grep -q 'Dump completed'       # 防止截断
 ```
@@ -211,7 +211,7 @@ docker compose exec mariadb sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -D 
 - 事件 `update_project_status` 存在且状态 `ENABLED`；`@@event_scheduler=ON`（Docker 通过 `--event-scheduler=ON`；LXC 需服务配置开启）。
 - 应用账号能连接并读写（`gameeval` 用户授权存在）；后端启动成功，`/admin/monitor/health` 或实际业务只读接口正常（使用测试/管理员账号，勿在生产随意造数）。
 - Redis 已按 §5.4 清理/重建，避免旧会话与旧缓存指向恢复前的数据；如恢复了更早的备份，登录态应要求重新登录。
-- 启动后检查后端日志中的 Flyway 迁移记录（`Successfully applied`/`Schema is up to date`）与迁移版本，确认无失败/校验不匹配（`validate-on-migrate=true`）；当前版本的 `gameeval` 共 **27** 张表（26 张业务表及 `flyway_schema_history`）。启动到 V6 后，历史表包含 V1 及 V2–V6 的成功记录，从旧版本恢复时 Flyway 会追加待迁移版本。若失败，按 [database-migration.md](./database-migration.md) §7 的失败恢复处理（修复根因 → `flyway repair` 清理失败记录 → 重跑幂等迁移；或从迁移前备份恢复），不要重复强制迁移或手工改历史表。
+- 启动后检查后端日志中的 Flyway 迁移记录（`Successfully applied`/`Schema is up to date`）与迁移版本，确认无失败/校验不匹配（`validate-on-migrate=true`）；当前版本的 `gameeval` 共 **29** 张表（28 张业务表及 `flyway_schema_history`）。启动到 V8 后，历史表包含 V1 及 V2–V8 的成功记录，从旧版本恢复时 Flyway 会追加待迁移版本；若备份含 `ai_settings`，还需保持 `APP_SETTINGS_ENCRYPTION_KEY`（或回退的 `JWT_SECRET`）与备份时一致，否则需在超管「AI 配置」界面重新填写 API Key。若失败，按 [database-migration.md](./database-migration.md) §7 的失败恢复处理（修复根因 → `flyway repair` 清理失败记录 → 重跑幂等迁移；或从迁移前备份恢复），不要重复强制迁移或手工改历史表。
 - 如数据恢复涉及统计/恶意标记：汇总表在备份中已恢复；若担心与明细不一致，可在低峰期触发一次汇总/恶意标记重建（见 §6.2），不要手工改汇总表。
 
 ### 4.5 单表/局部恢复与常见问题
