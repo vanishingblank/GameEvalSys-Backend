@@ -88,6 +88,55 @@ class AiProviderClientTest {
     }
 
     @Test
+    void explicitlyAllowedOpenAiCompatibleEndpointAndModelRequireExactMatch() {
+        var custom = new AiProperties();
+        custom.setEnabled(true);
+        custom.setRubricEnabled(true);
+        custom.setDailyTokens(10000);
+        custom.setRequestsPerMinute(5);
+        custom.setApiKey(MARKER);
+        String endpoint = "http://192.168.10.20:3425/v1/chat/completions";
+        String model = "opencode-go/deepseek-v4.1-flash";
+        custom.setEndpoint(endpoint);
+        custom.setModel(model);
+        assertThat(custom.available()).as("custom endpoint/model need explicit allowlists").isFalse();
+
+        custom.setAllowedEndpoints("http://192.168.10.20:3425/v1/chat/completions, https://gateway.example/v1/chat/completions");
+        assertThat(custom.available()).as("model still not allowed").isFalse();
+        custom.setAllowedEndpoints(" " + endpoint + ",https://gateway.example/v1/chat/completions");
+        custom.setAllowedModels("deepseek-v4-pro, " + model);
+        assertThat(custom.available()).isTrue();
+        assertThat(custom.chatEndpoint()).hasToString(endpoint);
+
+        custom.setAllowedEndpoints(endpoint);
+        for (String other : java.util.List.of(
+                "http://192.168.10.20:3426/v1/chat/completions",
+                "http://192.168.10.20:3425/v1/models",
+                endpoint + "/")) {
+            custom.setEndpoint(other);
+            assertThat(custom.available()).as("not listed: " + other).isFalse();
+        }
+        // 即使运维把不安全地址写进白名单，也不能绕过 URI 校验。
+        for (String unsafe : java.util.List.of(
+                endpoint + "?redirect=1",
+                endpoint + "#frag",
+                "http://user:pass@192.168.10.20:3425/v1/chat/completions",
+                "ftp://192.168.10.20:3425/v1/chat/completions",
+                "not a url")) {
+            custom.setAllowedEndpoints(unsafe);
+            custom.setEndpoint(unsafe);
+            assertThat(custom.available()).as("unsafe: " + unsafe).isFalse();
+        }
+
+        custom.setAllowedEndpoints("https://gateway.example/v1/chat/completions");
+        custom.setEndpoint("https://gateway.example/v1/chat/completions");
+        custom.setAllowedModels("another-model");
+        custom.setModel("another-model");
+        assertThat(custom.available()).isTrue();
+        assertThat(custom.chatEndpoint()).hasToString("https://gateway.example/v1/chat/completions");
+    }
+
+    @Test
     void jsonModeKeepsSchemaInSystemMessageForFirstCallAndRepair() throws Exception {
         settings.setModel("deepseek-flash");
         var schema = json.createObjectNode().put("type", "object").put("additionalProperties", false);

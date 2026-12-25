@@ -114,9 +114,12 @@ app:
       direction-ratio: "${AI_REPORT_DIRECTION_RATIO:2/3}"
       min-abnormal-count: "${AI_REPORT_MIN_ABNORMAL_COUNT:1}"
     endpoint: ${AI_ENDPOINT:}
+    # 只有运维显式配置的完整地址/模型名才能超出内置 DeepSeek 白名单（逗号分隔、精确匹配）。
+    allowed-endpoints: "${AI_ALLOWED_ENDPOINTS:}"
     api-key: ${AI_API_KEY:}
     provider: ${AI_PROVIDER:deepseek}
     model: ${AI_MODEL:}
+    allowed-models: "${AI_ALLOWED_MODELS:}"
     daily-tokens: ${AI_DAILY_TOKENS:0}
     requests-per-minute: ${AI_REQUESTS_PER_MINUTE:0}
     max-output-tokens: ${AI_MAX_OUTPUT_TOKENS:4096}
