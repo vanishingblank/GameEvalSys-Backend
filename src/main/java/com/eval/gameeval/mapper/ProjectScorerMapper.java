@@ -17,6 +17,9 @@ public interface ProjectScorerMapper {
             "FROM project_scorer WHERE project_id = #{projectId} ORDER BY create_time ASC")
     List<ProjectScorer> selectByProjectId(@Param("projectId") Long projectId);
 
+    @Select("SELECT COUNT(*) FROM project_scorer WHERE project_id = #{projectId} AND user_id = #{userId}")
+    int countByProjectAndUser(@Param("projectId") Long projectId, @Param("userId") Long userId);
+
     /**
      * 批量查询项目关联的打分用户ID
      */

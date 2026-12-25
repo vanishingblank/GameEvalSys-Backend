@@ -86,6 +86,13 @@ app:
     rubric-enabled: ${AI_RUBRIC_ENABLED:false}
     review-enabled: ${AI_REVIEW_ENABLED:false}
     review-daily-tokens: ${AI_REVIEW_DAILY_TOKENS:0}
+    submission-enabled: ${AI_SUBMISSION_ENABLED:false}
+    submission-worker-enabled: ${AI_SUBMISSION_WORKER_ENABLED:true}
+    submission-lease-seconds: ${AI_SUBMISSION_LEASE_SECONDS:60}
+    submission-queue-limit: ${AI_SUBMISSION_QUEUE_LIMIT:100}
+    submission-workers: ${AI_SUBMISSION_WORKERS:2}
+    submission-daily-tokens: ${AI_SUBMISSION_DAILY_TOKENS:0}
+    submission-upload-dir: ${AI_SUBMISSION_UPLOAD_DIR:./uploads}
     report-enabled: ${AI_REPORT_ENABLED:false}
     report-worker-enabled: ${AI_REPORT_WORKER_ENABLED:true}
     report-lease-seconds: ${AI_REPORT_LEASE_SECONDS:60}

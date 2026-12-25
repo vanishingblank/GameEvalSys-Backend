@@ -1,0 +1,411 @@
+package com.eval.gameeval.integration.ai;
+
+import com.eval.gameeval.config.AiProperties;
+import com.eval.gameeval.integration.auth.BaseAuthWebIntegrationTest;
+import com.eval.gameeval.service.submission.SubmissionGradeWorker;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.sun.net.httpserver.HttpServer;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.SignatureAlgorithm;
+import io.jsonwebtoken.security.Keys;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.io.ByteArrayOutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@Import(LoopbackDeepSeek.class)
+@ContextConfiguration(initializers = AiLedgerTestDatabase.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+@Sql(executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS,
+        scripts = {"/db/test-fixtures.sql", "/db/auth-fixtures.sql"})
+class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
+    private static final String ANSWER = """
+            {"dimensionScores":[{"indicatorId":"9001","score":88.5,
+              "comment":"核心功能完整","evidence":"报告中说明了任务调度流程"}],
+             "comment":"整体完成度较好","reasoning":"材料完整，功能描述清楚","confidence":0.9}
+            """;
+    private static final String SUBMISSION_ID = "9001";
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry r) {
+        r.add("app.ai.enabled", () -> true);
+        r.add("app.ai.submission-enabled", () -> true);
+        r.add("app.ai.submission-worker-enabled", () -> false);
+        r.add("app.ai.submission-daily-tokens", () -> 10_000_000);
+        r.add("app.ai.submission-lease-seconds", () -> 60);
+        r.add("app.ai.endpoint", () -> "http://127.0.0.1:1/chat/completions");
+        r.add("app.ai.api-key", () -> "synthetic");
+        r.add("app.ai.model", () -> "deepseek-flash");
+        r.add("app.ai.max-output-tokens", () -> 300);
+        r.add("app.ai.requests-per-minute", () -> 100);
+    }
+
+    @Autowired AiProperties settings;
+    @Autowired JdbcTemplate db;
+    @Autowired SubmissionGradeWorker worker;
+    @Value("${upload.file-receipt.secret}") String receiptSecret;
+    @Value("${upload.file-receipt.issuer:upload-bff}") String receiptIssuer;
+    @Value("${upload.file-receipt.audience:game-evaluate-backend}") String receiptAudience;
+    @TempDir Path uploadRoot;
+
+    private final List<String> requests = new CopyOnWriteArrayList<>();
+    private volatile String answer = ANSWER;
+    private HttpServer upstream;
+
+    @BeforeEach
+    void configure() throws Exception {
+        requests.clear();
+        answer = ANSWER;
+        db.update("DELETE FROM ai_submission_grade");
+        db.update("DELETE FROM ai_generation_call WHERE run_id IN (SELECT id FROM ai_generation_run WHERE feature='SUBMISSION')");
+        db.update("DELETE FROM ai_generation_run WHERE feature='SUBMISSION'");
+        db.update("DELETE FROM ai_budget_bucket WHERE feature='SUBMISSION'");
+        db.update("DELETE FROM submission_score");
+        settings.setEndpoint("http://127.0.0.1:1/chat/completions");
+        settings.setSubmissionUploadDir(uploadRoot.toString());
+        db.update("UPDATE project SET enable_ai_scoring=1, enable_resubmit=1 WHERE id=9001");
+        upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        upstream.createContext("/", exchange -> {
+            try (exchange) {
+                requests.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                byte[] body = objectMapper.writeValueAsBytes(Map.of(
+                        "choices", List.of(Map.of("finish_reason", "stop",
+                                "message", Map.of("content", answer))),
+                        "usage", Map.of("prompt_tokens", 200, "completion_tokens", 50)));
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        upstream.start();
+        settings.setEndpoint("http://127.0.0.1:" + upstream.getAddress().getPort() + "/chat/completions");
+    }
+
+    @AfterEach
+    void stopProvider() {
+        settings.setEndpoint("http://127.0.0.1:1/chat/completions");
+        if (upstream != null) upstream.stop(0);
+    }
+
+    @Test
+    void submissionAutomaticallyQueuesGradingAndTeacherConfirmsFinalScore() throws Exception {
+        String normal = login(NORMAL).token();
+        MvcResult submitted = submit(normal, "pdf", "答辩文件", "docx");
+        assertThat(readJson(submitted).path("code").asInt()).isEqualTo(200);
+
+        assertThat(db.queryForObject("""
+                SELECT status FROM ai_generation_run WHERE feature='SUBMISSION' AND requester_id=4
+                ORDER BY id DESC LIMIT 1
+                """, String.class)).isEqualTo("QUEUED");
+        assertThat(requests).isEmpty();
+
+        assertThat(worker.runNext()).isTrue();
+        assertThat(requests).hasSize(1);
+        JsonNode sent = objectMapper.readTree(requests.get(0));
+        assertThat(sent.at("/messages/0/content").asText()).contains("JSON");
+        assertThat(sent.at("/messages/1/content").asText())
+                .contains("task scheduler", "答辩文件").doesNotContain("/uploads/", "report.pdf");
+
+        String admin = login(ADMIN).token();
+        mockMvc.perform(get("/submissions/9001/ai-score").header("Authorization", bearer(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.status").value("READY"))
+                .andExpect(jsonPath("$.data.scorerType").value("ai"))
+                .andExpect(jsonPath("$.data.totalScore").value(88.5))
+                .andExpect(jsonPath("$.data.maxScore").value(100.0))
+                .andExpect(jsonPath("$.data.aiConfidence").value(0.9))
+                .andExpect(jsonPath("$.data.dimensionScores[0].dimensionId").value("9001"))
+                .andExpect(jsonPath("$.data.dimensionScores[0].aiEvidence").value("报告中说明了任务调度流程"));
+
+        assertThat(db.queryForObject("""
+                SELECT is_final FROM submission_score WHERE submission_id=9001 AND scorer_type='ai'
+                """, Boolean.class)).isFalse();
+        // AI 评分不是学生最终成绩；教师确认前学生看不到它。
+        mockMvc.perform(get("/submissions/my/score?submissionId=9001").header("Authorization", bearer(normal)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data").doesNotExist());
+
+        Map<String, Object> draft = Map.of("totalScore", 89.0, "maxScore", 100.0, "comment", "教师草稿",
+                "dimensionScores", List.of(Map.of("dimensionId", "9001", "dimensionName", "完成度",
+                        "score", 89.0, "maxScore", 100.0, "comment", "草稿调整")));
+        mockMvc.perform(post("/submissions/9001/score")
+                        .header("Authorization", bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(draft)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.status").value("scoring"))
+                .andExpect(jsonPath("$.data.isFinal").value(false))
+                .andExpect(jsonPath("$.data.totalScore").value(89.0));
+        assertThat(db.queryForObject("SELECT final_score FROM submission_record WHERE id=9001",
+                java.math.BigDecimal.class)).isNull();
+        mockMvc.perform(get("/submissions/my/score?submissionId=9001").header("Authorization", bearer(normal)))
+                .andExpect(jsonPath("$.data").doesNotExist());
+        mockMvc.perform(get("/submissions/grading-list?projectId=9001").header("Authorization", bearer(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.list[0].userName").value("测试普通用户"));
+        mockMvc.perform(get("/submissions/grading-stats?projectId=9001").header("Authorization", bearer(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.scoring").isNumber());
+
+        Map<String, Object> finalScore = Map.of("totalScore", 90.0, "maxScore", 100.0,
+                "comment", "教师确认评分");
+        mockMvc.perform(put("/submissions/9001/score/finalize")
+                        .header("Authorization", bearer(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(finalScore)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.status").value("scored"))
+                .andExpect(jsonPath("$.data.isFinal").value(true))
+                .andExpect(jsonPath("$.data.totalScore").value(90.0));
+
+        assertThat(db.queryForObject("""
+                SELECT final_score FROM submission_record WHERE id=9001
+                """, java.math.BigDecimal.class)).isEqualByComparingTo("90.00");
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM submission_score WHERE submission_id=9001 AND scorer_type='teacher' AND is_final=1
+                """, Integer.class)).isOne();
+        mockMvc.perform(get("/submissions/my/score?submissionId=9001").header("Authorization", bearer(normal)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalScore").value(90.0))
+                .andExpect(jsonPath("$.data.reviewComment").value("教师确认评分"));
+    }
+
+    @Test
+    void resubmissionCancelsOldQueuedRunAndNeverPublishesStaleContent() throws Exception {
+        String normal = login(NORMAL).token();
+        submit(normal, "first", "旧答辩", "docx");
+        long firstRun = db.queryForObject("""
+                SELECT id FROM ai_generation_run WHERE feature='SUBMISSION' AND requester_id=4
+                ORDER BY id DESC LIMIT 1
+                """, Long.class);
+        submit(normal, "second", "新答辩", "docx");
+        long secondRun = db.queryForObject("""
+                SELECT id FROM ai_generation_run WHERE feature='SUBMISSION' AND requester_id=4
+                ORDER BY id DESC LIMIT 1
+                """, Long.class);
+        assertThat(secondRun).isGreaterThan(firstRun);
+        assertThat(db.queryForObject("SELECT status FROM ai_generation_run WHERE id=?", String.class, firstRun))
+                .isEqualTo("CANCELLED");
+        assertThat(db.queryForObject("""
+                SELECT current_run_id FROM ai_submission_grade WHERE submission_id=9001
+                """, Long.class)).isEqualTo(secondRun);
+
+        assertThat(worker.runNext()).isTrue();
+        assertThat(requests).hasSize(1);
+        assertThat(requests.get(0)).contains("新答辩").doesNotContain("旧答辩");
+        assertThat(db.queryForObject("""
+                SELECT status FROM ai_generation_run WHERE id=?
+                """, String.class, firstRun)).isEqualTo("CANCELLED");
+        assertThat(db.queryForObject("SELECT status FROM ai_generation_run WHERE id=?",
+                String.class, secondRun)).isEqualTo("SUCCEEDED");
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM ai_submission_grade WHERE submission_id=9001 AND status='READY'
+                """, Integer.class)).isOne();
+    }
+
+    @Test
+    void invalidModelOutputIsRepairedOnceThenFailsWithoutPublishingScore() throws Exception {
+        answer = "{\"dimensionScores\":[],\"comment\":\"缺少评分\"}";
+        submit(login(NORMAL).token(), "invalid-output", "无效模型输出", "docx");
+        assertThat(worker.runNext()).isTrue();
+        assertThat(requests).hasSize(2);
+        assertThat(db.queryForObject("""
+                SELECT status FROM ai_submission_grade WHERE submission_id=9001
+                """, String.class)).isEqualTo("FAILED");
+        assertThat(db.queryForObject("""
+                SELECT error_code FROM ai_submission_grade WHERE submission_id=9001
+                """, String.class)).isEqualTo("AI_OUTPUT_INVALID");
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM submission_score WHERE submission_id=9001 AND scorer_type='ai'
+                """, Integer.class)).isZero();
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM ai_generation_call c JOIN ai_generation_run r ON r.id=c.run_id
+                WHERE r.feature='SUBMISSION'
+                """, Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void disabledAiProjectDoesNotCallProviderOrCreateRun() throws Exception {
+        db.update("UPDATE project SET enable_ai_scoring=0 WHERE id=9001");
+        submit(login(NORMAL).token(), "disabled", "AI关闭", "docx");
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM ai_generation_run WHERE feature='SUBMISSION' AND requester_id=4
+                """, Integer.class)).isZero();
+        assertThat(worker.runNext()).isFalse();
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void unsupportedSourceFailsWithoutProviderCall() throws Exception {
+        Files.write(uploadRoot.resolve("unsupported-9001.rar"), new byte[]{1, 2, 3, 4});
+        String receipt = receipt("unsupported-9001.rar", sha256(new byte[]{1, 2, 3, 4}), 4, "unsupported.rar", "project");
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("projectId", 9001);
+        payload.put("description", "只有不支持的压缩包");
+        payload.put("filePath", "/uploads/unsupported-9001.rar");
+        payload.put("fileHash", sha256(new byte[]{1, 2, 3, 4}));
+        payload.put("fileSize", 4);
+        payload.put("fileOriginalName", "unsupported.rar");
+        payload.put("fileReceipt", receipt);
+        payload.put("pptPath", "/uploads/unsupported-9001.rar");
+        payload.put("pptHash", sha256(new byte[]{1, 2, 3, 4}));
+        payload.put("pptSize", 4);
+        payload.put("pptOriginalName", "unsupported.rar");
+        payload.put("pptReceipt", receipt("unsupported-9001.rar", sha256(new byte[]{1, 2, 3, 4}), 4,
+                "unsupported.rar", "ppt"));
+        mockMvc.perform(post("/submissions").header("Authorization", bearer(login(NORMAL).token()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(payload)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200));
+        assertThat(worker.runNext()).isTrue();
+        assertThat(requests).isEmpty();
+        assertThat(db.queryForObject("""
+                SELECT status FROM ai_submission_grade WHERE submission_id=9001
+                """, String.class)).isEqualTo("FAILED");
+        assertThat(db.queryForObject("""
+                SELECT error_code FROM ai_submission_grade WHERE submission_id=9001
+                """, String.class)).isEqualTo("AI_SOURCE_UNSUPPORTED");
+    }
+
+    @Test
+    void gradingApiIsTeacherOnlyAndScopedToAssignedProjects() throws Exception {
+        String normal = login(NORMAL).token();
+        String scorer = login(SCORER).token();
+        mockMvc.perform(get("/submissions/grading-list").header("Authorization", bearer(normal)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/submissions/grading-list").header("Authorization", bearer(scorer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200));
+        mockMvc.perform(get("/submissions/grading-list?projectId=9002").header("Authorization", bearer(scorer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(get("/submissions/grading-list?projectId=9001").header("Authorization", bearer(scorer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200));
+    }
+
+    private MvcResult submit(String token, String projectMarker, String description, String pptExt) throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        byte[] pdf = pdf("Final report " + projectMarker + " task scheduler");
+        byte[] docx = docx(description + " " + projectMarker);
+        String projectFile = "project-" + suffix + ".pdf";
+        String pptFile = "defense-" + suffix + ".docx";
+        Files.write(uploadRoot.resolve(projectFile), pdf);
+        Files.write(uploadRoot.resolve(pptFile), docx);
+        String projectHash = sha256(pdf);
+        String pptHash = sha256(docx);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("projectId", 9001);
+        payload.put("description", description);
+        payload.put("filePath", "/uploads/" + projectFile);
+        payload.put("fileHash", projectHash);
+        payload.put("fileSize", pdf.length);
+        payload.put("fileOriginalName", "report.pdf");
+        payload.put("fileReceipt", receipt(projectFile, projectHash, pdf.length, "report.pdf", "project"));
+        payload.put("pptPath", "/uploads/" + pptFile);
+        payload.put("pptHash", pptHash);
+        payload.put("pptSize", docx.length);
+        payload.put("pptOriginalName", "defense." + pptExt);
+        payload.put("pptReceipt", receipt(pptFile, pptHash, docx.length, "defense." + pptExt, "ppt"));
+        return mockMvc.perform(post("/submissions").header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(payload)))
+                .andExpect(status().isOk()).andReturn();
+    }
+
+    private String receipt(String fileName, String hash, long size, String originalName, String fileType) {
+        Instant issued = Instant.now();
+        return Jwts.builder()
+                .setIssuer(receiptIssuer)
+                .setAudience(receiptAudience)
+                .claim("uploadId", "upload_test_" + UUID.randomUUID().toString().replace("-", ""))
+                .claim("userId", 4L)
+                .claim("projectId", 9001L)
+                .claim("fileType", fileType)
+                .claim("filePath", "/uploads/" + fileName)
+                .claim("fileHash", hash)
+                .claim("size", size)
+                .claim("originalFileName", originalName)
+                .claim("issuedAt", issued.toString())
+                .claim("expiresAt", issued.plusSeconds(600).toString())
+                .signWith(Keys.hmacShaKeyFor(receiptSecret.getBytes(StandardCharsets.UTF_8)),
+                        SignatureAlgorithm.HS256)
+                .compact();
+    }
+
+    private static String sha256(byte[] bytes) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
+    private static byte[] pdf(String text) throws Exception {
+        try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            PDPage page = new PDPage();
+            document.addPage(page);
+            try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+                content.beginText();
+                content.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                content.newLineAtOffset(72, 700);
+                content.showText(text);
+                content.endText();
+            }
+            document.save(out);
+            return out.toByteArray();
+        }
+    }
+
+    private static byte[] docx(String text) throws Exception {
+        try (XWPFDocument document = new XWPFDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            XWPFParagraph paragraph = document.createParagraph();
+            paragraph.createRun().setText(text);
+            document.write(out);
+            return out.toByteArray();
+        }
+    }
+}

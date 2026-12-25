@@ -65,7 +65,8 @@ public class AiProviderClient {
     private CompletableFuture<HttpResponse<byte[]>> dispatch(byte[] body, long deadline) {
         long remaining = deadline - System.nanoTime();
         if (remaining <= 0) throw AiException.timeout();
-        if (!settings.available() && !settings.reportAvailable() && !settings.reviewAvailable()) throw AiException.unavailable();
+        if (!settings.available() && !settings.reportAvailable() && !settings.reviewAvailable()
+                && !settings.submissionAvailable()) throw AiException.unavailable();
         HttpRequest request = HttpRequest.newBuilder(settings.chatEndpoint())
                 .header("Authorization", "Bearer " + settings.getApiKey())
                 .header("Content-Type", "application/json")

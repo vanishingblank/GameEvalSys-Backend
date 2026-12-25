@@ -107,15 +107,16 @@ class AuthRbacMatrixIntegrationTest extends BaseAuthWebIntegrationTest {
             Set<String> menuCodes = collectMenuCodes(routesBody.path("data"));
             assertThat(menuCodes).contains(expected.menuCode());
             if ("normal".equals(expected.role())) {
-                assertThat(menuCodes).containsExactly("home");
+                assertThat(menuCodes).containsExactlyInAnyOrder("home", "normal-submission");
             } else if ("scorer".equals(expected.role())) {
-                assertThat(menuCodes).contains("home", "scoring-list", "scoring-project");
+                assertThat(menuCodes).contains("home", "scoring-list", "scoring-project", "scoring-submissions");
                 assertThat(menuCodes).doesNotContain("admin-project", "super-monitor-server");
             } else if ("admin".equals(expected.role())) {
-                assertThat(menuCodes).contains("admin-project", "admin-user");
+                assertThat(menuCodes).contains("admin-project", "admin-user", "scoring-submissions");
                 assertThat(menuCodes).doesNotContain("super-monitor-server", "super-admin-menu-management");
             } else {
-                assertThat(menuCodes).contains("super-monitor-server", "super-admin-menu-management");
+                assertThat(menuCodes).contains("super-monitor-server", "super-admin-menu-management",
+                        "scoring-submissions");
             }
 
             MvcResult sessionsResult = performGet("/auth/sessions/me", session.token());

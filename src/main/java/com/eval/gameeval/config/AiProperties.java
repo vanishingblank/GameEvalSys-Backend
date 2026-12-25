@@ -23,6 +23,13 @@ public class AiProperties {
     private boolean reportEnabled;
     private boolean reviewEnabled;
     private long reviewDailyTokens;
+    private boolean submissionEnabled;
+    private boolean submissionWorkerEnabled = true;
+    private long submissionDailyTokens;
+    private int submissionLeaseSeconds = 60;
+    private int submissionQueueLimit = 100;
+    private int submissionWorkers = 2;
+    private String submissionUploadDir = "./uploads";
     private boolean reportWorkerEnabled = true;
     private long reportDailyTokens;
     private int reportLeaseSeconds = 60;
@@ -48,6 +55,13 @@ public class AiProperties {
 
     public boolean reviewAvailable() {
         return reviewEnabled && reviewDailyTokens > 0 && configured();
+    }
+
+    public boolean submissionAvailable() {
+        return submissionEnabled && submissionDailyTokens > 0 && configured()
+                && submissionLeaseSeconds >= timeoutSeconds + 5 && submissionLeaseSeconds <= 600
+                && submissionQueueLimit > 0 && submissionQueueLimit <= 10000
+                && submissionWorkers > 0 && submissionWorkers <= 16;
     }
 
     public boolean reportAvailable() {

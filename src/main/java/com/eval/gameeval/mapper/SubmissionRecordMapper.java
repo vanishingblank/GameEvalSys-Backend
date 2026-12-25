@@ -1,6 +1,7 @@
 package com.eval.gameeval.mapper;
 
 import com.eval.gameeval.models.VO.SubmissionRecordVO;
+import com.eval.gameeval.models.VO.SubmissionStatsVO;
 import com.eval.gameeval.models.entity.SubmissionRecord;
 import org.apache.ibatis.annotations.*;
 
@@ -23,6 +24,22 @@ public interface SubmissionRecordMapper {
             "create_time AS createTime, update_time AS updateTime " +
             "FROM submission_record WHERE project_id = #{projectId} AND user_id = #{userId} LIMIT 1")
     SubmissionRecord selectByUserAndProjectId(@Param("userId") Long userId, @Param("projectId") Long projectId);
+
+    @Select("SELECT id, project_id AS projectId, user_id AS userId, description, status, submit_count AS submitCount, " +
+            "file_path AS filePath, file_hash AS fileHash, file_size AS fileSize, file_original_name AS fileOriginalName, " +
+            "ppt_path AS pptPath, ppt_hash AS pptHash, ppt_size AS pptSize, ppt_original_name AS pptOriginalName, " +
+            "reviewer_id AS reviewerId, final_score AS finalScore, review_comment AS reviewComment, reviewed_at AS reviewedAt, " +
+            "create_time AS createTime, update_time AS updateTime " +
+            "FROM submission_record WHERE id = #{id}")
+    SubmissionRecord selectById(@Param("id") Long id);
+
+    @Select("SELECT id, project_id AS projectId, user_id AS userId, description, status, submit_count AS submitCount, " +
+            "file_path AS filePath, file_hash AS fileHash, file_size AS fileSize, file_original_name AS fileOriginalName, " +
+            "ppt_path AS pptPath, ppt_hash AS pptHash, ppt_size AS pptSize, ppt_original_name AS pptOriginalName, " +
+            "reviewer_id AS reviewerId, final_score AS finalScore, review_comment AS reviewComment, reviewed_at AS reviewedAt, " +
+            "create_time AS createTime, update_time AS updateTime " +
+            "FROM submission_record WHERE id = #{id} FOR UPDATE")
+    SubmissionRecord selectByIdForUpdate(@Param("id") Long id);
 
     @Select("SELECT sr.id, sr.project_id AS projectId, p.name AS projectName, sr.description, sr.status, " +
             "sr.submit_count AS submitCount, sr.final_score AS finalScore, sr.review_comment AS reviewComment, sr.reviewer_id AS reviewerId, " +
@@ -65,6 +82,89 @@ public interface SubmissionRecordMapper {
             "</if>" +
             "</script>")
     Long countHistory(@Param("userId") Long userId, @Param("projectId") Long projectId);
+
+    @Select("SELECT sr.id, sr.project_id AS projectId, p.name AS projectName, sr.user_id AS userId, u.name AS userName, " +
+            "sr.description, sr.status, sr.submit_count AS submitCount, sr.final_score AS finalScore, " +
+            "sr.review_comment AS reviewComment, sr.reviewer_id AS reviewerId, " +
+            "sr.file_path AS filePath, sr.file_hash AS fileHash, sr.file_size AS fileSize, sr.file_original_name AS fileOriginalName, " +
+            "sr.ppt_path AS pptPath, sr.ppt_hash AS pptHash, sr.ppt_size AS pptSize, sr.ppt_original_name AS pptOriginalName, " +
+            "sr.create_time AS createdAt, sr.update_time AS updatedAt, " +
+            "(SELECT COALESCE(SUM(si.max_score), 0) FROM scoring_indicator si WHERE si.standard_id = p.standard_id) AS totalScore " +
+            "FROM submission_record sr JOIN project p ON p.id = sr.project_id JOIN sys_user u ON u.id = sr.user_id " +
+            "WHERE sr.id = #{submissionId} AND sr.submit_count > 0 AND p.is_deleted = 0")
+    SubmissionRecordVO selectGradingDetail(@Param("submissionId") Long submissionId);
+
+    @Select("<script>" +
+            "SELECT sr.id, sr.project_id AS projectId, p.name AS projectName, sr.user_id AS userId, u.name AS userName, " +
+            "sr.description, sr.status, sr.submit_count AS submitCount, sr.final_score AS finalScore, " +
+            "sr.review_comment AS reviewComment, sr.reviewer_id AS reviewerId, " +
+            "sr.file_path AS filePath, sr.file_hash AS fileHash, sr.file_size AS fileSize, sr.file_original_name AS fileOriginalName, " +
+            "sr.ppt_path AS pptPath, sr.ppt_hash AS pptHash, sr.ppt_size AS pptSize, sr.ppt_original_name AS pptOriginalName, " +
+            "sr.create_time AS createdAt, sr.update_time AS updatedAt, " +
+            "(SELECT COALESCE(SUM(si.max_score), 0) FROM scoring_indicator si WHERE si.standard_id = p.standard_id) AS totalScore " +
+            "FROM submission_record sr JOIN project p ON p.id = sr.project_id JOIN sys_user u ON u.id = sr.user_id " +
+            "WHERE sr.submit_count > 0 AND p.is_deleted = 0 " +
+            "<if test='projectId != null'> AND sr.project_id = #{projectId} </if>" +
+            "<if test='status != null and status.trim().length() > 0'> AND sr.status = #{status} </if>" +
+            "<if test='keyword != null and keyword.trim().length() > 0'>" +
+            " AND (u.name LIKE CONCAT('%', #{keyword}, '%') OR u.username LIKE CONCAT('%', #{keyword}, '%') " +
+            "      OR p.name LIKE CONCAT('%', #{keyword}, '%') OR sr.file_original_name LIKE CONCAT('%', #{keyword}, '%'))" +
+            "</if>" +
+            "<if test='restrictToScorer'>" +
+            " AND EXISTS (SELECT 1 FROM project_scorer ps WHERE ps.project_id = sr.project_id AND ps.user_id = #{currentUserId})" +
+            "</if>" +
+            " ORDER BY sr.update_time DESC, sr.id DESC LIMIT #{offset}, #{limit}" +
+            "</script>")
+    List<SubmissionRecordVO> selectGradingList(
+            @Param("currentUserId") Long currentUserId,
+            @Param("restrictToScorer") boolean restrictToScorer,
+            @Param("projectId") Long projectId,
+            @Param("status") String status,
+            @Param("keyword") String keyword,
+            @Param("offset") int offset,
+            @Param("limit") int limit
+    );
+
+    @Select("<script>" +
+            "SELECT COUNT(*) FROM submission_record sr JOIN project p ON p.id = sr.project_id JOIN sys_user u ON u.id = sr.user_id " +
+            "WHERE sr.submit_count > 0 AND p.is_deleted = 0 " +
+            "<if test='projectId != null'> AND sr.project_id = #{projectId} </if>" +
+            "<if test='status != null and status.trim().length() > 0'> AND sr.status = #{status} </if>" +
+            "<if test='keyword != null and keyword.trim().length() > 0'>" +
+            " AND (u.name LIKE CONCAT('%', #{keyword}, '%') OR u.username LIKE CONCAT('%', #{keyword}, '%') " +
+            "      OR p.name LIKE CONCAT('%', #{keyword}, '%') OR sr.file_original_name LIKE CONCAT('%', #{keyword}, '%'))" +
+            "</if>" +
+            "<if test='restrictToScorer'>" +
+            " AND EXISTS (SELECT 1 FROM project_scorer ps WHERE ps.project_id = sr.project_id AND ps.user_id = #{currentUserId})" +
+            "</if>" +
+            "</script>")
+    Long countGradingList(
+            @Param("currentUserId") Long currentUserId,
+            @Param("restrictToScorer") boolean restrictToScorer,
+            @Param("projectId") Long projectId,
+            @Param("status") String status,
+            @Param("keyword") String keyword
+    );
+
+    @Select("<script>" +
+            "SELECT COUNT(*) AS total, " +
+            "COALESCE(SUM(CASE WHEN sr.status = 'pending' THEN 1 ELSE 0 END), 0) AS pending, " +
+            "COALESCE(SUM(CASE WHEN sr.status = 'scoring' THEN 1 ELSE 0 END), 0) AS scoring, " +
+            "COALESCE(SUM(CASE WHEN sr.status = 'scored' THEN 1 ELSE 0 END), 0) AS scored, " +
+            "COALESCE(SUM(CASE WHEN sr.status = 'returned' THEN 1 ELSE 0 END), 0) AS returned, " +
+            "AVG(CASE WHEN sr.status = 'scored' THEN sr.final_score ELSE NULL END) AS averageScore " +
+            "FROM submission_record sr JOIN project p ON p.id = sr.project_id " +
+            "WHERE sr.submit_count > 0 AND p.is_deleted = 0 " +
+            "<if test='projectId != null'> AND sr.project_id = #{projectId} </if>" +
+            "<if test='restrictToScorer'>" +
+            " AND EXISTS (SELECT 1 FROM project_scorer ps WHERE ps.project_id = sr.project_id AND ps.user_id = #{currentUserId})" +
+            "</if>" +
+            "</script>")
+    SubmissionStatsVO selectGradingStats(
+            @Param("currentUserId") Long currentUserId,
+            @Param("restrictToScorer") boolean restrictToScorer,
+            @Param("projectId") Long projectId
+    );
 
     @Insert("INSERT INTO submission_record(project_id, user_id, description, status, submit_count, " +
             "file_path, file_hash, file_size, file_original_name, " +

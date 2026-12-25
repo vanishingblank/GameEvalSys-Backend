@@ -18,10 +18,14 @@ public class SubmissionRecordVO implements Serializable {
     private Long id;
     private Long projectId;
     private String projectName;
+    private Long userId;
+    private String userName;
     private String description;
     private String status;
     private Integer submitCount;
     private BigDecimal finalScore;
+    /** 评分标准满分，用于教师评分面板和列表展示。 */
+    private BigDecimal totalScore;
     private String reviewComment;
     private Long reviewerId;
     private String filePath;

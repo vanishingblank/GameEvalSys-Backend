@@ -17,10 +17,13 @@ import com.eval.gameeval.models.entity.User;
 import com.eval.gameeval.security.FileReceiptClaims;
 import com.eval.gameeval.security.FileReceiptVerifier;
 import com.eval.gameeval.service.ISubmissionService;
+import com.eval.gameeval.service.submission.SubmissionGradeJobs;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -49,6 +52,9 @@ public class SubmissionServiceImpl implements ISubmissionService {
 
     @Resource
     private FileReceiptVerifier fileReceiptVerifier;
+
+    @Resource
+    private SubmissionGradeJobs submissionGradeJobs;
 
     @Override
     public ResponseVO<List<SubmissionProjectVO>> getMySubmissionProjects(Long currentUserId) {
@@ -181,10 +187,38 @@ public class SubmissionServiceImpl implements ISubmissionService {
             }
 
             SubmissionRecordVO record = submissionRecordMapper.selectDetailByUserAndProjectId(currentUserId, request.getProjectId());
+            if (Boolean.TRUE.equals(project.getEnableAiScoring()) && record != null && record.getId() != null) {
+                enqueueAiGradingAfterCommit(currentUserId, record.getId());
+            }
             return ResponseVO.success(existingRecord == null ? "提交成功" : "覆盖提交成功", record);
         } catch (Exception e) {
             log.error("创建学生提交记录异常: userId={}, projectId={}", currentUserId, request.getProjectId(), e);
             return ResponseVO.error("提交失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 学生请求只负责登记任务；AI 失败、额度不足或队列已满都不能回滚已成功的提交。
+     * 提交事务提交后再用独立事务登记，避免在 HTTP 线程调用模型。
+     */
+    private void enqueueAiGradingAfterCommit(Long userId, Long submissionId) {
+        Runnable task = () -> {
+            try {
+                submissionGradeJobs.enqueue(userId, submissionId);
+            } catch (RuntimeException failure) {
+                log.warn("登记 AI 作业评分失败: submissionId={}, error={}", submissionId,
+                        failure.getClass().getSimpleName());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    task.run();
+                }
+            });
+        } else {
+            task.run();
         }
     }
 

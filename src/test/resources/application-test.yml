@@ -57,6 +57,13 @@ app:
   ai:
     enabled: false
     rubric-enabled: false
+    submission-enabled: false
+    submission-worker-enabled: false
+    submission-lease-seconds: 60
+    submission-queue-limit: 100
+    submission-workers: 2
+    submission-daily-tokens: 0
+    submission-upload-dir: ""
     report-enabled: false
     report-worker-enabled: false
     report-lease-seconds: 60

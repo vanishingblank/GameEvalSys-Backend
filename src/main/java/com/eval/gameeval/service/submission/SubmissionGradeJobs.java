@@ -1,0 +1,225 @@
+package com.eval.gameeval.service.submission;
+
+import com.eval.gameeval.config.AiProperties;
+import com.eval.gameeval.mapper.ProjectMapper;
+import com.eval.gameeval.mapper.SubmissionRecordMapper;
+import com.eval.gameeval.models.entity.Project;
+import com.eval.gameeval.models.entity.SubmissionRecord;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.InstantSource;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.Optional;
+
+/**
+ * AI 作业评分自动触发与任务登记。
+ *
+ * <p>在提交事务提交后调用。登记使用独立事务；内容版本摘要用于去重以及阻止旧任务覆盖新提交。
+ * 该服务永不调用模型，也不会因为登记失败影响学生提交成功。</p>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED,
+        rollbackFor = Exception.class)
+public class SubmissionGradeJobs {
+    public static final String FEATURE = "SUBMISSION";
+    public static final String PROMPT = "submission-v1";
+    public static final String SCHEMA = "submission_score_v1";
+    public static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+
+    private final JdbcTemplate db;
+    private final AiProperties settings;
+    private final SubmissionRecordMapper submissionRecords;
+    private final ProjectMapper projects;
+    private final InstantSource time;
+
+    private LocalDateTime now() {
+        return LocalDateTime.ofInstant(time.instant(), ZONE).truncatedTo(ChronoUnit.MICROS);
+    }
+
+    public void enqueue(long studentId, long submissionId) {
+        if (!settings.submissionAvailable()) {
+            return;
+        }
+        SubmissionRecord record = submissionRecords.selectByIdForUpdate(submissionId);
+        if (record == null || record.getSubmitCount() == null || record.getSubmitCount() <= 0) {
+            return;
+        }
+        Project project = projects.selectById(record.getProjectId());
+        if (project == null || !Boolean.TRUE.equals(project.getEnableAiScoring())) {
+            return;
+        }
+        String versionHash = SubmissionGradeHash.of(record);
+        String requestKey = SubmissionGradeHash.sha256("submission:" + submissionId + ":" + versionHash);
+        String fingerprint = SubmissionGradeHash.sha256(PROMPT + "\n" + SCHEMA + "\n"
+                + submissionId + "\n" + versionHash);
+
+        db.update("""
+                INSERT INTO ai_budget_bucket(period_type,period_start,requester_id,feature)
+                VALUES ('QUEUE','1970-01-01',0,'SUBMISSION') ON DUPLICATE KEY UPDATE amount=amount
+                """);
+        var prior = db.query("""
+                SELECT id, input_hash FROM ai_generation_run
+                WHERE requester_id=? AND feature='SUBMISSION' AND idempotency_key=?
+                """, (rs, i) -> new Prior(rs.getLong("id"), rs.getString("input_hash")),
+                studentId, requestKey);
+        if (!prior.isEmpty()) {
+            if (!fingerprint.equals(prior.get(0).inputHash())) {
+                return;
+            }
+            // 同一提交版本已经登记过；保留已有状态，自动触发不升级失败结果。
+            return;
+        }
+
+        CurrentGrade current = currentGrade(submissionId);
+        if (current != null && versionHash.equals(current.inputHash())
+                && !"FAILED".equals(current.status())) {
+            return;
+        }
+        boolean sameContentAlreadyReady = current != null && versionHash.equals(current.inputHash())
+                && "READY".equals(current.status());
+        if (sameContentAlreadyReady) {
+            return;
+        }
+
+        // 新内容会替换旧 AI 参考分；旧版本排队任务不会再运行，已经 RUNNING 的任务由租约栅栏阻止发布。
+        db.update("DELETE FROM submission_score WHERE submission_id=? AND scorer_type='ai'", submissionId);
+        if (current != null) {
+            cancelQueued(current.currentRunId());
+        }
+
+        Long runId = acquireQueuedRun(studentId, requestKey, fingerprint);
+        if (runId == null) {
+            runId = insertFailedRun(studentId, requestKey, fingerprint);
+            upsertGrade(submissionId, runId, "FAILED", versionHash, null,
+                    "AI_QUEUE_FULL", true, now());
+            log.warn("AI 作业评分队列已满: submissionId={}", submissionId);
+            return;
+        }
+        upsertGrade(submissionId, runId, "QUEUED", versionHash, null, null, false, now());
+        log.info("已登记 AI 作业评分: submissionId={}, runId={}", submissionId, runId);
+    }
+
+    private void cancelQueued(long runId) {
+        int cancelled = db.update("""
+                UPDATE ai_generation_run SET status='CANCELLED', ended_at=?, lease_until=NULL
+                WHERE id=? AND status='QUEUED'
+                """, now(), runId);
+        if (cancelled == 1) {
+            releaseQueueSlot();
+        }
+    }
+
+    private Long acquireQueuedRun(long studentId, String requestKey, String fingerprint) {
+        if (db.update("""
+                UPDATE ai_budget_bucket SET amount=amount+1
+                WHERE period_type='QUEUE' AND period_start='1970-01-01' AND requester_id=0
+                AND feature='SUBMISSION' AND amount<?
+                """, settings.getSubmissionQueueLimit()) != 1) {
+            return null;
+        }
+        LocalDateTime now = now();
+        db.update("""
+                INSERT INTO ai_generation_run
+                  (requester_id,feature,idempotency_key,input_hash,provider,model,prompt_version,schema_version,
+                   status,started_at,lease_until)
+                VALUES (?, 'SUBMISSION', ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?)
+                """, studentId, requestKey, fingerprint, settings.getProvider(), settings.getModel(),
+                PROMPT, SCHEMA, now, now);
+        return db.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    private long insertFailedRun(long studentId, String requestKey, String fingerprint) {
+        LocalDateTime now = now();
+        db.update("""
+                INSERT INTO ai_generation_run
+                  (requester_id,feature,idempotency_key,input_hash,provider,model,prompt_version,schema_version,
+                   status,error_code,started_at,ended_at)
+                VALUES (?, 'SUBMISSION', ?, ?, ?, ?, ?, ?, 'FAILED', 'AI_QUEUE_FULL', ?, ?)
+                """, studentId, requestKey, fingerprint, settings.getProvider(), settings.getModel(),
+                PROMPT, SCHEMA, now, now);
+        return db.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    private void releaseQueueSlot() {
+        db.update("""
+                UPDATE ai_budget_bucket SET amount=amount-1
+                WHERE period_type='QUEUE' AND period_start='1970-01-01' AND requester_id=0
+                AND feature='SUBMISSION' AND amount>0
+                """);
+    }
+
+    private void upsertGrade(long submissionId, long runId, String status, String versionHash,
+                             String resultJson, String errorCode, boolean retryable, LocalDateTime now) {
+        db.update("""
+                INSERT INTO ai_submission_grade
+                  (submission_id,current_run_id,status,input_hash,result_json,error_code,retryable,created_at,updated_at)
+                VALUES (?,?,?,?,?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE
+                  current_run_id=VALUES(current_run_id), status=VALUES(status), input_hash=VALUES(input_hash),
+                  result_json=VALUES(result_json), error_code=VALUES(error_code), retryable=VALUES(retryable),
+                  updated_at=VALUES(updated_at)
+                """, submissionId, runId, status, versionHash, resultJson, errorCode, retryable ? 1 : 0, now, now);
+    }
+
+    public Optional<SubmissionGradeRow> find(long submissionId) {
+        return db.query("""
+                SELECT submission_id,current_run_id,status,input_hash,result_json,error_code,retryable,updated_at
+                FROM ai_submission_grade WHERE submission_id=?
+                """, (rs, i) -> new SubmissionGradeRow(
+                rs.getLong("submission_id"), rs.getLong("current_run_id"), rs.getString("status"),
+                rs.getString("input_hash"), rs.getString("result_json"), rs.getString("error_code"),
+                rs.getBoolean("retryable"), rs.getObject("updated_at", LocalDateTime.class)),
+                submissionId).stream().findFirst();
+    }
+
+    public Optional<SubmissionGradeRow> findForUpdate(long submissionId) {
+        return db.query("""
+                SELECT submission_id,current_run_id,status,input_hash,result_json,error_code,retryable,updated_at
+                FROM ai_submission_grade WHERE submission_id=? FOR UPDATE
+                """, (rs, i) -> new SubmissionGradeRow(
+                rs.getLong("submission_id"), rs.getLong("current_run_id"), rs.getString("status"),
+                rs.getString("input_hash"), rs.getString("result_json"), rs.getString("error_code"),
+                rs.getBoolean("retryable"), rs.getObject("updated_at", LocalDateTime.class)),
+                submissionId).stream().findFirst();
+    }
+
+    /** 重新读取当前提交并确认仍指向该摘要，供 worker 在调用前和发布前校验。 */
+    public boolean submissionActive(long submissionId, String expectedHash) {
+        if (!settings.submissionAvailable() || expectedHash == null) {
+            return false;
+        }
+        SubmissionRecord record = submissionRecords.selectById(submissionId);
+        if (record == null || record.getSubmitCount() == null || record.getSubmitCount() <= 0) {
+            return false;
+        }
+        if (!expectedHash.equals(SubmissionGradeHash.of(record))) {
+            return false;
+        }
+        Project project = projects.selectById(record.getProjectId());
+        return project != null && Boolean.TRUE.equals(project.getEnableAiScoring());
+    }
+
+    public SubmissionRecord currentRecord(long submissionId) {
+        return submissionRecords.selectById(submissionId);
+    }
+
+    private CurrentGrade currentGrade(long submissionId) {
+        return db.query("""
+                SELECT current_run_id,status,input_hash FROM ai_submission_grade WHERE submission_id=?
+                """, (rs, i) -> new CurrentGrade(rs.getLong("current_run_id"), rs.getString("status"),
+                rs.getString("input_hash")), submissionId).stream().findFirst().orElse(null);
+    }
+
+    private record Prior(long id, String inputHash) {}
+    private record CurrentGrade(long currentRunId, String status, String inputHash) {}
+}
