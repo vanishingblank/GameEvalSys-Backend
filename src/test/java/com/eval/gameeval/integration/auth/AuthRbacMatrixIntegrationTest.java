@@ -113,10 +113,11 @@ class AuthRbacMatrixIntegrationTest extends BaseAuthWebIntegrationTest {
                 assertThat(menuCodes).doesNotContain("admin-project", "super-monitor-server");
             } else if ("admin".equals(expected.role())) {
                 assertThat(menuCodes).contains("admin-project", "admin-user", "scoring-submissions");
-                assertThat(menuCodes).doesNotContain("super-monitor-server", "super-admin-menu-management");
+                assertThat(menuCodes).doesNotContain("super-monitor-server", "super-admin-menu-management",
+                        "super-ai-settings");
             } else {
                 assertThat(menuCodes).contains("super-monitor-server", "super-admin-menu-management",
-                        "scoring-submissions");
+                        "scoring-submissions", "super-ai-settings");
             }
 
             MvcResult sessionsResult = performGet("/auth/sessions/me", session.token());

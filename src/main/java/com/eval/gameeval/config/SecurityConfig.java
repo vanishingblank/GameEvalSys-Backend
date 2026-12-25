@@ -59,6 +59,8 @@ public class SecurityConfig {
                                 "/swagger-ui.html", "/swagger-ui/**"
                         ).hasAnyAuthority("ROLE_super_admin")
                         .requestMatchers("/actuator/**").hasAnyAuthority("ROLE_super_admin")
+                        // AI 运行配置（含密钥写入）仅超级管理员；必须先于 /admin/** 的 admin 通用规则
+                        .requestMatchers("/admin/ai-settings", "/admin/ai-settings/**").hasAnyAuthority("ROLE_super_admin")
                         // 监控与菜单管理仅超级管理员
                         .requestMatchers("/admin/monitor/**").hasAnyAuthority("ROLE_super_admin")
                         .requestMatchers("/admin/menus/**").hasAnyAuthority("ROLE_super_admin")

@@ -85,6 +85,12 @@ server:
   port: 8080
 
 app:
+  settings:
+    # API Key 等 AI 配置密文的加密主密钥；留空回退由非默认占位值的 JWT_SECRET 派生。
+    encryption-key: ${APP_SETTINGS_ENCRYPTION_KEY:}
+    # 多实例配置同步：其他实例通过界面保存后，本实例在该轮询间隔内重新加载。
+    refresh-interval-ms: ${APP_SETTINGS_REFRESH_INTERVAL_MS:5000}
+    refresh-initial-delay-ms: ${APP_SETTINGS_REFRESH_INITIAL_DELAY_MS:15000}
   ai:
     enabled: ${AI_ENABLED:false}
     rubric-enabled: ${AI_RUBRIC_ENABLED:false}

@@ -32,14 +32,27 @@ public class ReportWorker {
     private final AiProperties settings;
     private ScheduledThreadPoolExecutor workers;
 
+    private static final long UNAVAILABLE_POLL_SECONDS = 5;
+
     @EventListener(ApplicationReadyEvent.class)
     void start() {
+        ensureStarted();
+    }
+
+    /**
+     * 启动未运行时按当前配置创建轮询线程（供界面保存后按需启动）。已启动时不重建，
+     * 因此工作线程数调整需重启后端后完全生效；开关/额度/租约等其余参数实时生效。
+     */
+    public synchronized void ensureStarted() {
         if (!settings.isReportWorkerEnabled()) return;
+        if (workers != null && !workers.isShutdown()) return;
         int count = settings.reportAvailable() ? settings.getReportWorkers() : 1;
-        workers = new ScheduledThreadPoolExecutor(count, new CustomizableThreadFactory("ai-report-"));
+        ScheduledThreadPoolExecutor pool = new ScheduledThreadPoolExecutor(
+                count, new CustomizableThreadFactory("ai-report-"));
+        workers = pool;
         // Schedule only a fixed set of pollers. The database holds every queued task.
         for (int i = 0; i < count; i++) {
-            workers.schedule(this::poll, settings.reportAvailable() ? 1 : 60, TimeUnit.SECONDS);
+            pool.schedule(this::poll, settings.reportAvailable() ? 1 : UNAVAILABLE_POLL_SECONDS, TimeUnit.SECONDS);
         }
     }
 
@@ -56,8 +69,10 @@ public class ReportWorker {
             log.warn("AI report worker interrupted, retrying after poll interval");
         } finally {
             // A disabled feature still needs to close abandoned tasks after a restart.
-            if (!workers.isShutdown()) workers.schedule(this::poll, settings.reportAvailable() ? 1 : 60,
-                    TimeUnit.SECONDS);
+            if (workers != null && !workers.isShutdown()) {
+                workers.schedule(this::poll, settings.reportAvailable() ? 1 : UNAVAILABLE_POLL_SECONDS,
+                        TimeUnit.SECONDS);
+            }
         }
     }
 
