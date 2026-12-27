@@ -147,15 +147,15 @@ public class ReportLeases {
         if (!settings.reportAvailable() || !extend(lease)) throw AiException.unavailable();
     }
 
-    public void settle(Lease lease, int attempt, Long input, Long output) {
+    public void settle(Lease lease, int attempt, Long input, Long output, int outputLimit) {
         if (!lock(lease)) throw AiException.unavailable();
-        meter.settle(lease, attempt, input, output, false);
+        meter.settle(lease, attempt, input, output, false, outputLimit);
         if (!lock(lease)) throw AiException.unavailable();
     }
 
     public void cancelUnsent(Lease lease, int attempt) {
         if (!lock(lease)) return;
-        meter.settle(lease, attempt, null, null, true);
+        meter.settle(lease, attempt, null, null, true, 0);
         if (!lock(lease)) throw AiException.unavailable();
     }
 

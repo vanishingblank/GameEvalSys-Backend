@@ -63,6 +63,7 @@ class AiLeaseIntegrationTest {
         InstantSource testInstantSource() { return NOW::get; }
     }
 
+    private static final int OUTPUT_LIMIT = 40;
     @Autowired AiProperties settings;
     @Autowired ReportJobs jobs;
     @Autowired ReportLeases leases;
@@ -76,7 +77,7 @@ class AiLeaseIntegrationTest {
         settings.setReportEnabled(true);
         settings.setReportQueueLimit(100);
         settings.setReportDailyTokens(10000);
-        settings.setReportMaxOutputTokens(40);
+        settings.setReportMaxOutputTokens(OUTPUT_LIMIT);
         settings.setRequestsPerMinute(30);
         db.update("UPDATE sys_user SET role='admin' WHERE id=?", ADMIN);
         db.update("UPDATE project SET is_deleted=0 WHERE id=?", PROJECT);
@@ -171,7 +172,7 @@ class AiLeaseIntegrationTest {
         assertThat(leases.freeze(second, snapshot)).isFalse();
         assertThatThrownBy(() -> leases.reserve(first, 1, 100)).isInstanceOf(AiException.class);
         leases.reserve(second, 1, 100);
-        leases.settle(second, 1, 20L, 30L);
+        leases.settle(second, 1, 20L, 30L, OUTPUT_LIMIT);
         assertThat(leases.publish(first, "{}")).isFalse();
         assertThat(leases.publish(second, "{}")).isTrue();
         assertThat(leases.publish(second, "{}")).isFalse();
@@ -224,7 +225,7 @@ class AiLeaseIntegrationTest {
         long before = day();
         settings.setReportDailyTokens(before + 100);
         leases.reserve(lease, 1, 100);
-        leases.settle(lease, 1, input, output);
+        leases.settle(lease, 1, input, output, OUTPUT_LIMIT);
         assertThat(leases.fail(lease, "AI_UNAVAILABLE")).isTrue();
         assertThat(callStatus(lease)).isEqualTo("UNKNOWN");
         assertThat(day()).isEqualTo(before + 100);
@@ -241,7 +242,7 @@ class AiLeaseIntegrationTest {
         var lease = freeze();
         long before = day();
         leases.reserve(lease, 1, 100);
-        leases.settle(lease, 1, null, null);
+        leases.settle(lease, 1, null, null, OUTPUT_LIMIT);
         Throwable repair = catchThrowable(() -> leases.reserve(lease, 2, 100));
         assertThat(leases.fail(lease, "AI_OUTPUT_INVALID")).isTrue();
         assertThat(repair).isInstanceOf(AiException.class);
@@ -253,7 +254,7 @@ class AiLeaseIntegrationTest {
         long valid = create().id();
         var other = freeze();
         leases.reserve(other, 1, 100);
-        leases.settle(other, 1, null, null);
+        leases.settle(other, 1, null, null, OUTPUT_LIMIT);
         assertThat(leases.publish(other, "{}")).isTrue();
         assertThat(jobs.get(PROJECT, valid).status()).isEqualTo("READY");
         assertThat(callStatus(other)).isEqualTo("UNKNOWN");
@@ -276,7 +277,7 @@ class AiLeaseIntegrationTest {
         create();
         var lease = freeze();
         leases.reserve(lease, 1, 100);
-        leases.settle(lease, 1, 10L, 5L);
+        leases.settle(lease, 1, 10L, 5L, OUTPUT_LIMIT);
         long before = day(), requests = minute();
         var pool = Executors.newSingleThreadExecutor();
         var tx = new TransactionTemplate(transactions);
@@ -324,8 +325,8 @@ class AiLeaseIntegrationTest {
         leases.reserve(lease, 1, 100);
         assertThat(minute()).isEqualTo(minute + 1);
         NOW.set(BEFORE_MIDNIGHT.plusSeconds(10));
-        leases.settle(lease, 1, 20L, 15L);
-        leases.settle(lease, 1, 1L, 1L);
+        leases.settle(lease, 1, 20L, 15L, OUTPUT_LIMIT);
+        leases.settle(lease, 1, 1L, 1L, OUTPUT_LIMIT);
         assertThat(day()).isEqualTo(before + 35);
         NOW.set(BEFORE_MIDNIGHT);
         leases.reserve(lease, 2, 100);
@@ -367,7 +368,7 @@ class AiLeaseIntegrationTest {
         long second = create().id();
         var lease = freeze();
         leases.reserve(lease, 1, 100);
-        leases.settle(lease, 1, 1L, 1L);
+        leases.settle(lease, 1, 1L, 1L, OUTPUT_LIMIT);
         settings.setReportEnabled(false);
         assertThat(leases.publish(lease, "{}")).isFalse();
         settings.setReportEnabled(true);
@@ -389,7 +390,7 @@ class AiLeaseIntegrationTest {
         long id = create().id();
         var lease = freeze();
         leases.reserve(lease, 1, 100);
-        leases.settle(lease, 1, 1L, 1L);
+        leases.settle(lease, 1, 1L, 1L, OUTPUT_LIMIT);
         db.update("UPDATE project SET is_deleted=1 WHERE id=?", PROJECT);
         assertThat(leases.publish(lease, "{}")).isFalse();
         assertThatThrownBy(() -> jobs.get(PROJECT, id)).isInstanceOfSatisfying(

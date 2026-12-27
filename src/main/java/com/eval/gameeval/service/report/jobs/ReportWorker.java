@@ -99,7 +99,9 @@ public class ReportWorker {
             if (!leases.renew(lease)) throw AiException.unavailable();
             String content = generator.generate(snapshot, new ReportCallGate() {
                 public void reserve(int attempt, long ceiling) { leases.reserve(lease, attempt, ceiling); }
-                public void settle(int attempt, Long input, Long output) { leases.settle(lease, attempt, input, output); }
+                public void settle(int attempt, Long input, Long output, int outputLimit) {
+                    leases.settle(lease, attempt, input, output, outputLimit);
+                }
                 public void cancelUnsent(int attempt) { leases.cancelUnsent(lease, attempt); }
             });
             leases.publish(lease, content);

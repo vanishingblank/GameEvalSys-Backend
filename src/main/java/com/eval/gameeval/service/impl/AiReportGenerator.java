@@ -36,10 +36,10 @@ public class AiReportGenerator {
             if ((response.inputTokens() != null && response.inputTokens() > maxInput)
                     || (response.outputTokens() != null && response.outputTokens() > maxOutput)) {
                 // Contradictory usage cannot release the reservation or authorize a repair.
-                gate.settle(attempt, null, null);
+                gate.settle(attempt, null, null, maxOutput);
                 throw AiException.unavailable();
             }
-            gate.settle(attempt, response.inputTokens(), response.outputTokens());
+            gate.settle(attempt, response.inputTokens(), response.outputTokens(), maxOutput);
             if (response.truncated()) throw AiException.truncated();
             if (response.text() == null) throw AiException.unavailable();
             try {

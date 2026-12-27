@@ -86,6 +86,7 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
     private volatile int providerStatus = 200;
     private volatile int promptTokens = 120;
     private volatile int completionTokens = 30;
+    private volatile boolean changeLimitInFlight;
     private HttpServer upstream;
 
     @BeforeEach
@@ -94,6 +95,7 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
         upstream.createContext("/", exchange -> {
             try (exchange) {
                 requests.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                if (changeLimitInFlight) settings.setReportMaxOutputTokens(10);
                 if (providerStatus != 200) {
                     exchange.sendResponseHeaders(providerStatus, -1);
                     return;
@@ -145,6 +147,28 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
         assertThat(runs()).isEqualTo(before);
         assertThat(dailyTokens()).isEqualTo(tokens);
         assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void reportSettlesAgainstTheLimitSentBeforeAnAdminChange() throws Exception {
+        int original = settings.getReportMaxOutputTokens();
+        try {
+            String admin = bearer(login(ADMIN).token());
+            long before = dailyTokens();
+            String id = submit(PATH, "change-limit-in-flight", admin);
+            changeLimitInFlight = true;
+            assertThat(worker.runNext()).isTrue();
+            assertThat(requests).hasSize(1);
+            assertThat(objectMapper.readTree(requests.get(0)).path("max_tokens").asInt()).isEqualTo(original);
+            assertThat(settings.getReportMaxOutputTokens()).isEqualTo(10);
+            assertThat(dailyTokens() - before).isEqualTo(promptTokens + completionTokens);
+            assertThat(db.queryForObject("""
+                    SELECT c.status FROM ai_generation_call c JOIN ai_generation_run r ON r.id=c.run_id
+                    WHERE r.feature='REPORT' AND r.report_id=?
+                    """, String.class, id)).isEqualTo("SETTLED");
+        } finally {
+            settings.setReportMaxOutputTokens(original);
+        }
     }
 
     @Test
