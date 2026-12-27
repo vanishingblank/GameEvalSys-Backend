@@ -44,6 +44,22 @@ class SubmissionArchiveTest {
     }
 
     @Test
+    void relativeRootPrefixesPreserveOrdinaryFilesAndDoNotBypassFilters() throws Exception {
+        try (var zip = archive()) {
+            entry(zip, "././报告.txt", "项目分析结论");
+            entry(zip, ".\\src\\Task.java", "class Task {}");
+            entry(zip, "./.env.json", "privateMarker");
+            entry(zip, "./../escape.txt", "privateMarker");
+            entry(zip, "./readme.md", "privateMarker");
+            entry(zip, "README.md", "privateMarker");
+        }
+        var extracted = extract();
+        assertThat(extracted.text()).contains("项目分析结论", "class Task", "【P1-", "【P2-")
+                .doesNotContain("privateMarker");
+        assertThat(extracted.coverage()).contains("提取2个", "筛除4个");
+    }
+
+    @Test
     void skipsHostileOversizedAndMalformedEntriesWithoutDiscardingGoodFiles() throws Exception {
         try (var zip = archive()) {
             entry(zip, "../escape.txt", "unsafe");

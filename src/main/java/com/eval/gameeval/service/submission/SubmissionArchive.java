@@ -69,6 +69,9 @@ final class SubmissionArchive {
                 files++;
                 String name = entry.getName().replace('\\', '/').toLowerCase(Locale.ROOT);
                 if (name.length() > 1024 || name.indexOf(':') >= 0 || name.chars().anyMatch(Character::isISOControl)) continue;
+                int start = 0;
+                while (name.startsWith("./", start)) start += 2;
+                name = name.substring(start);
                 if (name.startsWith("ai/skills/") || name.contains("/ai/skills/")) continue;
                 String[] parts = name.split("/", -1);
                 if (ignored(parts)) continue;
