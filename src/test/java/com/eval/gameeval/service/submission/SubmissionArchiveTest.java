@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -27,8 +28,10 @@ class SubmissionArchiveTest {
     @Test
     void lateReportAndBusinessCodeSurviveLargeRepositoryWithoutNamesOrNoise() throws Exception {
         try (var zip = archive()) {
-            entry(zip, "AGENTS.md", "irrelevant".repeat(2200));
-            for (int i = 0; i < 935; i++) entry(zip, "node_modules/lib" + i + ".js", "dependency");
+            for (String tool : List.of("AGENTS", "CLAUDE", "GEMINI")) {
+                entry(zip, tool + ".md", "irrelevant".repeat(2200));
+            }
+            for (int i = 0; i < 933; i++) entry(zip, "node_modules/lib" + i + ".js", "dependency");
             entry(zip, "src/internalName.java", "class TaskScheduler { void allocate() {} }");
             entry(zip, "README.md", "项目架构和实现说明");
             entry(zip, "privateName/实训报告.docx", report());
@@ -40,6 +43,7 @@ class SubmissionArchiveTest {
                 .doesNotContain("irrelevant", "dependency", "internalName", "privateName", "markerPerson",
                         "markerTeacher", "markerScore", "markerMember")
                 .hasSizeLessThanOrEqualTo(20000);
+        assertThat(extracted.coverage()).contains("共940个文件", "提取4个", "筛除936个", "选入4/4");
         assertThat(extracted.limitations()).isNotEmpty();
     }
 
