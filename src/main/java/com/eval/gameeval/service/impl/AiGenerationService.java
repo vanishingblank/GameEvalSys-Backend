@@ -46,14 +46,17 @@ public class AiGenerationService {
 
     public record Generated<T>(String generationId, T value) {}
     public record Capabilities(boolean rubricDraft, boolean statisticsReport, boolean submissionReview,
-                               Integer requestsPerMinute, Integer maxOutputTokens) {}
+                               Integer requestsPerMinute, Integer maxOutputTokens,
+                               Integer rubricBriefMaxChars, boolean rubricAsync) {}
 
     public Capabilities capabilities() {
         boolean allow = (settings.available() || settings.reportAvailable() || settings.reviewAvailable()) && authorized(context.getCurrentUserId());
         return new Capabilities(allow && settings.available(), allow && settings.reportAvailable(),
                 allow && settings.reviewAvailable(),
                 allow ? settings.getRequestsPerMinute() : null,
-                allow ? settings.getMaxOutputTokens() : null);
+                allow ? settings.getMaxOutputTokens() : null,
+                allow && settings.available() ? settings.getRubricBriefMaxChars() : null,
+                allow && settings.available());
     }
 
     private boolean authorized(Long id) {
@@ -62,20 +65,25 @@ public class AiGenerationService {
                 && ("admin".equals(user.getRole()) || "super_admin".equals(user.getRole()));
     }
 
-    private void checkAccess(Long id) {
+    void checkAccess(Long id) {
         if (!authorized(id)) throw BusinessException.forbidden("无权生成评分标准");
         if (!settings.available()) throw AiException.unavailable();
     }
 
-    public <T> Generated<T> generate(String key, String operation, String input, String instructions,
-                                     JsonNode schema, Function<String,T> validate) {
+    long draftUser() {
         Long user = context.getCurrentUserId();
+        // Only capture the authenticated principal here. execute() rechecks the role within the deadline.
         if (user == null) throw BusinessException.forbidden("无权生成评分标准");
-        return withinDeadline(deadline -> execute(user, key, operation, input, instructions, schema, validate, deadline));
+        return user;
     }
 
-    <T> T withinDeadline(LongFunction<T> operation) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(settings.getTimeoutSeconds());
+    <T> Generated<T> generate(long user, String key, String operation, String input, String instructions,
+                                     JsonNode schema, Function<String,T> validate) {
+        return withinDeadline(settings.getTimeoutSeconds(), deadline -> execute(user, key, operation, input, instructions, schema, validate, deadline));
+    }
+
+    <T> T withinDeadline(int seconds, LongFunction<T> operation) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
         // Keep 100 ms inside the request budget for transaction cleanup and returning the error.
         long workDeadline = deadline - TimeUnit.MILLISECONDS.toNanos(100);
         Future<T> task;
@@ -129,20 +137,33 @@ public class AiGenerationService {
 
         String error = "AI_UNAVAILABLE";
         try {
+            int hardLimit = settings.getMaxOutputTokens();
             for (int attempt = 1; attempt <= 2; attempt++) {
                 checkAccess(user);
-                byte[] body = provider.request(instructions, input, schema, attempt == 2);
+                hardLimit = Math.min(hardLimit, settings.getMaxOutputTokens());
+                int outputLimit = AiProviderClient.outputLimit(hardLimit, attempt);
+                byte[] body = provider.request(instructions, input, schema, attempt == 2, outputLimit);
                 if (deadline - System.nanoTime() <= 0) throw AiException.timeout();
                 // One input token per UTF-8 byte, plus framing overhead and the configured completion cap.
-                long ceiling = body.length + 1024L + settings.getMaxOutputTokens();
+                long ceiling = body.length + 1024L + outputLimit;
                 var call = ledger.reserve(id, attempt, user, ceiling, deadline);
                 var result = provider.send(body, deadline, () -> ledger.cancelUnsent(call, cleanupDeadline()));
+                if (result.inputTokens() != null && (result.inputTokens() > body.length + 1024L
+                        || result.outputTokens() > outputLimit)) {
+                    ledger.settle(call, null, null, deadline);
+                    throw AiException.unavailable();
+                }
                 ledger.settle(call, result.inputTokens(), result.outputTokens(), deadline);
-                if (result.text() == null) throw AiException.unavailable();
+                if (result.truncated() && result.inputTokens() != null) {
+                    if (attempt == 1 && hardLimit > outputLimit && settings.getMaxOutputTokens() > outputLimit) continue;
+                    throw AiException.truncated();
+                }
+                String text = result.requireText();
                 T draft;
                 try {
-                    draft = validate.apply(result.text());
+                    draft = validate.apply(text);
                 } catch (IllegalArgumentException invalid) {
+                    if (result.inputTokens() == null) throw AiException.invalidOutput();
                     continue;
                 }
                 checkAccess(user);
@@ -152,7 +173,7 @@ public class AiGenerationService {
             }
             throw AiException.invalidOutput();
         } catch (AiException ex) {
-            error = ex.getErrorCode();
+            error = ex.auditCode();
             throw ex;
         } catch (DataAccessException | TransactionException ex) {
             AiException failure = ledgerFailure(deadline);

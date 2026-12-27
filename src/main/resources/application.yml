@@ -98,7 +98,7 @@ app:
     review-daily-tokens: ${AI_REVIEW_DAILY_TOKENS:0}
     submission-enabled: ${AI_SUBMISSION_ENABLED:false}
     submission-worker-enabled: ${AI_SUBMISSION_WORKER_ENABLED:true}
-    submission-lease-seconds: ${AI_SUBMISSION_LEASE_SECONDS:60}
+    submission-lease-seconds: ${AI_SUBMISSION_LEASE_SECONDS:150}
     submission-queue-limit: ${AI_SUBMISSION_QUEUE_LIMIT:100}
     submission-workers: ${AI_SUBMISSION_WORKERS:2}
     submission-daily-tokens: ${AI_SUBMISSION_DAILY_TOKENS:0}
@@ -128,8 +128,18 @@ app:
     allowed-models: "${AI_ALLOWED_MODELS:}"
     daily-tokens: ${AI_DAILY_TOKENS:0}
     requests-per-minute: ${AI_REQUESTS_PER_MINUTE:0}
-    max-output-tokens: ${AI_MAX_OUTPUT_TOKENS:4096}
-    timeout-seconds: ${AI_TIMEOUT_SECONDS:25}
+    # 旧部署的全局变量可作为各项未设置时的回退值。
+    max-output-tokens: ${AI_RUBRIC_MAX_OUTPUT_TOKENS:${AI_MAX_OUTPUT_TOKENS:8192}}
+    timeout-seconds: ${AI_RUBRIC_TIMEOUT_SECONDS:${AI_TIMEOUT_SECONDS:90}}
+    review-max-output-tokens: ${AI_REVIEW_MAX_OUTPUT_TOKENS:${AI_MAX_OUTPUT_TOKENS:256}}
+    review-timeout-seconds: ${AI_REVIEW_TIMEOUT_SECONDS:${AI_TIMEOUT_SECONDS:30}}
+    report-max-output-tokens: ${AI_REPORT_MAX_OUTPUT_TOKENS:${AI_MAX_OUTPUT_TOKENS:512}}
+    # 后台任务超时缺省为报告 30 秒、评分 120 秒，旧短租约沿用 25 秒。
+    report-timeout-seconds: ${AI_REPORT_TIMEOUT_SECONDS:${AI_TIMEOUT_SECONDS:}}
+    submission-max-output-tokens: ${AI_SUBMISSION_MAX_OUTPUT_TOKENS:${AI_MAX_OUTPUT_TOKENS:8192}}
+    submission-timeout-seconds: ${AI_SUBMISSION_TIMEOUT_SECONDS:${AI_TIMEOUT_SECONDS:}}
+    rubric-brief-max-chars: ${AI_RUBRIC_BRIEF_MAX_CHARS:8000}
+    submission-material-max-chars: ${AI_SUBMISSION_MATERIAL_MAX_CHARS:32000}
   security:
     # 仅当直连对端属于这些网段时才信任 X-Forwarded-For / X-Real-IP（默认回环 + 私网，适配 Docker/LXC nginx）；
     # 若后端可能被不可信内网直达，请通过 APP_SECURITY_TRUSTED_PROXIES 收窄为仅反代地址。

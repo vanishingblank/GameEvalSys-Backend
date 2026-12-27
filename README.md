@@ -8,13 +8,17 @@
 
 ## AI 评分辅助
 
-首期仅支持 DeepSeek 官方接口。草稿和统计报告共用服务端模型配置，各自有开关和预算。旧通用供应商配置会使能力不可用，升级前请查看 [DeepSeek 接入与升级](deploy/README.md#deepseek-接入与升级)。
+支持 DeepSeek 和明确授权的兼容网关。评分标准、作业评分、统计报告与互评复核共用模型，各自配置开关、每日预算、输出上限和超时。升级至 V9 后保留已保存的旧值。超级管理员可在「AI 配置」点「填入推荐值」，核对后保存。详见 [DeepSeek 接入与升级](deploy/README.md#deepseek-接入与升级)。
 
-管理员可在新建标准时生成、预览并调整草稿。功能默认关闭，只有手动确认才保存标准。原有标准支持可选分档，不提供整份生成。详见 [接口](docs/api/README.md)、[配置与限额](deploy/README.md) 和 [权限](docs/security/rbac-matrix.md)。
+管理员可在新建标准时异步生成、预览并调整草稿。功能默认关闭，只有手动确认才保存标准。原有标准支持可选分档，不提供整份生成。详见 [接口](docs/api/README.md)、[配置与限额](deploy/README.md) 和 [权限](docs/security/rbac-matrix.md)。
 
 管理员可按项目异步生成统计报告，浏览历史并导出已完成报告的 DOCX 或 PDF。报告默认关闭，使用生成时冻结的统计快照。超级管理员可在超管后台「AI 配置」（`/super-admin/ai-settings`）查看/调整模型地址、模型名、API Key、功能开关、每日预算、限流与后台任务参数；保存后写入 `ai_settings` 并实时生效（工作线程数需重启完全生效，多实例约 5 秒内同步），API Key 加密保存且永不回显。配置、数据范围和停用流程见 [AI 部署说明](deploy/README.md#ai-评分辅助)。
 
-启用作业 AI 评分后，学生在开启 `enable_ai_scoring` 的项目提交或被覆盖提交作业时，后端只在提交事务提交后登记后台任务；工作线程读取上传材料并按项目评分标准生成逐指标参考分。参考分只对教师/评审可见，教师可在「作业评分」工作台采纳、调整并确认最终成绩；教师确认前不会改变学生成绩。首期读取 PDF、DOC/DOCX、PPT/PPTX、XLS/XLSX、文本/源码和 ZIP 内文档；RAR/7z 与扫描件 OCR 不支持，会在结果中说明限制。上传入口由现有 upload-bff 类型白名单控制（项目文件 zip/rar/7z，答辩文件 ppt/pptx/pdf），Word/Excel/源码等需放入项目压缩包提交。模型只接收提交说明和提取文本，不接收账号、学号或上传路径；输入按不可信数据处理。功能默认关闭，启用需配置预算、模型和只读上传目录挂载，见 [配置与限额](deploy/README.md#ai-评分辅助)。
+开启 `enable_ai_scoring` 后，后端在作业提交事务完成后登记后台任务，按项目标准生成逐指标参考分。教师或评审可在「作业评分」列表查看 AI 摘要，打开详情按分类审阅指标、评分依据和材料覆盖情况。附件下载与 AI 共用读取层。默认只读本地目录，也支持[私有 S3 桶和 RustFS](deploy/rustfs/README.md)。关闭 AI 后下载仍需访问对应存储。教师采纳、调整并确认后，学生才能看到最终成绩。
+
+项目文件始终必交。教师可在项目的「作业配置」中将答辩材料设为必交（默认）、选交或不收取。选交时只交项目文件即可。重交会替换整份作业，未附答辩材料会清除旧附件引用。
+
+Word、Excel、源码和说明请放在项目 ZIP 内，答辩材料支持 PPT、PPTX 和 PDF。后台先在本地筛选文件，按指标检索节选，将项目资料、评分标准、提交说明和材料节选交给模型。服务端不会主动附加学生账号和上传路径，正文中的身份信息仍需提交前核对。RAR、7z 和扫描件 OCR 暂不支持。功能默认关闭，启用前请确认[格式、读取限额与升级步骤](deploy/README.md#作业-ai-评分参考)。
 
 ## 技术栈
 
@@ -84,7 +88,7 @@
 
 ### 2. 初始化数据库
 
-应用启动时由 **Flyway** 管理 Schema（默认启用：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`baseline-on-migrate=true`、`baseline-version=1`、`clean-disabled=true`；迁移脚本在 `src/main/resources/db/migration/`）。权威全新安装 Schema 为 [deploy/shared/mariadb/01-schema.sql](./deploy/shared/mariadb/01-schema.sql)（28 张业务表、菜单/角色菜单种子及 `update_project_status` 事件）。安装文件依次包含建库头部、V1 原文与 V3+ 安装片段。V3 新增 AI 运行审计与预算三张表，V4 新增可空评分分档 JSON，V5 新增统计报告表与运行租约字段，V6 新增互评名单与成员两表，V7 新增 `ai_submission_grade`（作业 AI 评分任务）、`submission_score` 的 AI 置信度/依据字段及「提交作业」「作业评分」菜单，V8 新增 `ai_settings`（超级管理员界面的 AI 运行配置单行与 `super-ai-settings`「AI 配置」菜单，API Key 加密保存）。
+应用启动时由 **Flyway** 管理 Schema（默认启用：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`baseline-on-migrate=true`、`baseline-version=1`、`clean-disabled=true`；迁移脚本在 `src/main/resources/db/migration/`）。权威全新安装 Schema 为 [deploy/shared/mariadb/01-schema.sql](./deploy/shared/mariadb/01-schema.sql)（28 张业务表、菜单/角色菜单种子及 `update_project_status` 事件）。安装文件依次包含建库头部、V1 原文与 V3+ 安装片段。V3 新增 AI 运行审计与预算三张表，V4 新增可空评分分档 JSON，V5 新增统计报告表与运行租约字段，V6 新增互评名单与成员两表，V7 新增 `ai_submission_grade`（作业 AI 评分任务）、`submission_score` 的 AI 置信度/依据字段及「提交作业」「作业评分」菜单，V8 新增 `ai_settings`（超级管理员界面的 AI 运行配置单行与 `super-ai-settings`「AI 配置」菜单，API Key 加密保存）。V9 为四项 AI 业务分别配置输出和超时，并增加草稿、作业的输入上限。V10 增加答辩材料提交方式，并允许答辩附件为空。
 
 本地开发二选一：
 
@@ -99,7 +103,7 @@ mariadb -uroot -p < deploy/shared/mariadb/01-schema.sql
 ```
 
 - 脚本内含 `CREATE DATABASE IF NOT EXISTS gameeval` 与 `USE gameeval;`；如使用自定义库名，请改写库名后导入（参考 `deploy/test/init-test-db.sh`）。
-- 初始化/启动完成后确认：事件已创建且调度器已开启：`SHOW EVENTS FROM gameeval; SELECT @@event_scheduler;`；Flyway 历史表应包含 V1（空库为 SQL，预装库为 BASELINE）以及 V2–V8 的成功记录，库内共 **29** 张表（28 张业务表及 `flyway_schema_history`）。MariaDB 需在服务配置中设置 `event_scheduler=ON`（`SET GLOBAL` 仅临时生效、重启即失效；Docker 单机通过 `--event-scheduler=ON`，LXC 见部署 README；权威 schema/V1/V2 不执行 `SET GLOBAL`）。
+- 初始化/启动完成后确认：事件已创建且调度器已开启：`SHOW EVENTS FROM gameeval; SELECT @@event_scheduler;`；Flyway 历史表应包含 V1（空库为 SQL，预装库为 BASELINE）以及 V2–V10 的成功记录，库内共 **29** 张表（28 张业务表及 `flyway_schema_history`）。MariaDB 需在服务配置中设置 `event_scheduler=ON`（`SET GLOBAL` 仅临时生效、重启即失效；Docker 单机通过 `--event-scheduler=ON`，LXC 见部署 README；权威 schema/V1/V2 不执行 `SET GLOBAL`）。
 - Schema 同步自检：`./deploy/shared/mariadb/check-schema-sync.sh`（校验 shared 与 LXC 副本、V1/V2 摘要和 V3+ 安装片段）；B07 交付说明见 `deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md`。
 - **Schema 变更与既有库升级**：遵循 B07（#31）的版本化迁移机制（新增 `V{N}__*.sql`，同步权威 schema 与测试夹具；既有旧版库从 V2 起按顺序应用待执行的迁移），不要直接改生产库或手工修补汇总表；`FLYWAY_ENABLED=false` 仅用于排障/特殊迁移，正常发布不要关闭。详见 [docs/operations/database-migration.md](./docs/operations/database-migration.md) 与 [docs/adr/0002-schema-authority-and-migrations.md](./docs/adr/0002-schema-authority-and-migrations.md)。
 - `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 已标为历史/废弃，**不再作为新环境初始化依据**（见 `src/main/resources/db/README.md`）。

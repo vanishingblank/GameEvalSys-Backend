@@ -63,6 +63,93 @@ class SubmissionContentExtractorTest {
     }
 
     @Test
+    void projectOnlyZipDisclosesMissingDefenseWithoutInventingEvidence() throws Exception {
+        byte[] archive = zipFile("report.txt", "任务调度流程【答辩文件】".getBytes(StandardCharsets.UTF_8));
+        write("report.zip", archive);
+        var record = projectOnly(fields("report.zip", archive, "report.zip"));
+        var result = extractor.extract(record);
+
+        assertThat(result.text()).contains("任务调度流程", "【P1-1】").doesNotContain("【答辩文件】");
+        assertThat(result.evidenceIds()).containsExactly("P1-1");
+        assertThat(result.coverage()).contains("未提交答辩材料", "教师核实").doesNotContain("D 为答辩包");
+        assertThat(result.limitations()).anySatisfy(note -> assertThat(note).contains("未提交答辩材料", "教师核实"));
+        String projectHash = SubmissionGradeHash.of(record);
+        record.setPptPath("/uploads/outline.pdf").setPptOriginalName("outline.pdf")
+                .setPptHash("a".repeat(64)).setPptSize(200L);
+        assertThat(SubmissionGradeHash.of(record)).isNotEqualTo(projectHash);
+        assertThat(SubmissionGradeHash.of(projectOnly(fields("report.zip", archive, "report.zip"))))
+                .isEqualTo(projectHash);
+    }
+
+    @Test
+    void directProjectWithoutSlidesCanReferenceOnlyItsOwnContent() throws Exception {
+        byte[] document = pdf("task scheduler");
+        write("report.pdf", document);
+        var result = extractor.extract(projectOnly(fields("report.pdf", document, "report.pdf")));
+        assertThat(result.text()).contains("task scheduler").doesNotContain("【答辩文件】");
+        assertThat(result.evidenceIds()).containsExactly("项目文件");
+        assertThat(result.coverage()).contains("未提交答辩材料");
+    }
+
+    @Test
+    void absentSlidesDoNotMaskAnUnreadableProjectOrAnArchiveLimit() throws Exception {
+        byte[] unsupported = zipFile("binary.png", new byte[]{1});
+        write("binary.zip", unsupported);
+        var unsupportedProject = projectOnly(fields("binary.zip", unsupported, "binary.zip"));
+        assertThatThrownBy(() -> extractor.extract(unsupportedProject))
+                .isInstanceOf(SubmissionSourceException.class)
+                .extracting("code").isEqualTo("AI_SOURCE_UNSUPPORTED");
+
+        byte[] oversized = zipFile("large.txt", new byte[5 * 1024 * 1024 + 1]);
+        write("oversized.zip", oversized);
+        var oversizedProject = projectOnly(fields("oversized.zip", oversized, "oversized.zip"));
+        assertThatThrownBy(() -> extractor.extract(oversizedProject))
+                .isInstanceOf(SubmissionSourceException.class)
+                .extracting("code").isEqualTo("AI_SOURCE_LIMIT");
+    }
+
+    @Test
+    void partialDefenseMetadataIsNotAnOmittedAttachment() throws Exception {
+        byte[] text = "project".getBytes(StandardCharsets.UTF_8);
+        write("report.txt", text);
+        Fields project = fields("report.txt", text, "report.txt");
+        for (var partial : new SubmissionRecord[]{
+                projectOnly(project).setPptPath(project.path()), projectOnly(project).setPptHash(project.hash()),
+                projectOnly(project).setPptSize(project.size()), projectOnly(project).setPptOriginalName("slides.txt"),
+                record(project, project).setPptOriginalName(null)}) {
+            assertThatThrownBy(() -> extractor.extract(partial))
+                    .isInstanceOf(SubmissionSourceException.class)
+                    .extracting("code").isEqualTo("AI_SOURCE_UNAVAILABLE");
+        }
+    }
+
+    @Test
+    void keepsDocxDocumentOrderAndOmitsIdentityAndSelfAssessmentTables() throws Exception {
+        byte[] report;
+        try (var doc = new XWPFDocument(); var output = new ByteArrayOutputStream()) {
+            doc.createParagraph().createRun().setText("验证步骤");
+            doc.createTable(1, 1).getRow(0).getCell(0).setText("测试通过");
+            doc.createParagraph().createRun().setText("项目总结");
+            var roster = doc.createTable(2, 1);
+            roster.getRow(0).getCell(0).setText("姓 名");
+            roster.getRow(1).getCell(0).setText("markerPerson");
+            var self = doc.createTable(2, 2);
+            self.getRow(0).getCell(0).setText("满分");
+            self.getRow(0).getCell(1).setText("自评");
+            self.getRow(1).getCell(1).setText("markerScore");
+            doc.write(output);
+            report = output.toByteArray();
+        }
+        byte[] defense = "现场演示".getBytes(StandardCharsets.UTF_8);
+        write("report.docx", report);
+        write("talk.txt", defense);
+        var result = extractor.extract(record(fields("report.docx", report, "report.docx"),
+                fields("talk.txt", defense, "talk.txt")));
+        assertThat(result.text()).containsSubsequence("验证步骤", "测试通过", "项目总结", "现场演示")
+                .doesNotContain("markerPerson", "markerScore");
+    }
+
+    @Test
     void extractsTextAndDocumentFromZipWithoutWritingEntries() throws Exception {
         byte[] doc = docx("压缩包内的 Word 说明");
         ByteArrayOutputStream zipBytes = new ByteArrayOutputStream();
@@ -86,6 +173,51 @@ class SubmissionContentExtractorTest {
                 fields("bundle.zip", zip, "bundle.zip"), fields("notes.txt", txt, "notes.txt")));
 
         assertThat(extracted.text()).contains("已实现登录和任务看板", "class Main", "压缩包内的 Word 说明", "答辩稿文本");
+    }
+
+    @Test
+    void mixedZipAndPptxIssueEachHeadingExactlyOnce() throws Exception {
+        byte[] archive = zipFile("report.txt", "项目说明【答辩文件】正文".getBytes(StandardCharsets.UTF_8));
+        byte[] slides = pptx("【P1-1】报告 txt\n演示【项目文件】【D2-1】");
+        write("project.zip", archive);
+        write("slides.pptx", slides);
+        var result = extractor.extract(record(fields("project.zip", archive, "project.zip"),
+                fields("slides.pptx", slides, "slides.pptx")));
+        assertThat(result.evidenceIds()).containsExactly("P1-1", "答辩文件");
+        assertThat(result.text()).containsOnlyOnce("【P1-1】").containsOnlyOnce("【项目文件】")
+                .containsOnlyOnce("【答辩文件】").doesNotContain("【D2-1】")
+                .contains("项目说明［答辩文件］正文", "［P1-1］报告 txt", "演示［项目文件］［D2-1］");
+    }
+
+    @Test
+    void sparsePdfDisclosesUnreadPagesForArchiveAndDirectMaterials() throws Exception {
+        for (int pages : new int[]{100, 101}) {
+            byte[] document;
+            try (var doc = org.apache.pdfbox.Loader.loadPDF(pdf("visibleFirst"));
+                 var last = org.apache.pdfbox.Loader.loadPDF(pdf("finalMarker"));
+                 var out = new ByteArrayOutputStream()) {
+                for (int i = 2; i < pages; i++) doc.addPage(new PDPage());
+                doc.importPage(last.getPage(0));
+                doc.save(out);
+                document = out.toByteArray();
+            }
+            var archive = zipFile("report.pdf", document);
+            write("project.zip", archive);
+            write("defense.pdf", document);
+            var result = extractor.extract(record(fields("project.zip", archive, "project.zip"),
+                    fields("defense.pdf", document, "defense.pdf")));
+            assertThat(result.text()).contains("visibleFirst");
+            if (pages == 100) {
+                assertThat(result.text()).contains("finalMarker");
+                assertThat(result.limitations()).isEmpty();
+            } else {
+                assertThat(result.text()).doesNotContain("finalMarker");
+                assertThat(result.limitations()).hasSize(2).allSatisfy(message ->
+                        assertThat(message).contains("PDF 仅读前100页"));
+                assertThat(result.coverage()).containsSubsequence("项目文件", "PDF 仅读前100页",
+                        "答辩文件", "PDF 仅读前100页");
+            }
+        }
     }
 
     @Test
@@ -200,11 +332,15 @@ class SubmissionContentExtractorTest {
         return new Fields("/uploads/" + fileName, sha256(bytes), bytes.length, originalName);
     }
 
-    private SubmissionRecord record(Fields project, Fields ppt) {
+    private SubmissionRecord projectOnly(Fields project) {
         return new SubmissionRecord()
                 .setId(1L).setProjectId(1L).setUserId(4L).setSubmitCount(1).setDescription("")
                 .setFilePath(project.path()).setFileHash(project.hash()).setFileSize(project.size())
-                .setFileOriginalName(project.originalName())
+                .setFileOriginalName(project.originalName());
+    }
+
+    private SubmissionRecord record(Fields project, Fields ppt) {
+        return projectOnly(project)
                 .setPptPath(ppt.path()).setPptHash(ppt.hash()).setPptSize(ppt.size())
                 .setPptOriginalName(ppt.originalName());
     }
@@ -227,6 +363,16 @@ class SubmissionContentExtractorTest {
             }
         }
         return HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static byte[] zipFile(String name, byte[] data) throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        try (var zip = new ZipOutputStream(bytes)) {
+            zip.putNextEntry(new ZipEntry(name));
+            zip.write(data);
+            zip.closeEntry();
+        }
+        return bytes.toByteArray();
     }
 
     private static byte[] pdf(String text) throws Exception {

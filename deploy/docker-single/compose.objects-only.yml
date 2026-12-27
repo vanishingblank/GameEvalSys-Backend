@@ -1,0 +1,7 @@
+# 仅在 migrate.sh all 成功、旧写入与在途回执清空后叠加。移除此文件可回退历史读取。
+services:
+  backend:
+    environment:
+      SUBMISSION_LEGACY_STORAGE: s3
+    volumes: !override
+      - ./backend/application-docker.yml:/app/config/application-docker.yml:ro

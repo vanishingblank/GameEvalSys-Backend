@@ -41,8 +41,8 @@ cd GameEvalSys-Backend
 
 | 路径 | 初始化 | 后端首次启动 | 最终结构 |
 |---|---|---|---|
-| A（默认） | 导入 `01-schema.sql`（非空库、无历史表） | 记录 V1 基线，幂等执行 V2–V8 | 当前权威结构 |
-| B | 仅创建空库 `gameeval`（`utf8mb4`/`utf8mb4_unicode_ci`）并授权 | 依次执行 V1–V8 | 与 A 完全一致 |
+| A（默认） | 导入 `01-schema.sql`（非空库、无历史表） | 记录 V1 基线，幂等执行 V2–V10 | 当前权威结构 |
+| B | 仅创建空库 `gameeval`（`utf8mb4`/`utf8mb4_unicode_ci`）并授权 | 依次执行 V1–V10 | 与 A 完全一致 |
 
 ## 3. 已有库升级
 
@@ -52,9 +52,9 @@ cd GameEvalSys-Backend
 
 1. **先备份并校验**（见 [`docs/operations/backup-restore.md`](../../../docs/operations/backup-restore.md)）。
 2. 停止后端，更新镜像并启动。确认日志显示所有待迁移版本已成功应用，或已有结构处于最新版本。
-3. 只读校验表数量（28 张业务表及历史表）、V8 成功记录、事件和 `@@event_scheduler`。
+3. 只读校验表数量（28 张业务表及历史表）、V10 成功记录、事件和 `@@event_scheduler`。
 
-- 旧版 deploy schema（18 表）先由 V2 补齐基线结构，随后应用 V3–V8。V3 新增 AI 运行审计与预算三张表，V4 追加可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增统计报告表与运行租约字段，V6 新增互评名单与成员两表，V7 新增作业 AI 评分任务表、AI 参考分字段与提交/评分菜单，V8 新增 AI 运行配置表 `ai_settings` 与超管「AI 配置」菜单。
+- 旧版 deploy schema（18 表）先由 V2 补齐基线结构，随后应用 V3–V10。V3 新增 AI 运行审计与预算三张表，V4 追加可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增统计报告表与运行租约字段，V6 新增互评名单与成员两表，V7 新增作业 AI 评分任务表、AI 参考分字段与提交/评分菜单，V8 新增 AI 运行配置表 `ai_settings` 与超管「AI 配置」菜单。V9 增加分业务 AI 限额，V10 增加答辩材料提交方式并允许答辩附件为空。
 - 极老库（2026-04-21 软删除改造之前）不适用 V2，请从备份恢复/重建，或按
   [`src/main/resources/db/devDataTransfer/README.md`](../../../src/main/resources/db/devDataTransfer/README.md) 顺序先做历史升级。
 - 失败恢复（`flyway repair` + 重跑、或恢复备份）见迁移手册 §7。

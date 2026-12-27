@@ -43,6 +43,7 @@ public interface ProjectMapper {
             "malicious_rule_type AS maliciousRuleType, malicious_score_lower AS maliciousScoreLower, malicious_score_upper AS maliciousScoreUpper, " +
             "allow_submission AS allowSubmission, submission_start_date AS submissionStartDate, submission_end_date AS submissionEndDate, " +
             "submission_file_types AS submissionFileTypes, submission_ppt_types AS submissionPptTypes, " +
+            "submission_ppt_mode AS submissionPptMode, " +
             "submission_max_size AS submissionMaxSize, submission_ppt_max_size AS submissionPptMaxSize, " +
             "submission_required AS submissionRequired, enable_ai_scoring AS enableAiScoring, enable_resubmit AS enableResubmit, " +
             "creator_id AS creatorId, " +
@@ -82,6 +83,7 @@ public interface ProjectMapper {
             "malicious_rule_type AS maliciousRuleType, malicious_score_lower AS maliciousScoreLower, malicious_score_upper AS maliciousScoreUpper, " +
             "allow_submission AS allowSubmission, submission_start_date AS submissionStartDate, submission_end_date AS submissionEndDate, " +
             "submission_file_types AS submissionFileTypes, submission_ppt_types AS submissionPptTypes, " +
+            "submission_ppt_mode AS submissionPptMode, " +
             "submission_max_size AS submissionMaxSize, submission_ppt_max_size AS submissionPptMaxSize, " +
             "submission_required AS submissionRequired, enable_ai_scoring AS enableAiScoring, enable_resubmit AS enableResubmit, " +
             "creator_id AS creatorId, " +
@@ -128,6 +130,7 @@ public interface ProjectMapper {
             "malicious_rule_type AS maliciousRuleType, malicious_score_lower AS maliciousScoreLower, malicious_score_upper AS maliciousScoreUpper, " +
             "allow_submission AS allowSubmission, submission_start_date AS submissionStartDate, submission_end_date AS submissionEndDate, " +
             "submission_file_types AS submissionFileTypes, submission_ppt_types AS submissionPptTypes, " +
+            "submission_ppt_mode AS submissionPptMode, " +
             "submission_max_size AS submissionMaxSize, submission_ppt_max_size AS submissionPptMaxSize, " +
             "submission_required AS submissionRequired, enable_ai_scoring AS enableAiScoring, enable_resubmit AS enableResubmit, " +
             "creator_id AS creatorId, " +
@@ -146,6 +149,7 @@ public interface ProjectMapper {
             "malicious_rule_type AS maliciousRuleType, malicious_score_lower AS maliciousScoreLower, malicious_score_upper AS maliciousScoreUpper, " +
             "allow_submission AS allowSubmission, submission_start_date AS submissionStartDate, submission_end_date AS submissionEndDate, " +
             "submission_file_types AS submissionFileTypes, submission_ppt_types AS submissionPptTypes, " +
+            "submission_ppt_mode AS submissionPptMode, " +
             "submission_max_size AS submissionMaxSize, submission_ppt_max_size AS submissionPptMaxSize, " +
             "submission_required AS submissionRequired, enable_ai_scoring AS enableAiScoring, enable_resubmit AS enableResubmit, " +
             "creator_id AS creatorId, " +
@@ -197,6 +201,7 @@ public interface ProjectMapper {
             "malicious_rule_type AS maliciousRuleType, malicious_score_lower AS maliciousScoreLower, malicious_score_upper AS maliciousScoreUpper, " +
             "allow_submission AS allowSubmission, submission_start_date AS submissionStartDate, submission_end_date AS submissionEndDate, " +
             "submission_file_types AS submissionFileTypes, submission_ppt_types AS submissionPptTypes, " +
+            "submission_ppt_mode AS submissionPptMode, " +
             "submission_max_size AS submissionMaxSize, submission_ppt_max_size AS submissionPptMaxSize, " +
             "submission_required AS submissionRequired, enable_ai_scoring AS enableAiScoring, enable_resubmit AS enableResubmit, " +
             "creator_id AS creatorId, " +
@@ -284,11 +289,13 @@ public interface ProjectMapper {
     @Insert("INSERT INTO project(name, description, start_date, end_date, status, is_enabled, is_deleted, " +
             "standard_id, malicious_rule_type, malicious_score_lower, malicious_score_upper, " +
             "allow_submission, submission_start_date, submission_end_date, submission_file_types, submission_ppt_types, " +
+            "submission_ppt_mode, " +
             "submission_max_size, submission_ppt_max_size, submission_required, enable_ai_scoring, enable_resubmit, " +
             "creator_id, create_time, update_time) " +
             "VALUES(#{name}, #{description}, #{startDate}, #{endDate}, #{status}, #{isEnabled}, 0, " +
             "#{standardId}, #{maliciousRuleType}, #{maliciousScoreLower}, #{maliciousScoreUpper}, " +
             "#{allowSubmission}, #{submissionStartDate}, #{submissionEndDate}, #{submissionFileTypes}, #{submissionPptTypes}, " +
+            "#{submissionPptMode}, " +
             "#{submissionMaxSize}, #{submissionPptMaxSize}, #{submissionRequired}, #{enableAiScoring}, #{enableResubmit}, " +
             "#{creatorId}, #{createTime}, #{updateTime})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
@@ -311,6 +318,7 @@ public interface ProjectMapper {
             "    submission_end_date = #{submissionEndDate}, " +
             "    submission_file_types = #{submissionFileTypes}, " +
             "    submission_ppt_types = #{submissionPptTypes}, " +
+            "    submission_ppt_mode = #{submissionPptMode}, " +
             "    submission_max_size = #{submissionMaxSize}, " +
             "    submission_ppt_max_size = #{submissionPptMaxSize}, " +
             "    submission_required = #{submissionRequired}, " +

@@ -23,23 +23,24 @@ public class AiReportGenerator {
     private final AiProviderClient provider;
 
     public String generate(ReportSnapshot snapshot, ReportCallGate gate) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(settings.getTimeoutSeconds());
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(settings.getReportTimeoutSeconds());
         var selections = new AiReportSelections(snapshot, json);
         for (int attempt = 1; attempt <= 2; attempt++) {
             String system = attempt == 1 ? SYSTEM : SYSTEM + "上次校验失败，请核对各栏的合法键及 JSON 结构。";
-            var body = provider.encode(system, selections.input(), selections.schema(), "statistics_report_v1");
+            int maxOutput = settings.getReportMaxOutputTokens();
+            var body = provider.encode(system, selections.input(), selections.schema(), "statistics_report_v1", maxOutput);
             int current = attempt;
             long maxInput = body.length + 1024L;
-            int maxOutput = settings.getMaxOutputTokens();
             gate.reserve(attempt, maxInput + maxOutput);
             var response = provider.send(body, deadline, () -> gate.cancelUnsent(current));
             if ((response.inputTokens() != null && response.inputTokens() > maxInput)
                     || (response.outputTokens() != null && response.outputTokens() > maxOutput)) {
                 // Contradictory usage cannot release the reservation or authorize a repair.
-                gate.settle(attempt, null, null);
+                gate.settle(attempt, null, null, maxOutput);
                 throw AiException.unavailable();
             }
-            gate.settle(attempt, response.inputTokens(), response.outputTokens());
+            gate.settle(attempt, response.inputTokens(), response.outputTokens(), maxOutput);
+            if (response.truncated()) throw AiException.truncated();
             if (response.text() == null) throw AiException.unavailable();
             try {
                 return json.writeValueAsString(selections.render(response.text()));

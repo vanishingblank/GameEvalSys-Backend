@@ -1,5 +1,6 @@
 package com.eval.gameeval.models.entity;
 
+import com.eval.gameeval.models.SubmissionInput;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -10,7 +11,7 @@ import java.time.LocalDateTime;
 
 @Data
 @Accessors(chain = true)
-public class SubmissionRecord implements Serializable {
+public class SubmissionRecord implements Serializable, SubmissionInput {
     @Serial
     private static final long serialVersionUID = 1L;
 

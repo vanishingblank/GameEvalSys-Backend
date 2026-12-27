@@ -1,5 +1,6 @@
 package com.eval.gameeval.service.impl;
 
+import com.eval.gameeval.exception.BusinessException;
 import com.eval.gameeval.mapper.ProjectMapper;
 import com.eval.gameeval.mapper.SubmissionRecordMapper;
 import com.eval.gameeval.mapper.UserMapper;
@@ -16,8 +17,12 @@ import com.eval.gameeval.models.entity.SubmissionRecord;
 import com.eval.gameeval.models.entity.User;
 import com.eval.gameeval.security.FileReceiptClaims;
 import com.eval.gameeval.security.FileReceiptVerifier;
+import com.eval.gameeval.service.ISubmissionGradingService;
 import com.eval.gameeval.service.ISubmissionService;
+import com.eval.gameeval.service.ScoringClock;
 import com.eval.gameeval.service.submission.SubmissionGradeJobs;
+import com.eval.gameeval.service.submission.SubmissionSourceException;
+import com.eval.gameeval.service.submission.SubmissionStorage;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -28,6 +33,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 @Slf4j
 @Service
@@ -40,6 +46,15 @@ public class SubmissionServiceImpl implements ISubmissionService {
     private static final String DEFAULT_PPT_FILE_TYPES = "ppt,pptx,pdf";
     private static final Long DEFAULT_PROJECT_FILE_MAX_SIZE = 524288000L;
     private static final Long DEFAULT_PPT_FILE_MAX_SIZE = 104857600L;
+
+    @Resource
+    private SubmissionStorage storage;
+
+    @Resource
+    private ISubmissionGradingService gradingService;
+
+    @Resource
+    private ScoringClock scoringClock;
 
     @Resource
     private ProjectMapper projectMapper;
@@ -55,6 +70,48 @@ public class SubmissionServiceImpl implements ISubmissionService {
 
     @Resource
     private SubmissionGradeJobs submissionGradeJobs;
+
+    @Override
+    public ResponseVO<Download> download(Long userId, Long submissionId, String fileType) {
+        if (submissionId == null || submissionId <= 0 || !("project".equals(fileType) || "ppt".equals(fileType))) {
+            return ResponseVO.badRequest("作业编号或文件类型无效");
+        }
+        User user = loadCurrentUser(userId);
+        if (user == null || !Boolean.TRUE.equals(user.getIsEnabled()) || Boolean.TRUE.equals(user.getIsDeleted())) {
+            return ResponseVO.unauthorized("登录状态已失效");
+        }
+        SubmissionRecordVO record;
+        if ("normal".equals(user.getRole())) {
+            record = submissionRecordMapper.selectGradingDetail(submissionId);
+            if (record == null || !userId.equals(record.getUserId())) {
+                return missingAttachment();
+            }
+        } else {
+            try {
+                record = gradingService.getGradingDetail(userId, submissionId).getData();
+            } catch (BusinessException ex) {
+                if (ex.getCode() == 403 || ex.getCode() == 404) return missingAttachment();
+                throw ex;
+            }
+        }
+
+        boolean project = "project".equals(fileType);
+        String name = project ? record.getFileOriginalName() : record.getPptOriginalName();
+        if (!hasText(name)) return missingAttachment();
+        String path = project ? record.getFilePath() : record.getPptPath();
+        String hash = project ? record.getFileHash() : record.getPptHash();
+        Long size = project ? record.getFileSize() : record.getPptSize();
+        try {
+            var input = storage.openVerified(path, hash, size);
+            return ResponseVO.success(new Download(name, size, input));
+        } catch (SubmissionSourceException ex) {
+            return missingAttachment();
+        }
+    }
+
+    private ResponseVO<Download> missingAttachment() {
+        return ResponseVO.notFound("作业附件不存在或不可访问");
+    }
 
     @Override
     public ResponseVO<List<SubmissionProjectVO>> getMySubmissionProjects(Long currentUserId) {
@@ -123,13 +180,17 @@ public class SubmissionServiceImpl implements ISubmissionService {
             try {
                 projectFile = fileReceiptVerifier.verify(
                         request.getFileReceipt(), currentUserId, request.getProjectId(), "project");
-                pptFile = fileReceiptVerifier.verify(
-                        request.getPptReceipt(), currentUserId, request.getProjectId(), "ppt");
+                pptFile = verifyDefenseFile(request, currentUserId, project.getSubmissionPptMode());
             } catch (IllegalArgumentException e) {
                 return ResponseVO.badRequest(e.getMessage());
             }
 
-            LocalDateTime now = LocalDateTime.now();
+            if (!storage.accepts(projectFile.filePath(), projectFile.size())
+                    || (pptFile != null && !storage.accepts(pptFile.filePath(), pptFile.size()))) {
+                return ResponseVO.badRequest("文件存储位置不可用，请重新上传或联系管理员");
+            }
+
+            LocalDateTime now = scoringClock.now().toLocalDateTime();
             String submissionWindowError = validateSubmissionWindow(project, now);
             if (submissionWindowError != null) {
                 return ResponseVO.badRequest(submissionWindowError);
@@ -143,47 +204,29 @@ public class SubmissionServiceImpl implements ISubmissionService {
                 return ResponseVO.badRequest("当前项目不允许覆盖提交");
             }
 
+            SubmissionRecord submission = existingRecord == null
+                    ? new SubmissionRecord().setProjectId(request.getProjectId()).setUserId(currentUserId).setCreateTime(now)
+                    : existingRecord;
+            submission.setDescription(defaultString(request.getDescription()))
+                    .setStatus(STATUS_PENDING)
+                    .setSubmitCount(hasSubmitted ? existingRecord.getSubmitCount() + 1 : 1)
+                    .setFilePath(projectFile.filePath())
+                    .setFileHash(projectFile.fileHash())
+                    .setFileSize(projectFile.size())
+                    .setFileOriginalName(projectFile.originalFileName())
+                    .setPptPath(pptFile == null ? null : pptFile.filePath())
+                    .setPptHash(pptFile == null ? null : pptFile.fileHash())
+                    .setPptSize(pptFile == null ? null : pptFile.size())
+                    .setPptOriginalName(pptFile == null ? null : pptFile.originalFileName())
+                    .setReviewerId(null)
+                    .setFinalScore(null)
+                    .setReviewComment(null)
+                    .setReviewedAt(null)
+                    .setUpdateTime(now);
             if (existingRecord == null) {
-                SubmissionRecord newRecord = new SubmissionRecord()
-                        .setProjectId(request.getProjectId())
-                        .setUserId(currentUserId)
-                        .setDescription(defaultString(request.getDescription()))
-                        .setStatus(STATUS_PENDING)
-                        .setSubmitCount(1)
-                        .setFilePath(projectFile.filePath())
-                        .setFileHash(projectFile.fileHash())
-                        .setFileSize(projectFile.size())
-                        .setFileOriginalName(projectFile.originalFileName())
-                        .setPptPath(pptFile.filePath())
-                        .setPptHash(pptFile.fileHash())
-                        .setPptSize(pptFile.size())
-                        .setPptOriginalName(pptFile.originalFileName())
-                        .setReviewerId(null)
-                        .setFinalScore(null)
-                        .setReviewComment(null)
-                        .setReviewedAt(null)
-                        .setCreateTime(now)
-                        .setUpdateTime(now);
-                submissionRecordMapper.insert(newRecord);
+                submissionRecordMapper.insert(submission);
             } else {
-                existingRecord
-                        .setDescription(defaultString(request.getDescription()))
-                        .setStatus(STATUS_PENDING)
-                        .setSubmitCount(hasSubmitted ? existingRecord.getSubmitCount() + 1 : 1)
-                        .setFilePath(projectFile.filePath())
-                        .setFileHash(projectFile.fileHash())
-                        .setFileSize(projectFile.size())
-                        .setFileOriginalName(projectFile.originalFileName())
-                        .setPptPath(pptFile.filePath())
-                        .setPptHash(pptFile.fileHash())
-                        .setPptSize(pptFile.size())
-                        .setPptOriginalName(pptFile.originalFileName())
-                        .setReviewerId(null)
-                        .setFinalScore(null)
-                        .setReviewComment(null)
-                        .setReviewedAt(null)
-                        .setUpdateTime(now);
-                submissionRecordMapper.updateById(existingRecord);
+                submissionRecordMapper.updateById(submission);
             }
 
             SubmissionRecordVO record = submissionRecordMapper.selectDetailByUserAndProjectId(currentUserId, request.getProjectId());
@@ -195,6 +238,25 @@ public class SubmissionServiceImpl implements ISubmissionService {
             log.error("创建学生提交记录异常: userId={}, projectId={}", currentUserId, request.getProjectId(), e);
             return ResponseVO.error("提交失败: " + e.getMessage());
         }
+    }
+
+    private FileReceiptClaims verifyDefenseFile(SubmissionCreateDTO request, Long userId, String mode) {
+        boolean omitted = request.getPptReceipt() == null && request.getPptPath() == null
+                && request.getPptHash() == null && request.getPptSize() == null && request.getPptOriginalName() == null;
+        if (omitted) {
+            if ("OPTIONAL".equals(mode) || "DISABLED".equals(mode)) {
+                return null;
+            }
+            throw new IllegalArgumentException("当前项目必须提交答辩材料");
+        }
+        if ("DISABLED".equals(mode)) {
+            throw new IllegalArgumentException("当前项目不收取答辩材料");
+        }
+        if (!hasText(request.getPptReceipt()) || !hasText(request.getPptPath()) || !hasText(request.getPptHash())
+                || request.getPptSize() == null || !hasText(request.getPptOriginalName())) {
+            throw new IllegalArgumentException("答辩材料信息不完整，请重新上传");
+        }
+        return fileReceiptVerifier.verify(request.getPptReceipt(), userId, request.getProjectId(), "ppt");
     }
 
     /**
@@ -311,34 +373,21 @@ public class SubmissionServiceImpl implements ISubmissionService {
                 return ResponseVO.badRequest("文件类型不支持");
             }
 
-            LocalDateTime now = LocalDateTime.now();
+            // 旧回调没有签名回执，不能为新模式写入附件，也不能利用可空列创建缺少材料的记录。
+            if (!"REQUIRED".equals(project.getSubmissionPptMode())) {
+                return ResponseVO.badRequest("请通过作业提交接口提交文件和上传回执");
+            }
             SubmissionRecord record = submissionRecordMapper.selectByUserAndProjectId(request.getUserId(), request.getProjectId());
-            boolean hasSubmitted = record != null
-                    && record.getSubmitCount() != null
-                    && record.getSubmitCount() > 0;
-            if (hasSubmitted && !Boolean.TRUE.equals(project.getEnableResubmit())) {
+            if (record == null || !hasText(record.getPptPath()) || !hasText(record.getPptHash())
+                    || record.getPptSize() == null || !hasText(record.getPptOriginalName())) {
+                return ResponseVO.badRequest("请先提交完整的作业及上传回执");
+            }
+            if (record.getSubmitCount() != null && record.getSubmitCount() > 0 && !Boolean.TRUE.equals(project.getEnableResubmit())) {
                 return ResponseVO.badRequest("当前项目不允许覆盖提交");
             }
-
-            if (record == null) {
-                record = new SubmissionRecord()
-                        .setProjectId(request.getProjectId())
-                        .setUserId(request.getUserId())
-                        .setDescription("")
-                        .setStatus(STATUS_PENDING)
-                        .setSubmitCount(0)
-                        .setReviewerId(null)
-                        .setFinalScore(null)
-                        .setReviewComment(null)
-                        .setReviewedAt(null)
-                        .setCreateTime(now);
-                applyCallbackFile(record, request, normalizedFileType);
-                record.setUpdateTime(now);
-                submissionRecordMapper.insert(record);
-            } else {
-                applyCallbackFile(record, request, normalizedFileType);
-                record.setUpdateTime(now);
-                submissionRecordMapper.updateById(record);
+            // 旧回调只能确认已签收文件。更换下载目标必须提交带签名的回执。
+            if (!matchesCallback(record, request, normalizedFileType)) {
+                return ResponseVO.badRequest("更换附件请重新提交作业和上传回执");
             }
 
             SubmissionRecordVO result = submissionRecordMapper.selectDetailByUserAndProjectId(request.getUserId(), request.getProjectId());
@@ -357,21 +406,12 @@ public class SubmissionServiceImpl implements ISubmissionService {
         return userMapper.selectById(currentUserId);
     }
 
-    private void applyCallbackFile(SubmissionRecord record, SubmissionUploadCallbackDTO request, String fileType) {
-        if ("project".equals(fileType)) {
-            record
-                    .setFilePath(request.getFilePath())
-                    .setFileHash(request.getFileHash())
-                    .setFileSize(request.getSize())
-                    .setFileOriginalName(request.getOriginalFileName());
-            return;
-        }
-
-        record
-                .setPptPath(request.getFilePath())
-                .setPptHash(request.getFileHash())
-                .setPptSize(request.getSize())
-                .setPptOriginalName(request.getOriginalFileName());
+    private boolean matchesCallback(SubmissionRecord record, SubmissionUploadCallbackDTO request, String fileType) {
+        boolean project = "project".equals(fileType);
+        return Objects.equals(request.getFilePath(), project ? record.getFilePath() : record.getPptPath())
+                && Objects.equals(request.getFileHash(), project ? record.getFileHash() : record.getPptHash())
+                && Objects.equals(request.getSize(), project ? record.getFileSize() : record.getPptSize())
+                && Objects.equals(request.getOriginalFileName(), project ? record.getFileOriginalName() : record.getPptOriginalName());
     }
 
     private SubmissionProjectVO buildSubmissionProject(Project project) {
@@ -385,6 +425,7 @@ public class SubmissionServiceImpl implements ISubmissionService {
                 .setSubmissionStartDate(startDate)
                 .setSubmissionEndDate(endDate)
                 .setSubmissionFileTypes(hasText(project.getSubmissionFileTypes()) ? project.getSubmissionFileTypes() : DEFAULT_PROJECT_FILE_TYPES)
+                .setSubmissionPptMode(project.getSubmissionPptMode())
                 .setSubmissionPptTypes(hasText(project.getSubmissionPptTypes()) ? project.getSubmissionPptTypes() : DEFAULT_PPT_FILE_TYPES)
                 .setSubmissionMaxSize(project.getSubmissionMaxSize() != null ? project.getSubmissionMaxSize() : DEFAULT_PROJECT_FILE_MAX_SIZE)
                 .setSubmissionPptMaxSize(project.getSubmissionPptMaxSize() != null ? project.getSubmissionPptMaxSize() : DEFAULT_PPT_FILE_MAX_SIZE)

@@ -25,13 +25,13 @@ public class SubmissionGradeLeases {
     private static final int MAX_CLAIMS = 3;
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final Set<String> KNOWN = Set.of(
-            "AI_OUTPUT_INVALID", "AI_UNAVAILABLE", "AI_TIMEOUT", "AI_QUOTA_EXCEEDED",
+            "AI_OUTPUT_INVALID", "AI_OUTPUT_TRUNCATED", "AI_UNAVAILABLE", "AI_TIMEOUT", "AI_QUOTA_EXCEEDED",
             "AI_LEASE_EXPIRED", "AI_QUEUE_TIMEOUT", "AI_QUEUE_FULL", "AI_ACCESS_REVOKED",
             "AI_SOURCE_UNAVAILABLE", "AI_SOURCE_UNVERIFIED", "AI_SOURCE_EMPTY",
             "AI_SOURCE_UNSUPPORTED", "AI_SOURCE_LIMIT", "AI_RUBRIC_UNAVAILABLE",
             "AI_USAGE_UNKNOWN");
     private static final Set<String> RETRYABLE = Set.of(
-            "AI_OUTPUT_INVALID", "AI_UNAVAILABLE", "AI_TIMEOUT", "AI_QUOTA_EXCEEDED",
+            "AI_OUTPUT_INVALID", "AI_OUTPUT_TRUNCATED", "AI_UNAVAILABLE", "AI_TIMEOUT", "AI_QUOTA_EXCEEDED",
             "AI_LEASE_EXPIRED", "AI_QUEUE_TIMEOUT", "AI_QUEUE_FULL",
             "AI_SOURCE_UNAVAILABLE", "AI_SOURCE_UNVERIFIED", "AI_SOURCE_EMPTY",
             "AI_SOURCE_UNSUPPORTED", "AI_RUBRIC_UNAVAILABLE");
@@ -187,15 +187,15 @@ public class SubmissionGradeLeases {
         if (!settings.submissionAvailable() || !extend(lease)) throw AiException.unavailable();
     }
 
-    public void settle(Lease lease, int attempt, Long input, Long output) {
+    public void settle(Lease lease, int attempt, Long input, Long output, int outputLimit) {
         if (!lock(lease)) throw AiException.unavailable();
-        meter.settle(lease, attempt, input, output, false);
+        meter.settle(lease, attempt, input, output, false, outputLimit);
         if (!lock(lease)) throw AiException.unavailable();
     }
 
     public void cancelUnsent(Lease lease, int attempt) {
         if (!lock(lease)) return;
-        meter.settle(lease, attempt, null, null, true);
+        meter.settle(lease, attempt, null, null, true, 0);
         if (!lock(lease)) throw AiException.unavailable();
     }
 

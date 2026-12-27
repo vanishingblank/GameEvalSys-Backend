@@ -1042,6 +1042,7 @@ public class ProjectServiceImpl implements IProjectService {
                 request.getSubmissionEndDate(),
                 request.getSubmissionFileTypes(),
                 request.getSubmissionPptTypes(),
+                request.getSubmissionPptMode(),
                 request.getSubmissionMaxSize(),
                 request.getSubmissionPptMaxSize(),
                 request.getSubmissionRequired(),
@@ -1058,6 +1059,7 @@ public class ProjectServiceImpl implements IProjectService {
                 request.getSubmissionEndDate() != null ? request.getSubmissionEndDate() : currentProject.getSubmissionEndDate(),
                 request.getSubmissionFileTypes() != null ? request.getSubmissionFileTypes() : currentProject.getSubmissionFileTypes(),
                 request.getSubmissionPptTypes() != null ? request.getSubmissionPptTypes() : currentProject.getSubmissionPptTypes(),
+                request.getSubmissionPptMode() != null ? request.getSubmissionPptMode() : currentProject.getSubmissionPptMode(),
                 request.getSubmissionMaxSize() != null ? request.getSubmissionMaxSize() : currentProject.getSubmissionMaxSize(),
                 request.getSubmissionPptMaxSize() != null ? request.getSubmissionPptMaxSize() : currentProject.getSubmissionPptMaxSize(),
                 request.getSubmissionRequired() != null ? request.getSubmissionRequired() : currentProject.getSubmissionRequired(),
@@ -1072,6 +1074,7 @@ public class ProjectServiceImpl implements IProjectService {
                                          LocalDateTime submissionEndDate,
                                          String submissionFileTypes,
                                          String submissionPptTypes,
+                                         String submissionPptMode,
                                          Long submissionMaxSize,
                                          Long submissionPptMaxSize,
                                          Boolean submissionRequired,
@@ -1096,6 +1099,7 @@ public class ProjectServiceImpl implements IProjectService {
         project.setSubmissionEndDate(submissionEndDate);
         project.setSubmissionFileTypes(normalizeSubmissionFileTypes(submissionFileTypes, DEFAULT_SUBMISSION_FILE_TYPES));
         project.setSubmissionPptTypes(normalizeSubmissionFileTypes(submissionPptTypes, DEFAULT_SUBMISSION_PPT_TYPES));
+        project.setSubmissionPptMode(submissionPptMode);
         project.setSubmissionMaxSize(effectiveSubmissionMaxSize);
         project.setSubmissionPptMaxSize(effectiveSubmissionPptMaxSize);
         project.setSubmissionRequired(Boolean.TRUE.equals(submissionRequired));

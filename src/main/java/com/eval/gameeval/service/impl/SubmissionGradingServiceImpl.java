@@ -37,7 +37,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -72,6 +74,7 @@ public class SubmissionGradingServiceImpl implements ISubmissionGradingService {
         boolean restrict = !isManager(user);
         List<SubmissionRecordVO> list = submissions.selectGradingList(user.getId(), restrict,
                 safe.getProjectId(), status, keyword, (page - 1) * size, size);
+        gradeJobs.attachSummaries(list);
         Long total = submissions.countGradingList(user.getId(), restrict, safe.getProjectId(), status, keyword);
         return ResponseVO.success("查询成功", new SubmissionPageVO()
                 .setList(list).setTotal(total == null ? 0L : total).setPage(page).setSize(size));
@@ -136,7 +139,7 @@ public class SubmissionGradingServiceImpl implements ISubmissionGradingService {
                     .setAiReasoning(result.reasoning())
                     .setAiConfidence(result.aiConfidence())
                     .setIsFinal(false)
-                    .setDimensionScores(toDimensions(result.dimensionScores()));
+                    .setDimensionScores(toDimensions(record.getProjectId(), result.dimensionScores()));
         }
         return ResponseVO.success("查询成功", vo);
     }
@@ -332,9 +335,10 @@ public class SubmissionGradingServiceImpl implements ISubmissionGradingService {
         }
     }
 
-    private List<SubmissionScoreVO.DimensionScoreVO> toDimensions(List<AiSubmissionResult.Dimension> dimensions) {
-        List<SubmissionScoreVO.DimensionScoreVO> result = new ArrayList<>();
-        if (dimensions == null) return result;
+    private List<SubmissionScoreVO.DimensionScoreVO> toDimensions(
+            Long projectId, List<AiSubmissionResult.Dimension> dimensions) {
+        if (dimensions == null || dimensions.isEmpty()) return List.of();
+        Map<Long, SubmissionScoreVO.DimensionScoreVO> byId = new LinkedHashMap<>();
         for (AiSubmissionResult.Dimension dimension : dimensions) {
             Long id;
             try {
@@ -342,16 +346,41 @@ public class SubmissionGradingServiceImpl implements ISubmissionGradingService {
             } catch (RuntimeException invalid) {
                 throw BusinessException.notFound("AI 评分指标无效");
             }
-            result.add(new SubmissionScoreVO.DimensionScoreVO()
+            var view = new SubmissionScoreVO.DimensionScoreVO()
                     .setDimensionId(id)
                     .setDimensionName(dimension.indicatorName())
                     .setScore(dimension.score())
                     .setMaxScore(dimension.maxScore())
                     .setMinScore(dimension.minScore())
                     .setComment(dimension.comment())
-                    .setAiEvidence(dimension.evidence()));
+                    .setAiEvidence(dimension.evidence());
+            if (dimension.rubric() != null) applyRubric(view, dimension.rubric());
+            byId.put(id, view);
         }
+        if (dimensions.stream().anyMatch(dimension -> dimension.rubric() != null)) return List.copyOf(byId.values());
+
+        // 旧结果缺少分类。只按同一标准中的指标 ID 回填，已删除的指标保留原分数、依据和相对顺序。
+        Project project = projects.selectById(projectId);
+        if (project == null) return List.copyOf(byId.values());
+        List<SubmissionScoreVO.DimensionScoreVO> result = new ArrayList<>();
+        rubricLoader.load(project.getStandardId()).ifPresent(rubric -> {
+            for (SubmissionRubric.Item item : rubric.items()) {
+                var view = byId.remove(item.id());
+                if (view == null) continue;
+                applyRubric(view, item.snapshot());
+                result.add(view);
+            }
+        });
+        result.addAll(byId.values());
         return result;
+    }
+
+    private static void applyRubric(SubmissionScoreVO.DimensionScoreVO view, AiSubmissionResult.RubricSnapshot rubric) {
+        view.setCategoryId(rubric.categoryId())
+                .setCategoryName(rubric.categoryName())
+                .setCategoryDescription(rubric.categoryDescription())
+                .setDescription(rubric.description())
+                .setRubricLevels(rubric.rubricLevels());
     }
 
     private SubmissionScoreVO teacherScoreView(SubmissionScore row, SubmissionRecord record) {

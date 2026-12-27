@@ -3,6 +3,7 @@ package com.eval.gameeval.service.submission;
 import com.eval.gameeval.config.AiProperties;
 import com.eval.gameeval.mapper.ProjectMapper;
 import com.eval.gameeval.mapper.SubmissionRecordMapper;
+import com.eval.gameeval.models.VO.SubmissionRecordVO;
 import com.eval.gameeval.models.entity.Project;
 import com.eval.gameeval.models.entity.SubmissionRecord;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,10 @@ import java.time.InstantSource;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -32,7 +37,7 @@ import java.util.Optional;
         rollbackFor = Exception.class)
 public class SubmissionGradeJobs {
     public static final String FEATURE = "SUBMISSION";
-    public static final String PROMPT = "submission-v1";
+    public static final String PROMPT = "submission-v2";
     public static final String SCHEMA = "submission_score_v1";
     public static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
@@ -169,6 +174,33 @@ public class SubmissionGradeJobs {
                   result_json=VALUES(result_json), error_code=VALUES(error_code), retryable=VALUES(retryable),
                   updated_at=VALUES(updated_at)
                 """, submissionId, runId, status, versionHash, resultJson, errorCode, retryable ? 1 : 0, now, now);
+    }
+
+    /** 只读取已授权的当前页摘要，详情中的逐项依据、评分标准与长说明不进入列表。 */
+    public void attachSummaries(List<SubmissionRecordVO> records) {
+        if (records.isEmpty()) return;
+        Map<Long, SubmissionRecordVO> page = new HashMap<>();
+        records.forEach(row -> page.put(row.getId(), row));
+        String placeholders = String.join(",", Collections.nCopies(page.size(), "?"));
+        db.query("""
+                SELECT submission_id, input_hash, status, error_code,
+                       JSON_VALUE(result_json,'$.totalScore') AS total_score,
+                       JSON_VALUE(result_json,'$.maxScore') AS max_score,
+                       JSON_VALUE(result_json,'$.comment') AS summary_comment,
+                       JSON_VALUE(result_json,'$.aiConfidence') AS confidence
+                FROM ai_submission_grade WHERE submission_id IN (%s)
+                """.formatted(placeholders), rs -> {
+            SubmissionRecordVO record = page.get(rs.getLong("submission_id"));
+            if (!SubmissionGradeHash.of(record).equals(rs.getString("input_hash"))) return;
+            String status = rs.getString("status");
+            boolean ready = "READY".equals(status);
+            record.setAiSummary(new SubmissionRecordVO.AiSummary(status,
+                    ready ? rs.getBigDecimal("total_score") : null,
+                    ready ? rs.getBigDecimal("max_score") : null,
+                    ready ? rs.getString("summary_comment") : null,
+                    rs.getString("error_code"),
+                    ready ? rs.getBigDecimal("confidence") : null));
+        }, page.keySet().toArray());
     }
 
     public Optional<SubmissionGradeRow> find(long submissionId) {

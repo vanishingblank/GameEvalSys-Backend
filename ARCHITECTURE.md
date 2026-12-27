@@ -273,9 +273,12 @@ GET /auth/sessions/me → 当前用户的会话列表（含在线判定/最近�
 
 ### 4.5 作业提交、AI 评分与教师确认
 
-- `POST /submissions`：`SubmissionServiceImpl.createSubmission` 校验项目启用/允许提交/提交时间窗/是否允许覆盖；用 `FileReceiptVerifier` 校验 project 与 ppt 回执（issuer、audience、userId、projectId、fileType、uploadId、`/uploads/` 路径、64 位 SHA-256、size、有效期与签发/过期关系）；写入或更新 `submission_record`（`submit_count` 递增），重置评审相关字段为待评审；提交成功提交后仅当项目 `enable_ai_scoring=true` 登记 AI 任务。登记在 `afterCommit` 回调中独立事务执行并自行捕获异常，不阻塞提交、不在请求线程调用模型。**既有行为（未改）**：提交接口未限制仅 `normal` 角色提交，评审/管理员也可作为提交人（数据归属由 `userId` 强制保证）；若产品要求仅学生提交需另行确认（见 `docs/security/rbac-matrix.md` §10.12）。
-- `POST /submissions/callback`：Controller 强制把 `request.userId` 覆盖为当前登录用户 ID，再交给 `SubmissionServiceImpl.handleUploadCallback`，只允许操作当前用户自己的提交记录（防止越权写他人提交）。
-- AI 评分任务：`SubmissionGradeJobs` 以 `submission_id` 定位 `ai_submission_grade`，按提交版本摘要去重并在覆盖提交时取消旧排队运行。`SubmissionGradeWorker` 在独立线程池领取任务，经租约栅栏调用 `SubmissionContentExtractor`（只读 `app.ai.submission-upload-dir` 内文件，校验哈希/大小，拒绝路径穿越与符号链接）和 `AiSubmissionGrader`，输出写入 `submission_score(scorer_type='ai', is_final=0)`。模型只拿到项目/标准/提交说明/提取文本，不拿账号、学号或上传路径；输入声明为待评数据并拒绝提示词指令，输出经结构、指标完整性、范围和两位小数校验、服务端汇总总分。失败状态记录安全错误码而不泄露上游正文。功能另用 `SUBMISSION` 分钟请求与每日 Token 额度。
+- `POST /submissions`：`SubmissionServiceImpl.createSubmission` 校验项目启用/允许提交/提交时间窗/是否允许覆盖；用 `FileReceiptVerifier` 校验必需的 project 回执和随答辩材料提交的 ppt 回执（issuer、audience、userId、projectId、fileType、uploadId、`/uploads/` 路径、64 位 SHA-256、size、有效期与签发/过期关系）；写入或更新 `submission_record`（`submit_count` 递增），重置评审相关字段为待评审；提交成功后仅当项目 `enable_ai_scoring=true` 登记 AI 任务。登记在 `afterCommit` 回调中独立事务执行并自行捕获异常，不阻塞提交、不在请求线程调用模型。**既有行为（未改）**：提交接口未限制仅 `normal` 角色提交，评审/管理员也可作为提交人（数据归属由 `userId` 强制保证）；若产品要求仅学生提交需另行确认（见 `docs/security/rbac-matrix.md` §10.12）。
+- 项目的 `submission_ppt_mode` 控制答辩材料。必交时必须附上，选交可省略，不收取时禁止附上。覆盖提交整组写入或清空四个附件字段。AI 只读本次材料，并在缺少答辩材料时提醒教师核实现场表现。
+- `POST /submissions/callback` 只兼容必交模式下已有完整答辩材料的记录，仅接受同文件通知。Controller 强制把 `request.userId` 覆盖为当前登录用户 ID，再交给 `SubmissionServiceImpl.handleUploadCallback`，只允许操作当前用户自己的提交记录（防止越权写他人提交）。
+- AI 评分任务：`SubmissionGradeJobs` 以 `submission_id` 定位 `ai_submission_grade`，按提交版本摘要去重并在覆盖提交时取消旧排队运行。`SubmissionGradeWorker` 在独立线程池领取任务，经租约栅栏调用 `SubmissionContentExtractor`（复用下述附件读取层，校验哈希与大小后解析）和 `AiSubmissionGrader`，输出写入 `submission_score(scorer_type='ai', is_final=0)`。模型只拿到项目/标准/提交说明/提取文本，不拿账号、学号或上传路径；输入声明为待评数据并拒绝提示词指令，输出经结构、指标完整性、范围和两位小数校验、服务端汇总总分。失败状态记录安全错误码而不泄露上游正文。功能另用 `SUBMISSION` 分钟请求与每日 Token 额度。
+- 教师列表通过 `SubmissionGradeJobs.attachSummaries` 批量读取当前版本的 AI 总评。详情按标准快照展示指标，旧结果按原指标 ID 补齐可匹配的分类。
+- 附件由 `GET /submissions/{submissionId}/files/{fileType}` 提供。服务核对归属或项目评审权限后，`SubmissionStorage` 按路径读取。旧路径默认访问本地只读目录并拒绝穿越和符号链接。全量校验后可通过 `SUBMISSION_LEGACY_STORAGE=s3` 切换为按数据库 SHA-256 读取历史对象，保留原路径及评分版本并停止接收本地回执。保留前缀 `/uploads/objects/` 只接受约定的 v1 对象键，启用 S3 时由专用只读账号流式下载至临时文件。两者都校验大小与 SHA-256，从校验过的句柄发送。详见[切换和恢复手册](deploy/rustfs/README.md)。
 - 教师评分接口：`GET /submissions/grading-list`、`GET /submissions/grading-stats`、`GET /submissions/{id}`、`GET /submissions/{id}/ai-score`、`POST /submissions/{id}/score`（草稿）、`PUT /submissions/{id}/score/finalize`、`POST /submissions/{id}/return`。仅 `admin/super_admin/scorer` 可访问，且 `scorer` 只能访问分配给自己的项目；AI 参考分需状态 `READY` 且 `input_hash` 与当前提交版本一致才返回。教师确认最终分才写 `submission_record.final_score/reviewer_id/review_comment/reviewed_at/status=scored`；草稿不改最终分，学生 `/submissions/my/score` 只能看到教师确认后的成绩。AI 参考分 `is_final` 恒为 0。
 - AI 运行配置界面：`GET/PUT /admin/ai-settings` 仅 `super_admin`；`AiSettingsService` 在启动时及每约 5 秒比较 `ai_settings.revision` 加载数据库配置（无记录则沿用环境变量），保存后实时更新 `AiProperties` 并调用 `SubmissionGradeWorker/ReportWorker.ensureStarted()`。API Key 只写不读，优先使用 `APP_SETTINGS_ENCRYPTION_KEY`（回退非占位 `JWT_SECRET`）AES-GCM 加密；接口与审计不返回/记录明文或密文。工作线程数需重启完全生效；上传目录与报告异常阈值仍由环境变量管理。
 - 读取接口仅返回当前用户自己的提交/成绩/历史（跨用户访问返回 404，B05 矩阵测试验证）；除上述教师评分接口外，`/submissions/**` 对所有已认证角色开放（`SecurityConfig` 仅要求认证）。教师评分接口的角色限制在 `SecurityConfig`，项目归属与资源归属在 `SubmissionGradingServiceImpl` 校验。
@@ -435,7 +438,7 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 
 **权威来源**：`deploy/shared/mariadb/01-schema.sql`（28 张业务表、菜单与角色菜单种子及 `update_project_status` 事件。应用启动后 Flyway 另建 `flyway_schema_history`，库内共 **29** 张表）是全新安装的权威 Schema；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（2026-12-23 实测 `diff` 为空）。历史脚本 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql` 与 `db/devDataTransfer/*.sql` 已标为历史/废弃，不再作为初始化或迁移来源（见 `src/main/resources/db/README.md`、`devDataTransfer/README.md`）。
 
-**版本化迁移（B07 #31）**：引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`），迁移脚本位于 `src/main/resources/db/migration/`：`V1__baseline_schema.sql` 是空库基线，`V2__upgrade_from_legacy_deploy_schema.sql` 补齐旧版 deploy schema。V3 新增 AI 运行、调用和预算三张审计与计量表，V4 新增可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增 `ai_statistics_report` 与运行表的报告关联和租约令牌字段，V6 新增互评名单与成员两表，V7 新增作业 AI 评分任务表 `ai_submission_grade`、`submission_score.ai_confidence/ai_reasoning` 列及学生「提交作业」与教师「作业评分」菜单，V8 新增 AI 运行配置表 `ai_settings`（单行，API Key 以 AES-GCM 密文保存）及超管「AI 配置」菜单。`application.yml` 配置：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。
+**版本化迁移（B07 #31）**：引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`），迁移脚本位于 `src/main/resources/db/migration/`：`V1__baseline_schema.sql` 是空库基线，`V2__upgrade_from_legacy_deploy_schema.sql` 补齐旧版 deploy schema。V3 新增 AI 运行、调用和预算三张审计与计量表，V4 新增可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增 `ai_statistics_report` 与运行表的报告关联和租约令牌字段，V6 新增互评名单与成员两表，V7 新增作业 AI 评分任务表 `ai_submission_grade`、`submission_score.ai_confidence/ai_reasoning` 列及学生「提交作业」与教师「作业评分」菜单，V8 新增 AI 运行配置表 `ai_settings`（单行，API Key 以 AES-GCM 密文保存）及超管「AI 配置」菜单。V9 增加分业务输出、超时和输入上限列。V10 为项目增加答辩材料提交方式，提交记录允许省略答辩材料。`application.yml` 配置：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。
 
 - 空库由 Flyway 从 V1 起依次执行到当前版本。
 - 已有库若尚无迁移历史，Flyway 以 `baseline-version=1` 记录基线，再执行 V2 及后续迁移。最新安装 SQL 已含 V3+ 片段，Flyway 会幂等执行并记录这些版本。
@@ -513,15 +516,41 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 
 ## P0 新建标准与分档
 
-`AiProviderClient` 是草稿与报告共用的 DeepSeek 客户端。能力判断和发送前都会检查固定 HTTPS 目标、模型、服务端密钥与开关。输出结构随系统提示传入，预算按实际请求体预留。JSON 模式只约束格式，草稿和报告分别执行本地内容校验。
+`AiProviderClient` 供草稿、报告、复核和作业评分共用。能力判断和发送前都会检查授权的目标地址、模型、服务端密钥与开关。输出结构随系统提示传入，预算按实际请求体预留。JSON 模式只约束格式，草稿和报告分别执行本地内容校验。
 
-`AiCapabilityController` 和 `AiRubricController` 负责读取能力、生成与调整。草稿服务限定 JSON 字段、纯文本、分类和指标数量、分档及目标总分。模型只接收当前输入，不能写入标准。`AiGenerationService` 通过独立的 `AiRunLedger` 短事务登记请求，按键去重，竞争预算和结算。入口提取当前用户 ID，在无排队的专用线程池同步等待生成结果。任务自行核对已提交的角色和开关，外呼使用有界的 `AiProviderClient`，脱离数据库事务。等待数据库连接与每条账本 SQL 均受请求截止时间限制。只有收到完整候选正文且校验失败时才允许修复一次，两个调用共享截止时间。用量结算与内容能否交付分开判断。进程中断后运行记录按两分钟租期收尾，结果不明的调用仍占预算。
+`AiCapabilityController` 和 `AiRubricController` 负责读取能力、生成与调整。草稿服务限定 JSON 字段、纯文本、分类和指标数量、分档及目标总分。模型只接收当前输入，不能写入标准。`AiGenerationService` 通过独立的 `AiRunLedger` 短事务登记请求，按键去重，竞争预算和结算。入口提取当前用户 ID。前端优先使用异步接口，`AiRubricTasks` 在本机内存短暂保存结果，仅发起人可轮询。旧同步入口仍可用。任务自行核对已提交的角色和开关，外呼使用有界的 `AiProviderClient`，脱离数据库事务。等待数据库连接与每条账本 SQL 均受请求截止时间限制。草稿与作业评分首次至多输出 4096 token。若用量可信且发生截断，可在原截止时间内扩大到该业务上限。扩容与无效正文修复共享一次额外调用机会。用量结算与内容能否交付分开判断。进程中断后运行记录按两分钟租期收尾，结果不明的调用仍占预算。
+
+草稿生成与调整失败时，`AiGenerationService` 将[诊断码](docs/operations/observability.md#rubric-audit)写入 `ai_generation_run.error_code`。诊断码只取本地定义的值或上游 HTTP 状态码。用量可信的截断未能恢复时返回 422 和 `AI_OUTPUT_TRUNCATED`。不保存上游响应正文、错误消息或推理内容。
 
 标准创建和更新在事务内先校验目标树。更新按标准、分类、指标锁定读取，保留未提交的原分档，成功提交后才失效详情、列表和概览缓存。历史评分明细的外键保护仍然生效。接口见 [API 契约](docs/api/README.md)，配置见 [部署说明](deploy/README.md)。
 
 ### 作业 AI 评分参考
 
-`SubmissionGradeJobs` 只在提交提交后登记任务，按提交内容摘要（项目、提交次数、说明、文件路径/哈希/大小/原名、答辩材料）去重；`SubmissionGradeWorker` 以租约领取并执行，`SubmissionContentExtractor` 从只读上传目录提取文本，`AiSubmissionGrader` 将提取内容作为不可信数据调用 DeepSeek。模型输出经严格 JSON 解析、指标完整性/范围/精度校验后由服务端汇总总分，非法时最多修复一次。`SubmissionGradeLeases` 在领取、外呼前后和发布前核对权限、当前提交版本、租约版本与用量；发布只写 `scorer_type='ai', is_final=0` 的参考分。教师确认接口在服务层复验项目归属，最终分只由教师确认写入 `submission_record`，学生接口只返回最终成绩。失败保留错误码供工作台解释，教师仍可人工评分。配置、预算、支持格式与停用流程见 [AI 部署说明](deploy/README.md#ai-评分辅助)。
+作业评分按任务登记、材料选取、评分校验和教师确认四步执行。目标是让大项目包里的报告和业务源码有机会共同进入评分依据，避免按压缩顺序拼接导致预算被仓库模板和构建配置占满。流程不执行学生代码，不递归解包，也不跨作业检索。
+
+1. 提交事务完成后，`SubmissionGradeJobs` 按提交内容摘要（项目、提交次数、说明、文件路径、哈希、大小、原名和答辩材料）去重登记任务。`SubmissionGradeWorker` 领取租约后，向 `SubmissionContentExtractor` 传入本次评分标准，校验只读上传目录下的材料。
+2. `SubmissionArchive` 先检查 ZIP 目录规模，按材料类别和代码扩展名轮流读取，过滤依赖、构建产物、常见配置、身份与自评信息。`SubmissionEvidence` 在本地将文本分为最多 480 字符的片段，按各项指标的中文双字词、英文与驼峰词命中数轮流选取。报告、源码、说明按 2∶2∶1 轮转，无候选的类别让出空间。相同片段去重，保留文件及片段序号。
+3. `AiSubmissionGrader` 将节选作为不可信数据交给模型。ZIP 评分要求逐项标注已提供的来源或说明材料不足。服务端检查引用编号、JSON 结构、指标完整性、范围和精度，汇总总分并在判断说明前附上读取概况。完整但无效且用量已知的输出最多修复一次。
+4. `SubmissionGradeLeases` 在领取、外呼前后和发布前核对权限、提交版本、租约版本和用量。发布只写 `scorer_type='ai', is_final=0` 的参考分。教师确认时复验项目归属，最终分由教师写入 `submission_record`，学生接口只返回最终成绩。失败保留错误码，教师仍可人工评分。配置、读取限额、升级和回退见 [AI 部署说明](deploy/README.md#作业-ai-评分参考)。
+
+#### 作业材料处理方案与取舍
+
+在单次提交的有限文本内检索即可复用当前客户端、账本和队列。自主 Agent 会增加模型调用次数与授权边界，本方案保留固定的调用次数上限。后续可根据教师复核时发现的漏选材料评估是否引入语义检索。
+
+| 现成能力 | 本轮取舍 |
+| --- | --- |
+| [JDK ZipFile](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/zip/ZipFile.html)、[POI XWPF](https://poi.apache.org/apidocs/4.1/org/apache/poi/xwpf/usermodel/XWPFDocument.html)、PDFBox | 直接使用现有依赖，先看目录，再按需读流。Word 按正文次序读段落和表格。 |
+| [Repomix](https://repomix.com/guide/configuration) | 借鉴源文件筛选与降噪。筛选规则由服务端控制，不启动 Node 或采用 ZIP 内的配置。 |
+| [LangChain4j](https://docs.langchain4j.dev/tutorials/rag/) 与 [Spring AI](https://docs.spring.io/spring-ai/reference/rag/index.html) | 复用分块、检索、重排、合并的流程设计。单次提交的语料规模有界，直接复用现有模型客户端、用量账本和 JSON 校验。 |
+| [Lucene BM25](https://lucene.apache.org/core/9_12_1/core/org/apache/lucene/search/similarities/BM25Similarity.html) | 作为相关性排序的参考。先用内存关键词检索，后续用教师标注意见衡量召回，再决定是否需要独立索引。 |
+
+#### 材料覆盖验收
+
+`SubmissionArchiveTest` 用 940 个文件的合成作业验证第 939 个文件的 Word 正文、表格与业务源码可同时选入。`SubmissionEvidenceTest` 验证长报告后段召回、跨语言片段轮转和去重。`AiSubmissionGradingIntegrationTest` 检查模型请求、未知编号拒收、教师可见的覆盖信息以及确认前学生不可见。
+
+按提供的 6 个课程目标和 13 个指标构造评分标准，以升级前的 20,000 字符总上限单独检查项目 ZIP。从 940 个文件中提取 217 个，筛除 105 个，因读取上限跳过 613 个，无可用文本 5 个，解析失败 0 个。选入 14 个文件的 26 个片段，含 2 份报告类材料、4 份说明和 8 份源码。第 939 个文件的 Word 报告包含首段与后段命中，源码涵盖 Java、Vue、JavaScript 和 SQL。提交给评分器的项目正文及片段编号合计 12,000 字符。
+
+抽检只构造请求，未外发真实作业，未计入真实答辩材料。片段中可找到团队协作、安全与接口等内容。对照 Word 正文及表格，“知识产权”只出现在最后的自评表中，已排除。正文虽有“总结”字样，所选片段未包含这个词。评分标准、文件内容或排列变化会影响命中结果，不能据此断定报告未讨论某项要求。
 
 ### 互评截止后复核
 

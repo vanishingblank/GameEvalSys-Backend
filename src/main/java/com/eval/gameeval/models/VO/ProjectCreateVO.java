@@ -51,6 +51,8 @@ public class ProjectCreateVO implements Serializable {
 
     private String submissionFileTypes;
     private String submissionPptTypes;
+    @Schema(description = "答辩材料提交方式", allowableValues = {"REQUIRED", "OPTIONAL", "DISABLED"})
+    private String submissionPptMode;
     private Long submissionMaxSize;
     private Long submissionPptMaxSize;
     private Boolean submissionRequired;

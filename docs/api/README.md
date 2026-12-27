@@ -122,8 +122,9 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-openapi TEST_DB=gameeval_w3_openapi
 以下为后端路径。浏览器经代理加 `/api/v1`。请求和响应使用 UTF-8 JSON，响应沿用 `ResponseVO` 与 `X-Request-Id`。
 
 - `GET /ai/capabilities` 供已登录用户发现能力。只有管理员角色且后端配置完整时 `data.rubricDraft` 才为 true。按当前用户动态判断，配额余量以实际请求为准。
-- `POST /ai/scoring-standards/drafts` 接收 20–2000 字的 brief、1–100 的整数 totalScore（默认 100）和 includeRubricLevels（默认 true）。`POST /ai/scoring-standards/drafts/revise` 将 brief 换成完整 draft 和 2–300 字 instruction。上限为 1 MiB，每个明确操作提供独立的 `Idempotency-Key`，仅允许 1–96 个英文字母、数字、点、下划线、冒号和连字符。网络重放保留原键。
-- 返回 `data.generationId` 字符串、`data.draft` 和 `data.validation`。草稿无持久化标准 ID。该键已登记时，即使请求结果丢失，也只返回 HTTP 200、code 409、retryable=false。需要使用者确认新的生成动作。HTTP 400 是输入校验失败，422 表示一次修复后仍无效，429 表示额度或频率超限，503 表示 AI_UNAVAILABLE 或 AI_TIMEOUT。错误详情见 data.errorCode。供应商响应缺失候选、被截断或携带错误时返回 503，不发起修复。
+- `POST /ai/scoring-standards/drafts` 接收至少 20 字、最多 `data.rubricBriefMaxChars` 字的 brief（最大 8000，旧服务未返回该字段时按 2000 处理）、1–100 的整数 totalScore（默认 100）和 includeRubricLevels（默认 true）。`POST /ai/scoring-standards/drafts/revise` 将 brief 换成完整 draft 和 2–300 字 instruction。上限为 1 MiB，每个明确操作提供独立的 `Idempotency-Key`，仅允许 1–96 个英文字母、数字、点、下划线、冒号和连字符。网络重放保留原键。
+- 当能力响应 `data.rubricAsync=true` 时，优先向上述路径追加 `/async` 发起生成或修订。请求体与键规则相同。返回 `data.taskId` 字符串和 `data.status=PENDING`。发起人使用 `GET /ai/scoring-standards/drafts/tasks/{taskId}` 查询，`READY` 时 `data.result` 为同步结果。失败返回对应错误。任务不存在、非本人或 3 分钟已过均为业务码 404。任务保存在单实例内存，停止轮询不会撤回外呼。
+- 同步接口返回 `data.generationId` 字符串、`data.draft` 和 `data.validation`。草稿无持久化标准 ID。该键已登记时，即使请求结果丢失，也只返回 HTTP 200、code 409、retryable=false。需要使用者确认新的生成动作。HTTP 400 是输入校验失败，422 表示生成内容无效或输出被截断，429 表示额度或频率超限，503 表示 AI_UNAVAILABLE 或 AI_TIMEOUT。错误详情见 data.errorCode。用量可信的截断若有剩余额度和时间，可在输出上限内扩大一次后重新生成，和校验修复共用一次机会。仍截断时为 422、AI_OUTPUT_TRUNCATED。缺失候选、用量不明的截断或上游错误返回 503，不补发。
 - 只有显式保存才向 `/scoring-standards` 发送标准。指标 rubricLevels 省略或 null 在新建时表示无分档，在编辑时保留原值。传 [] 清空，传 2–5 档替换。整数端点升序连续，按下一档下界划分小数，最高档含满分。保留旧档与新分值不兼容时拒绝整单。目标总分只约束生成与调整。
 - 标准详情、列表及新建结果的标准、分类、指标和分类引用 ID 序列化为十进制字符串。项目创建、列表和详情中的 `standardId` 也采用十进制字符串。创建与更新请求兼容旧数字 ID 和十进制字符串。仅修改项目名称时省略 `standardId`，保留原绑定。客户端不得用 Number 转换 64 位 ID。
 
@@ -152,3 +153,15 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-openapi TEST_DB=gameeval_w3_openapi
 | POST `/{groupId}` | 请求体 `{"version":"当前查询返回的版本"}`，附 `Idempotency-Key`（1–96 个 ASCII 字母、数字或 `._:-`）。返回组级依据 `points[{key,text}]`、限制、版本、样本数与截至时间 |
 
 会话无效或角色不足由安全层返回 401/403。未关联的小组或普通项目详情为业务码 404。截止前、少于三位有权限的评分人交分、版本变化、重复或并发请求返回业务码 409。收到 409 后先重新查询，禁止自动重放。无效模型输出为 422，限流或超额为 429，能力关闭或服务异常为 503。结果仅同步返回一次，无历史查询或改分接口。显示前和查看期间用 GET 复查版本，身份、版本或资格变化后丢弃结果。
+
+## 项目答辩材料
+
+- 创建或更新项目时，`submissionPptMode` 可选 `REQUIRED`（必交）、`OPTIONAL`（选交）、`DISABLED`（不收取）。创建时缺省必交，更新省略时保留原值。它与整份作业的 `submissionRequired` 独立。学生通过 `GET /submissions/my/projects` 获取当前要求，项目 ID 使用十进制字符串。
+- `POST /submissions` 始终要求项目文件和有效回执。提交答辩材料须同时提供 `pptReceipt`、`pptPath`、`pptHash`、`pptSize`、`pptOriginalName`，以签名回执为准。选交时可整组省略，不收取时必须省略。重交以本次为准，未附答辩材料会清除原引用。
+- 旧 `POST /submissions/callback` 只接受必交模式下已有完整记录的同文件通知，不能替换附件。选交和不收取模式请使用正式提交接口。
+
+## 教师审阅与作业下载
+
+- `GET /submissions/grading-list` 在教师有权查看的当页记录上附加 `aiSummary`，含任务状态、短评、总分、满分、置信度和失败码。无任务或版本不符时省略，学生提交历史不返回摘要。
+- `GET /submissions/{id}/ai-score` 的 `dimensionScores` 按标准排序。每项附带 `categoryId`、`categoryName`、`categoryDescription`、`description` 和 `rubricLevels`。新评分保留当时标准，旧评分按指标 ID 补充可查的现行元数据。提交和评分相关 ID 使用十进制字符串。
+- `GET /submissions/{submissionId}/files/{fileType}` 需要登录。类型为 `project` 或 `ppt`。成功时以附件形式返回原始文件流，普通用户限本人，评审限授权项目。文件不可用或无权访问返回 HTTP 404。客户端不得直接导航到上传目录。

@@ -28,7 +28,7 @@ public class AiProperties {
     private boolean submissionEnabled;
     private boolean submissionWorkerEnabled = true;
     private long submissionDailyTokens;
-    private int submissionLeaseSeconds = 60;
+    private int submissionLeaseSeconds = 150;
     private int submissionQueueLimit = 100;
     private int submissionWorkers = 2;
     private String submissionUploadDir = "./uploads";
@@ -47,39 +47,66 @@ public class AiProperties {
     private String allowedModels = "";
     private long dailyTokens;
     private int requestsPerMinute;
-    private int maxOutputTokens = 4096;
-    private int timeoutSeconds = 25;
+    // The original pair now applies to rubric generation and revision.
+    private int maxOutputTokens = 8192;
+    private int timeoutSeconds = 90;
+    private int reviewMaxOutputTokens = 256;
+    private int reviewTimeoutSeconds = 30;
+    private int reportMaxOutputTokens = 512;
+    private Integer reportTimeoutSeconds;
+    private int submissionMaxOutputTokens = 8192;
+    private Integer submissionTimeoutSeconds;
+    private int rubricBriefMaxChars = 8000;
+    private int submissionMaterialMaxChars = 32000;
 
     @Bean
     public InstantSource aiTimeSource() {
         return InstantSource.system();
     }
 
+    // 仅指定旧短租约时保留旧版的 25 秒默认超时。显式超时仍须通过租约校验。
+    public Integer getSubmissionTimeoutSeconds() {
+        if (submissionTimeoutSeconds != null) return submissionTimeoutSeconds;
+        return submissionLeaseSeconds < 120 + 5 ? 25 : 120;
+    }
+
+    public Integer getReportTimeoutSeconds() {
+        if (reportTimeoutSeconds != null) return reportTimeoutSeconds;
+        return reportLeaseSeconds < 30 + 5 ? 25 : 30;
+    }
+
     public boolean available() {
-        return rubricEnabled && dailyTokens > 0 && configured();
+        return rubricEnabled && dailyTokens > 0 && configured(maxOutputTokens, timeoutSeconds, 100)
+                && rubricBriefMaxChars >= 20 && rubricBriefMaxChars <= 8000;
     }
 
     public boolean reviewAvailable() {
-        return reviewEnabled && reviewDailyTokens > 0 && configured();
+        return reviewEnabled && reviewDailyTokens > 0
+                && configured(reviewMaxOutputTokens, reviewTimeoutSeconds, 30);
     }
 
     public boolean submissionAvailable() {
-        return submissionEnabled && submissionDailyTokens > 0 && configured()
-                && submissionLeaseSeconds >= timeoutSeconds + 5 && submissionLeaseSeconds <= 600
+        int timeout = getSubmissionTimeoutSeconds();
+        return submissionEnabled && submissionDailyTokens > 0
+                && configured(submissionMaxOutputTokens, timeout, 300)
+                && submissionMaterialMaxChars >= 2000 && submissionMaterialMaxChars <= 64000
+                && submissionLeaseSeconds >= timeout + 5 && submissionLeaseSeconds <= 600
                 && submissionQueueLimit > 0 && submissionQueueLimit <= 10000
                 && submissionWorkers > 0 && submissionWorkers <= 16;
     }
 
     public boolean reportAvailable() {
-        return reportEnabled && reportDailyTokens > 0 && configured()
-                && reportLeaseSeconds >= timeoutSeconds + 5 && reportLeaseSeconds <= 600
+        int timeout = getReportTimeoutSeconds();
+        return reportEnabled && reportDailyTokens > 0
+                && configured(reportMaxOutputTokens, timeout, 300)
+                && reportLeaseSeconds >= timeout + 5 && reportLeaseSeconds <= 600
                 && reportQueueLimit > 0 && reportQueueLimit <= 10000
                 && reportWorkers > 0 && reportWorkers <= 16;
     }
 
-    private boolean configured() {
+    private boolean configured(int maxTokens, int timeout, int maxTimeout) {
         return enabled && requestsPerMinute > 0
-                && maxOutputTokens >= 1 && maxOutputTokens <= 32768 && timeoutSeconds >= 1 && timeoutSeconds <= 25
+                && maxTokens >= 1 && maxTokens <= 32768 && timeout >= 1 && timeout <= maxTimeout
                 && "deepseek".equals(provider) && modelAllowed()
                 && apiKey != null && apiKey.matches("[!-~]+") && chatEndpoint() != null;
     }

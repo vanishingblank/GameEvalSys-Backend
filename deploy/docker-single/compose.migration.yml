@@ -1,0 +1,20 @@
+# 配合 docker-compose.yml 和 compose.rustfs.yml 运行独立工具，不启动 Spring 服务。
+services:
+  migration:
+    profiles: [migration]
+    image: ${MIGRATION_IMAGE:-gameeval-backend:latest}
+    entrypoint:
+      - java
+      - -Dloader.main=com.eval.gameeval.service.submission.LegacyMigration
+      - -cp
+      - /app/app.jar
+      - org.springframework.boot.loader.launch.PropertiesLauncher
+    command: [inventory]
+    env_file:
+      - "${STORE_DIR:?Missing STORE_DIR}/reader.env"
+      - "${STORE_DIR:?Missing STORE_DIR}/migration-db.env"
+    environment:
+      AI_SUBMISSION_UPLOAD_DIR: /uploads
+      MIGRATION_AFTER_ID: "${MIGRATION_AFTER_ID:-0}"
+      MIGRATION_THROUGH_ID: "${MIGRATION_THROUGH_ID:-9223372036854775807}"
+    networks: [gameeval-net, storage]

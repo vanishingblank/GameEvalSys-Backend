@@ -60,7 +60,7 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
         r.add("app.ai.endpoint", () -> "http://127.0.0.1:1/chat/completions");
         r.add("app.ai.api-key", () -> "synthetic");
         r.add("app.ai.model", () -> "deepseek-flash");
-        r.add("app.ai.max-output-tokens", () -> 100);
+        r.add("app.ai.report-max-output-tokens", () -> 100);
         r.add("app.ai.requests-per-minute", () -> 100);
         r.add("app.ai.report-daily-tokens", () -> 10000000);
     }
@@ -86,6 +86,7 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
     private volatile int providerStatus = 200;
     private volatile int promptTokens = 120;
     private volatile int completionTokens = 30;
+    private volatile boolean changeLimitInFlight;
     private HttpServer upstream;
 
     @BeforeEach
@@ -94,6 +95,7 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
         upstream.createContext("/", exchange -> {
             try (exchange) {
                 requests.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                if (changeLimitInFlight) settings.setReportMaxOutputTokens(10);
                 if (providerStatus != 200) {
                     exchange.sendResponseHeaders(providerStatus, -1);
                     return;
@@ -148,6 +150,28 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
     }
 
     @Test
+    void reportSettlesAgainstTheLimitSentBeforeAnAdminChange() throws Exception {
+        int original = settings.getReportMaxOutputTokens();
+        try {
+            String admin = bearer(login(ADMIN).token());
+            long before = dailyTokens();
+            String id = submit(PATH, "change-limit-in-flight", admin);
+            changeLimitInFlight = true;
+            assertThat(worker.runNext()).isTrue();
+            assertThat(requests).hasSize(1);
+            assertThat(objectMapper.readTree(requests.get(0)).path("max_tokens").asInt()).isEqualTo(original);
+            assertThat(settings.getReportMaxOutputTokens()).isEqualTo(10);
+            assertThat(dailyTokens() - before).isEqualTo(promptTokens + completionTokens);
+            assertThat(db.queryForObject("""
+                    SELECT c.status FROM ai_generation_call c JOIN ai_generation_run r ON r.id=c.run_id
+                    WHERE r.feature='REPORT' AND r.report_id=?
+                    """, String.class, id)).isEqualTo("SETTLED");
+        } finally {
+            settings.setReportMaxOutputTokens(original);
+        }
+    }
+
+    @Test
     void reportHistoryAndDownloadsRemainProjectBoundAndImmutable() throws Exception {
         String admin = bearer(login(SUPER_ADMIN).token());
         String id = submit(PATH, "first", admin);
@@ -174,6 +198,7 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
                   AND schema_version='statistics_report_v1'
                 """, Integer.class, id)).isOne();
         var sent = objectMapper.readTree(requests.get(0));
+        assertThat(sent.path("max_tokens").intValue()).isEqualTo(100);
         assertThat(sent.at("/response_format/type").asText()).isEqualTo("json_object");
         assertThat(sent.at("/messages/0/content").asText()).contains("JSON", "statistics_report_v1");
         assertThat(sent.at("/thinking/type").asText()).isEqualTo("disabled");

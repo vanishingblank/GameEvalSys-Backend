@@ -55,7 +55,7 @@ class ReportMeter {
 
     private record Reservation(long tokens, LocalDateTime started) {}
 
-    void settle(Lease lease, int attempt, Long input, Long output, boolean unsent) {
+    void settle(Lease lease, int attempt, Long input, Long output, boolean unsent, int outputLimit) {
         var calls = db.query("""
                 SELECT reserved_tokens,started_at FROM ai_generation_call
                 WHERE run_id=? AND batch_no=0 AND attempt=? AND status='RESERVED' FOR UPDATE
@@ -65,7 +65,6 @@ class ReportMeter {
         Reservation call = calls.get(0);
         // The reservation covers separate input and output ceilings. Check both before
         // adding untrusted counts, including values near Long.MAX_VALUE.
-        int outputLimit = settings.getMaxOutputTokens();
         boolean known = !unsent && input != null && input > 0 && input <= call.tokens() - outputLimit
                 && output != null && output > 0 && output <= outputLimit;
         db.update("""

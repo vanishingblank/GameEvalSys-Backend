@@ -3,6 +3,8 @@ package com.eval.gameeval.models.DTO.Project;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import jakarta.validation.constraints.*;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
@@ -70,6 +72,11 @@ public class ProjectCreateDTO implements Serializable {
 
     @Size(max = 255, message = "答辩文件类型配置长度不能超过255")
     private String submissionPptTypes = "ppt,pptx,pdf";
+
+    @JsonSetter(nulls = Nulls.FAIL)
+    @Pattern(regexp = "^(REQUIRED|OPTIONAL|DISABLED)$", message = "答辩材料提交方式无效")
+    @Schema(description = "答辩材料提交方式", allowableValues = {"REQUIRED", "OPTIONAL", "DISABLED"}, defaultValue = "REQUIRED")
+    private String submissionPptMode = "REQUIRED";
 
     @Min(value = 1, message = "项目文件大小限制必须大于0")
     private Long submissionMaxSize = 524288000L;
