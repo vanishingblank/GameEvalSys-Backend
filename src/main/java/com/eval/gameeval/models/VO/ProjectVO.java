@@ -51,6 +51,9 @@ public class ProjectVO implements Serializable {
 
     private String submissionFileTypes;
     private String submissionPptTypes;
+    // 兼容升级前写入 Redis 的项目详情和列表。
+    @Schema(description = "答辩材料提交方式", allowableValues = {"REQUIRED", "OPTIONAL", "DISABLED"})
+    private String submissionPptMode = "REQUIRED";
     private Long submissionMaxSize;
     private Long submissionPptMaxSize;
     private Boolean submissionRequired;

@@ -385,6 +385,7 @@ public class SubmissionServiceImpl implements ISubmissionService {
                 .setSubmissionStartDate(startDate)
                 .setSubmissionEndDate(endDate)
                 .setSubmissionFileTypes(hasText(project.getSubmissionFileTypes()) ? project.getSubmissionFileTypes() : DEFAULT_PROJECT_FILE_TYPES)
+                .setSubmissionPptMode(project.getSubmissionPptMode())
                 .setSubmissionPptTypes(hasText(project.getSubmissionPptTypes()) ? project.getSubmissionPptTypes() : DEFAULT_PPT_FILE_TYPES)
                 .setSubmissionMaxSize(project.getSubmissionMaxSize() != null ? project.getSubmissionMaxSize() : DEFAULT_PROJECT_FILE_MAX_SIZE)
                 .setSubmissionPptMaxSize(project.getSubmissionPptMaxSize() != null ? project.getSubmissionPptMaxSize() : DEFAULT_PPT_FILE_MAX_SIZE)

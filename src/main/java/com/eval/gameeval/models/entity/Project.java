@@ -31,6 +31,7 @@ public class Project implements Serializable {
     private LocalDateTime submissionEndDate;
     private String submissionFileTypes;
     private String submissionPptTypes;
+    private String submissionPptMode = "REQUIRED";
     private Long submissionMaxSize;
     private Long submissionPptMaxSize;
     private Boolean submissionRequired;
