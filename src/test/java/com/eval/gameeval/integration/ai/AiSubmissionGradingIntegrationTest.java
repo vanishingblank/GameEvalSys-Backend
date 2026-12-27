@@ -246,6 +246,86 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
     }
 
     @Test
+    void gradingListPublishesOnlyTheCurrentSummaryToTeachers() throws Exception {
+        String student = login(NORMAL).token();
+        String teacher = login(SCORER).token();
+        assertThat(readJson(submit(student, "pdf", "第一版", "docx")).path("code").asInt()).isEqualTo(200);
+        String path = "/submissions/grading-list?projectId=9001&keyword=report.pdf";
+        assertThat(readJson(performGet(path, teacher)).at("/data/list/0/aiSummary/status").asText()).isEqualTo("QUEUED");
+        assertThat(worker.runNext()).isTrue();
+        var list = readJson(performGet(path, teacher)).at("/data/list");
+        assertThat(list).hasSize(1);
+        var row = list.get(0);
+        assertThat(row.path("id").textValue()).isEqualTo("9001");
+        var summary = row.path("aiSummary");
+        assertThat(summary.path("status").asText()).isEqualTo("READY");
+        assertThat(summary.path("totalScore").doubleValue()).isEqualTo(88.5);
+        assertThat(summary.path("maxScore").doubleValue()).isEqualTo(100);
+        assertThat(summary.path("comment").asText()).isEqualTo("整体完成度较好");
+        assertThat(summary.path("aiConfidence").doubleValue()).isEqualTo(0.9);
+        assertThat(summary.has("dimensionScores")).isFalse();
+        assertThat(summary.has("aiReasoning")).isFalse();
+        assertThat(readJson(performGet("/submissions/my?projectId=9001", student)).path("data")
+                .hasNonNull("aiSummary")).isFalse();
+
+        // 停用 AI 后重交，不会登记新任务，旧任务的内容版本必须失效。
+        db.update("UPDATE project SET enable_ai_scoring=0 WHERE id=9001");
+        assertThat(readJson(submit(student, "pdf", "第二版", "docx")).path("code").asInt()).isEqualTo(200);
+        assertThat(readJson(performGet(path, teacher)).at("/data/list/0").hasNonNull("aiSummary")).isFalse();
+    }
+
+    @Test
+    void aiDetailsKeepSortedRubricSnapshotsAndResolveLegacyDimensionsById() throws Exception {
+        String teacher = login(ADMIN).token();
+        String student = login(NORMAL).token();
+        String path = "/submissions/9001/ai-score";
+        try {
+            db.update("""
+                    INSERT INTO scoring_indicator_category(id,standard_id,name,description,sort)
+                    VALUES (9901,9001,'实训报告','报告中的技术分析',-1)
+                    """);
+            db.update("""
+                    INSERT INTO scoring_indicator(id,standard_id,category_id,name,description,min_score,max_score,sort,rubric_levels)
+                    VALUES (9901,9001,9901,'完成度','阐述方法与依据',0,5,0,
+                        '[{"label":"达标","minScore":0,"maxScore":5,"description":"分析完整"}]')
+                    """);
+            answer = ANSWER.replace("}],", "}," + """
+                    {"indicatorId":"9901","score":4,"comment":"报告较完整","evidence":"有任务流程说明"}],
+                    """);
+            assertThat(readJson(submit(student, "pdf", "材料", "docx")).path("code").asInt()).isEqualTo(200);
+            assertThat(worker.runNext()).isTrue();
+            db.update("UPDATE scoring_indicator_category SET name='报告新标题' WHERE id=9901");
+            var dimensions = readJson(performGet(path, teacher)).at("/data/dimensionScores");
+            assertThat(dimensions).hasSize(2);
+            var report = dimensions.get(0);
+            assertThat(report.path("dimensionId").textValue()).isEqualTo("9901");
+            assertThat(report.path("categoryId").textValue()).isEqualTo("9901");
+            assertThat(report.path("categoryName").asText()).isEqualTo("实训报告");
+            assertThat(report.path("categoryDescription").asText()).isEqualTo("报告中的技术分析");
+            assertThat(report.path("description").asText()).isEqualTo("阐述方法与依据");
+            assertThat(report.at("/rubricLevels/0/description").asText()).isEqualTo("分析完整");
+            assertThat(dimensions.at("/1/categoryName").asText()).isEqualTo("功能实现");
+            assertThat(dimensions.at("/1/score").doubleValue()).isEqualTo(88.5);
+
+            // 模拟迁移前的真实存量格式，只保留当时已经存在的指标字段。
+            var old = objectMapper.readTree(db.queryForObject(
+                    "SELECT result_json FROM ai_submission_grade WHERE submission_id=9001", String.class));
+            for (JsonNode part : old.path("dimensionScores")) {
+                ((com.fasterxml.jackson.databind.node.ObjectNode) part).retain(
+                        "indicatorId", "indicatorName", "score", "minScore", "maxScore", "comment", "evidence");
+            }
+            db.update("UPDATE ai_submission_grade SET result_json=? WHERE submission_id=9001", old.toString());
+            var legacy = readJson(performGet(path, teacher)).at("/data/dimensionScores");
+            assertThat(legacy.at("/0/categoryName").asText()).isEqualTo("报告新标题");
+            assertThat(legacy.at("/0/score").doubleValue()).isEqualTo(4);
+            assertThat(legacy.at("/1/categoryId").textValue()).isEqualTo("9001");
+        } finally {
+            db.update("DELETE FROM scoring_indicator WHERE id=9901 AND standard_id=9001");
+            db.update("DELETE FROM scoring_indicator_category WHERE id=9901 AND standard_id=9001");
+        }
+    }
+
+    @Test
     void zipReferencesAndCoverageReachOnlyTheTeacherAsAnUnconfirmedScore() throws Exception {
         String student = login(NORMAL).token();
         answer = ANSWER.replace("报告中", "【P1-1】报告中");

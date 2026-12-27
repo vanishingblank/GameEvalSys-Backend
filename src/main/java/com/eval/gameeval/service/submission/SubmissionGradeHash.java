@@ -1,6 +1,6 @@
 package com.eval.gameeval.service.submission;
 
-import com.eval.gameeval.models.entity.SubmissionRecord;
+import com.eval.gameeval.models.SubmissionInput;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -12,7 +12,7 @@ public final class SubmissionGradeHash {
     private SubmissionGradeHash() {
     }
 
-    public static String of(SubmissionRecord record) {
+    public static String of(SubmissionInput record) {
         StringBuilder value = new StringBuilder();
         field(value, record.getProjectId());
         field(value, record.getSubmitCount());

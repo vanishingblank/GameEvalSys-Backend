@@ -1,8 +1,10 @@
 package com.eval.gameeval.models.VO;
 
+import com.eval.gameeval.models.DTO.Scoring.RubricLevel;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -18,11 +20,17 @@ public class SubmissionScoreVO implements Serializable {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    @JsonSerialize(using = ToStringSerializer.class)
+    @Schema(type = "string", pattern = "^[1-9][0-9]*$")
     private Long id;
+    @JsonSerialize(using = ToStringSerializer.class)
+    @Schema(type = "string", pattern = "^[1-9][0-9]*$")
     private Long submissionId;
     /** 提交状态或 AI 任务状态（QUEUED/GENERATING/READY/FAILED），由具体接口语义决定。 */
     private String status;
     private String scorerType;
+    @JsonSerialize(using = ToStringSerializer.class)
+    @Schema(type = "string", pattern = "^[1-9][0-9]*$")
     private Long scorerId;
     private BigDecimal totalScore;
     private BigDecimal maxScore;
@@ -45,8 +53,14 @@ public class SubmissionScoreVO implements Serializable {
         private static final long serialVersionUID = 1L;
 
         @JsonSerialize(using = ToStringSerializer.class)
+        @Schema(type = "string", pattern = "^[1-9][0-9]*$")
         private Long dimensionId;
         private String dimensionName;
+        private String categoryId;
+        private String categoryName;
+        private String categoryDescription;
+        private String description;
+        private List<RubricLevel> rubricLevels;
         private BigDecimal score;
         private BigDecimal maxScore;
         private BigDecimal minScore;
