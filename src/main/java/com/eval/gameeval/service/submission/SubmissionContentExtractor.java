@@ -69,8 +69,6 @@ import java.util.Set;
 public class SubmissionContentExtractor {
     static final long MAX_DIRECT_FILE_BYTES = 100L * 1024 * 1024;
     static final int MAX_TEXT_FILE_BYTES = 2 * 1024 * 1024;
-    static final int MAX_PER_FILE_CHARS = 12_000;
-    static final int MAX_TOTAL_CHARS = 20_000;
     private static final int MAX_PDF_PAGES = 100;
     static final String PDF_PAGE_WARNING = "PDF 仅读前" + MAX_PDF_PAGES + "页";
     private static final Set<String> TEXT_EXTENSIONS = Set.of(
@@ -85,6 +83,12 @@ public class SubmissionContentExtractor {
     record Parsed(String text, boolean pageLimited) {}
 
     private static final class Materials {
+        final int budget;
+
+        Materials(int budget) {
+            this.budget = budget;
+        }
+
         final StringBuilder text = new StringBuilder();
         final List<String> limitations = new ArrayList<>();
         final Set<String> ids = new LinkedHashSet<>();
@@ -98,7 +102,7 @@ public class SubmissionContentExtractor {
     }
 
     public Extracted extract(SubmissionRecord record, SubmissionRubric rubric) {
-        Materials materials = new Materials();
+        Materials materials = new Materials(settings.getSubmissionMaterialMaxChars());
         appendFile(materials, rubric, "项目文件", "P", record.getFilePath(),
                 record.getFileHash(), record.getFileSize(), record.getFileOriginalName());
         appendFile(materials, rubric, "答辩文件", "D", record.getPptPath(),
@@ -130,7 +134,7 @@ public class SubmissionContentExtractor {
         boolean archive = "zip".equals(ext);
         materials.archivePresent |= archive;
         String header = (materials.text.isEmpty() ? "" : "\n\n") + "【" + label + "】\n";
-        int room = Math.min(MAX_PER_FILE_CHARS, MAX_TOTAL_CHARS - materials.text.length() - header.length());
+        int room = Math.min(materials.budget * 3 / 5, materials.budget - materials.text.length() - header.length());
         if (!archive && !supported(ext)) {
             missing(materials, label + (ext.isEmpty() ? "格式无法识别" : "格式 ." + ext + " 不支持读取"), false);
             return;

@@ -90,6 +90,8 @@ class SubmissionArchiveTest {
         try (var zip = archive()) {
             for (int i = 0; i < 300; i++) entry(zip, "src/Task" + i + ".java", ("class Task" + i + " {}\n").repeat(100));
         }
+        assertThat(extract(2000).text()).hasSizeLessThanOrEqualTo(2000).contains("答辩演示");
+        assertThat(extract(32000).text()).hasSizeBetween(28000, 32000).contains("答辩演示");
         var extracted = extract();
         assertThat(extracted.text()).hasSizeLessThanOrEqualTo(20000).contains("答辩演示");
         assertThat(extracted.coverage()).contains("提取250个", "限制50个");
@@ -215,8 +217,13 @@ class SubmissionArchiveTest {
     }
 
     private SubmissionContentExtractor.Extracted extract() throws Exception {
+        return extract(20000);
+    }
+
+    private SubmissionContentExtractor.Extracted extract(int limit) throws Exception {
         AiProperties settings = new AiProperties();
         settings.setSubmissionUploadDir(root.toString());
+        settings.setSubmissionMaterialMaxChars(limit);
         var project = root.resolve("work.zip");
         var defense = Files.writeString(root.resolve("talk.txt"), "答辩演示".repeat(3500));
         return new SubmissionContentExtractor(settings).extract(new SubmissionRecord()
