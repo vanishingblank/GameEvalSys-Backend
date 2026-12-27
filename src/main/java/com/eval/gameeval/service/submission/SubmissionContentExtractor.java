@@ -42,15 +42,10 @@ import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -142,8 +137,8 @@ public class SubmissionContentExtractor {
                 || storedSize == null || storedSize <= 0) {
             throw new SubmissionSourceException("AI_SOURCE_UNAVAILABLE", label + "信息不完整，无法读取评分内容");
         }
-        Path file = resolveInside(storageRoot(), storedPath);
-        verify(file, storedHash, storedSize, label);
+        Path file = SubmissionStorage.verifiedPath(
+                settings.getSubmissionUploadDir(), storedPath, storedHash, storedSize, label);
         String ext = extension(originalName, storedPath);
         boolean archive = "zip".equals(ext);
         materials.archivePresent |= archive;
@@ -200,87 +195,6 @@ public class SubmissionContentExtractor {
         materials.onlyLimits &= limited;
         materials.limitations.add(issue + "，未提取内容");
         materials.coverage.add(issue + "，未提取内容");
-    }
-
-    private Path storageRoot() {
-        String dir = settings.getSubmissionUploadDir();
-        if (dir == null || dir.isBlank()) {
-            throw new SubmissionSourceException("AI_SOURCE_UNAVAILABLE", "服务端未配置作业文件读取目录");
-        }
-        try {
-            Path root = Paths.get(dir).toAbsolutePath().normalize();
-            if (!Files.isDirectory(root)) {
-                throw new SubmissionSourceException("AI_SOURCE_UNAVAILABLE", "作业文件目录不可用");
-            }
-            return root.toRealPath();
-        } catch (SubmissionSourceException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw new SubmissionSourceException("AI_SOURCE_UNAVAILABLE", "作业文件目录不可用");
-        }
-    }
-
-    private Path resolveInside(Path root, String storedPath) {
-        String normalized = storedPath.replace('\\', '/');
-        if (!normalized.startsWith("/uploads/")) {
-            throw new SubmissionSourceException("AI_SOURCE_UNVERIFIED", "文件路径不在上传目录内");
-        }
-        String relative = normalized.substring("/uploads/".length());
-        if (relative.isBlank()) {
-            throw new SubmissionSourceException("AI_SOURCE_UNVERIFIED", "文件路径无效");
-        }
-        Path candidate;
-        try {
-            candidate = root.resolve(relative).normalize();
-        } catch (InvalidPathException ex) {
-            throw new SubmissionSourceException("AI_SOURCE_UNVERIFIED", "文件路径无效");
-        }
-        if (!candidate.startsWith(root)) {
-            throw new SubmissionSourceException("AI_SOURCE_UNVERIFIED", "文件路径无效");
-        }
-        try {
-            if (!Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS)
-                    || !candidate.toRealPath().startsWith(root)) {
-                throw new SubmissionSourceException("AI_SOURCE_UNAVAILABLE", "作业文件不存在或不可读");
-            }
-            return candidate.toRealPath();
-        } catch (SubmissionSourceException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw new SubmissionSourceException("AI_SOURCE_UNAVAILABLE", "作业文件不存在或不可读");
-        }
-    }
-
-    private void verify(Path file, String storedHash, Long storedSize, String label) {
-        try {
-            if (Files.size(file) != storedSize) {
-                throw new SubmissionSourceException("AI_SOURCE_UNVERIFIED", label + "大小与提交记录不一致");
-            }
-            String actual = sha256(file);
-            if (!actual.equalsIgnoreCase(storedHash.strip())) {
-                throw new SubmissionSourceException("AI_SOURCE_UNVERIFIED", label + "内容与提交记录不一致");
-            }
-        } catch (SubmissionSourceException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw new SubmissionSourceException("AI_SOURCE_UNAVAILABLE", label + "不可读");
-        }
-    }
-
-    private static String sha256(Path file) throws IOException {
-        try (InputStream in = Files.newInputStream(file)) {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] buffer = new byte[64 * 1024];
-            int read;
-            while ((read = in.read(buffer)) >= 0) {
-                if (read > 0) {
-                    digest.update(buffer, 0, read);
-                }
-            }
-            return HexFormat.of().formatHex(digest.digest());
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 
     private Parsed extractFile(Path file, String ext, int maxChars) throws Exception {
