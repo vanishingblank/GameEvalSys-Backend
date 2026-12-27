@@ -158,4 +158,10 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-openapi TEST_DB=gameeval_w3_openapi
 
 - 创建或更新项目时，`submissionPptMode` 可选 `REQUIRED`（必交）、`OPTIONAL`（选交）、`DISABLED`（不收取）。创建时缺省必交，更新省略时保留原值。它与整份作业的 `submissionRequired` 独立。学生通过 `GET /submissions/my/projects` 获取当前要求，项目 ID 使用十进制字符串。
 - `POST /submissions` 始终要求项目文件和有效回执。提交答辩材料须同时提供 `pptReceipt`、`pptPath`、`pptHash`、`pptSize`、`pptOriginalName`，以签名回执为准。选交时可整组省略，不收取时必须省略。重交以本次为准，未附答辩材料会清除原引用。
-- 旧 `POST /submissions/callback` 只能更新必交模式下已有完整答辩材料的记录。选交和不收取模式请使用正式提交接口。
+- 旧 `POST /submissions/callback` 只接受必交模式下已有完整记录的同文件通知，不能替换附件。选交和不收取模式请使用正式提交接口。
+
+## 教师审阅与作业下载
+
+- `GET /submissions/grading-list` 在教师有权查看的当页记录上附加 `aiSummary`，含任务状态、短评、总分、满分、置信度和失败码。无任务或版本不符时省略，学生提交历史不返回摘要。
+- `GET /submissions/{id}/ai-score` 的 `dimensionScores` 按标准排序。每项附带 `categoryId`、`categoryName`、`categoryDescription`、`description` 和 `rubricLevels`。新评分保留当时标准，旧评分按指标 ID 补充可查的现行元数据。提交和评分相关 ID 使用十进制字符串。
+- `GET /submissions/{submissionId}/files/{fileType}` 需要登录。类型为 `project` 或 `ppt`。成功时以附件形式返回原始文件流，普通用户限本人，评审限授权项目。文件不可用或无权访问返回 HTTP 404。客户端不得直接导航到上传目录。

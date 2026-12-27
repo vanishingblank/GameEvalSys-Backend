@@ -361,6 +361,29 @@
         },
         "type" : "object"
       },
+      "AiSummary" : {
+        "properties" : {
+          "aiConfidence" : {
+            "type" : "number"
+          },
+          "comment" : {
+            "type" : "string"
+          },
+          "errorCode" : {
+            "type" : "string"
+          },
+          "maxScore" : {
+            "type" : "number"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "totalScore" : {
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
       "AuthProfileVO" : {
         "properties" : {
           "id" : {
@@ -687,12 +710,24 @@
           "aiEvidence" : {
             "type" : "string"
           },
+          "categoryDescription" : {
+            "type" : "string"
+          },
+          "categoryId" : {
+            "type" : "string"
+          },
+          "categoryName" : {
+            "type" : "string"
+          },
           "comment" : {
             "type" : "string"
           },
+          "description" : {
+            "type" : "string"
+          },
           "dimensionId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "dimensionName" : {
             "type" : "string"
@@ -702,6 +737,12 @@
           },
           "minScore" : {
             "type" : "number"
+          },
+          "rubricLevels" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RubricLevel"
+            },
+            "type" : "array"
           },
           "score" : {
             "type" : "number"
@@ -4493,6 +4534,9 @@
       },
       "SubmissionRecordVO" : {
         "properties" : {
+          "aiSummary" : {
+            "$ref" : "#/components/schemas/AiSummary"
+          },
           "createdAt" : {
             "format" : "date-time",
             "type" : "string"
@@ -4517,8 +4561,8 @@
             "type" : "number"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "pptHash" : {
             "type" : "string"
@@ -4534,8 +4578,8 @@
             "type" : "integer"
           },
           "projectId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "projectName" : {
             "type" : "string"
@@ -4544,8 +4588,8 @@
             "type" : "string"
           },
           "reviewerId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "status" : {
             "type" : "string"
@@ -4562,8 +4606,8 @@
             "type" : "string"
           },
           "userId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "userName" : {
             "type" : "string"
@@ -4642,8 +4686,8 @@
             "type" : "string"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "isFinal" : {
             "type" : "boolean"
@@ -4662,8 +4706,8 @@
             "type" : "string"
           },
           "scorerId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "scorerType" : {
             "type" : "string"
@@ -4672,8 +4716,8 @@
             "type" : "string"
           },
           "submissionId" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "totalScore" : {
             "type" : "number"
@@ -8054,6 +8098,72 @@
           }
         },
         "tags" : [ "submission-grading" ]
+      }
+    },
+    "/submissions/{submissionId}/files/{fileType}" : {
+      "get" : {
+        "operationId" : "download",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "fileType",
+          "required" : true,
+          "schema" : {
+            "enum" : [ "project", "ppt" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "submissionId",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/octet-stream" : {
+                "schema" : {
+                  "format" : "binary",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "已核验的作业附件"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "作业编号或文件类型无效"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "未登录"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "作业附件不存在、不可访问或完整性校验失败"
+          }
+        },
+        "tags" : [ "submissions" ]
       }
     },
     "/submissions/{submissionId}/return" : {
