@@ -523,7 +523,31 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 
 ### 作业 AI 评分参考
 
-`SubmissionGradeJobs` 只在提交提交后登记任务，按提交内容摘要（项目、提交次数、说明、文件路径/哈希/大小/原名、答辩材料）去重；`SubmissionGradeWorker` 以租约领取并执行，`SubmissionContentExtractor` 从只读上传目录提取文本，`AiSubmissionGrader` 将提取内容作为不可信数据调用 DeepSeek。模型输出经严格 JSON 解析、指标完整性/范围/精度校验后由服务端汇总总分，非法时最多修复一次。`SubmissionGradeLeases` 在领取、外呼前后和发布前核对权限、当前提交版本、租约版本与用量；发布只写 `scorer_type='ai', is_final=0` 的参考分。教师确认接口在服务层复验项目归属，最终分只由教师确认写入 `submission_record`，学生接口只返回最终成绩。失败保留错误码供工作台解释，教师仍可人工评分。配置、预算、支持格式与停用流程见 [AI 部署说明](deploy/README.md#ai-评分辅助)。
+作业评分按任务登记、材料选取、评分校验和教师确认四步执行。目标是让大项目包里的报告和业务源码有机会共同进入评分依据，避免按压缩顺序拼接导致预算被仓库模板和构建配置占满。流程不执行学生代码，不递归解包，也不跨作业检索。
+
+1. 提交事务完成后，`SubmissionGradeJobs` 按提交内容摘要（项目、提交次数、说明、文件路径、哈希、大小、原名和答辩材料）去重登记任务。`SubmissionGradeWorker` 领取租约后，向 `SubmissionContentExtractor` 传入本次评分标准，校验只读上传目录下的材料。
+2. `SubmissionArchive` 先检查 ZIP 目录规模，按材料类别和代码扩展名轮流读取，过滤依赖、构建产物、常见配置、身份与自评信息。`SubmissionEvidence` 在本地将文本分为最多 480 字符的片段，按各项指标的中文双字词、英文与驼峰词命中数轮流选取。报告、源码、说明按 2∶2∶1 轮转，无候选的类别让出空间。相同片段去重，保留文件及片段序号。
+3. `AiSubmissionGrader` 将节选作为不可信数据交给模型。ZIP 评分要求逐项标注已提供的来源或说明材料不足。服务端检查引用编号、JSON 结构、指标完整性、范围和精度，汇总总分并在判断说明前附上读取概况。完整但无效且用量已知的输出最多修复一次。
+4. `SubmissionGradeLeases` 在领取、外呼前后和发布前核对权限、提交版本、租约版本和用量。发布只写 `scorer_type='ai', is_final=0` 的参考分。教师确认时复验项目归属，最终分由教师写入 `submission_record`，学生接口只返回最终成绩。失败保留错误码，教师仍可人工评分。配置、读取限额、升级和回退见 [AI 部署说明](deploy/README.md#作业-ai-评分参考)。
+
+#### 作业材料处理方案与取舍
+
+在单次提交的有限文本内检索即可复用当前客户端、账本和队列。自主 Agent 会增加模型调用次数与授权边界，本方案保留固定的调用次数上限。后续可根据教师复核时发现的漏选材料评估是否引入语义检索。
+
+| 现成能力 | 本轮取舍 |
+| --- | --- |
+| [JDK ZipFile](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/zip/ZipFile.html)、[POI XWPF](https://poi.apache.org/apidocs/4.1/org/apache/poi/xwpf/usermodel/XWPFDocument.html)、PDFBox | 直接使用现有依赖，先看目录，再按需读流。Word 按正文次序读段落和表格。 |
+| [Repomix](https://repomix.com/guide/configuration) | 借鉴源文件筛选与降噪。筛选规则由服务端控制，不启动 Node 或采用 ZIP 内的配置。 |
+| [LangChain4j](https://docs.langchain4j.dev/tutorials/rag/) 与 [Spring AI](https://docs.spring.io/spring-ai/reference/rag/index.html) | 复用分块、检索、重排、合并的流程设计。单次提交的语料规模有界，直接复用现有模型客户端、用量账本和 JSON 校验。 |
+| [Lucene BM25](https://lucene.apache.org/core/9_12_1/core/org/apache/lucene/search/similarities/BM25Similarity.html) | 作为相关性排序的参考。先用内存关键词检索，后续用教师标注意见衡量召回，再决定是否需要独立索引。 |
+
+#### 材料覆盖验收
+
+`SubmissionArchiveTest` 用 940 个文件的合成作业验证第 939 个文件的 Word 正文、表格与业务源码可同时选入。`SubmissionEvidenceTest` 验证长报告后段召回、跨语言片段轮转和去重。`AiSubmissionGradingIntegrationTest` 检查模型请求、未知编号拒收、教师可见的覆盖信息以及确认前学生不可见。
+
+按提供的 6 个课程目标和 13 个指标构造评分标准，单独检查项目 ZIP。从 940 个文件中提取 219 个，筛除 105 个，因读取上限跳过 616 个，解析失败 0 个。选入 14 个文件的 26 个片段，含 2 份报告类材料、4 份说明和 8 份源码。第 939 个文件的 Word 报告包含首段与后段命中，源码涵盖 Java、Vue、JavaScript 和 SQL。提交给评分器的项目正文及片段编号合计 12,000 字符。
+
+抽检只构造请求，未外发真实作业，未计入真实答辩材料。片段中可找到团队协作、安全与接口等内容。对照 Word 正文及表格，“知识产权”只出现在最后的自评表中，已排除。正文虽有“总结”字样，所选片段未包含这个词。评分标准、文件内容或排列变化会影响命中结果，不能据此断定报告未讨论某项要求。
 
 ### 互评截止后复核
 
