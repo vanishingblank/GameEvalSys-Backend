@@ -63,6 +63,32 @@ class SubmissionContentExtractorTest {
     }
 
     @Test
+    void keepsDocxDocumentOrderAndOmitsIdentityAndSelfAssessmentTables() throws Exception {
+        byte[] report;
+        try (var doc = new XWPFDocument(); var output = new ByteArrayOutputStream()) {
+            doc.createParagraph().createRun().setText("验证步骤");
+            doc.createTable(1, 1).getRow(0).getCell(0).setText("测试通过");
+            doc.createParagraph().createRun().setText("项目总结");
+            var roster = doc.createTable(2, 1);
+            roster.getRow(0).getCell(0).setText("姓 名");
+            roster.getRow(1).getCell(0).setText("markerPerson");
+            var self = doc.createTable(2, 2);
+            self.getRow(0).getCell(0).setText("满分");
+            self.getRow(0).getCell(1).setText("自评");
+            self.getRow(1).getCell(1).setText("markerScore");
+            doc.write(output);
+            report = output.toByteArray();
+        }
+        byte[] defense = "现场演示".getBytes(StandardCharsets.UTF_8);
+        write("report.docx", report);
+        write("talk.txt", defense);
+        var result = extractor.extract(record(fields("report.docx", report, "report.docx"),
+                fields("talk.txt", defense, "talk.txt")));
+        assertThat(result.text()).containsSubsequence("验证步骤", "测试通过", "项目总结", "现场演示")
+                .doesNotContain("markerPerson", "markerScore");
+    }
+
+    @Test
     void extractsTextAndDocumentFromZipWithoutWritingEntries() throws Exception {
         byte[] doc = docx("压缩包内的 Word 说明");
         ByteArrayOutputStream zipBytes = new ByteArrayOutputStream();

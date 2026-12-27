@@ -309,12 +309,14 @@ public class SubmissionContentExtractor {
     private String extractDocx(InputStream in, int maxChars) throws IOException {
         StringBuilder out = new StringBuilder();
         try (XWPFDocument doc = new XWPFDocument(in)) {
-            for (XWPFParagraph paragraph : doc.getParagraphs()) {
-                appendLimited(out, paragraph.getText(), maxChars);
-                if (out.length() >= maxChars) break;
-            }
-            if (out.length() < maxChars) {
-                for (XWPFTable table : doc.getTables()) {
+            for (var element : doc.getBodyElements()) {
+                if (element instanceof XWPFParagraph paragraph) {
+                    appendLimited(out, paragraph.getText(), maxChars);
+                } else if (element instanceof XWPFTable table) {
+                    // Exclude identity rosters and self-assessment tables as a unit, before splitting cells.
+                    String heading = table.getText().replaceAll("\\s+", "");
+                    if (heading.contains("姓名") || heading.contains("学号")
+                            || (heading.contains("自评") && heading.contains("满分"))) continue;
                     for (XWPFTableRow row : table.getRows()) {
                         for (XWPFTableCell cell : row.getTableCells()) {
                             appendLimited(out, cell.getText(), maxChars);
@@ -322,8 +324,8 @@ public class SubmissionContentExtractor {
                         }
                         if (out.length() >= maxChars) break;
                     }
-                    if (out.length() >= maxChars) break;
                 }
+                if (out.length() >= maxChars) break;
             }
         }
         return cap(out.toString(), maxChars);
