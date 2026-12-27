@@ -91,9 +91,21 @@
             "minimum" : 6,
             "type" : "integer"
           },
+          "reportMaxOutputTokens" : {
+            "format" : "int32",
+            "maximum" : 32768,
+            "minimum" : 1,
+            "type" : "integer"
+          },
           "reportQueueLimit" : {
             "format" : "int32",
             "maximum" : 10000,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "reportTimeoutSeconds" : {
+            "format" : "int32",
+            "maximum" : 300,
             "minimum" : 1,
             "type" : "integer"
           },
@@ -121,6 +133,24 @@
           "reviewEnabled" : {
             "type" : "boolean"
           },
+          "reviewMaxOutputTokens" : {
+            "format" : "int32",
+            "maximum" : 32768,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "reviewTimeoutSeconds" : {
+            "format" : "int32",
+            "maximum" : 30,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "rubricBriefMaxChars" : {
+            "format" : "int32",
+            "maximum" : 8000,
+            "minimum" : 20,
+            "type" : "integer"
+          },
           "rubricEnabled" : {
             "type" : "boolean"
           },
@@ -139,9 +169,27 @@
             "minimum" : 6,
             "type" : "integer"
           },
+          "submissionMaterialMaxChars" : {
+            "format" : "int32",
+            "maximum" : 64000,
+            "minimum" : 2000,
+            "type" : "integer"
+          },
+          "submissionMaxOutputTokens" : {
+            "format" : "int32",
+            "maximum" : 32768,
+            "minimum" : 1,
+            "type" : "integer"
+          },
           "submissionQueueLimit" : {
             "format" : "int32",
             "maximum" : 10000,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "submissionTimeoutSeconds" : {
+            "format" : "int32",
+            "maximum" : 300,
             "minimum" : 1,
             "type" : "integer"
           },
@@ -156,7 +204,7 @@
           },
           "timeoutSeconds" : {
             "format" : "int32",
-            "maximum" : 25,
+            "maximum" : 100,
             "minimum" : 1,
             "type" : "integer"
           }
@@ -203,7 +251,15 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "reportMaxOutputTokens" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "reportQueueLimit" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "reportTimeoutSeconds" : {
             "format" : "int32",
             "type" : "integer"
           },
@@ -225,7 +281,19 @@
           "reviewEnabled" : {
             "type" : "boolean"
           },
+          "reviewMaxOutputTokens" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "reviewTimeoutSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "revision" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "rubricBriefMaxChars" : {
             "format" : "int32",
             "type" : "integer"
           },
@@ -249,7 +317,19 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "submissionMaterialMaxChars" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "submissionMaxOutputTokens" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "submissionQueueLimit" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "submissionTimeoutSeconds" : {
             "format" : "int32",
             "type" : "integer"
           },
@@ -318,6 +398,13 @@
             "type" : "integer"
           },
           "requestsPerMinute" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "rubricAsync" : {
+            "type" : "boolean"
+          },
+          "rubricBriefMaxChars" : {
             "format" : "int32",
             "type" : "integer"
           },
@@ -661,7 +748,7 @@
       "GenerateRequest" : {
         "properties" : {
           "brief" : {
-            "maxLength" : 2000,
+            "maxLength" : 8000,
             "minLength" : 20,
             "type" : "string"
           },
@@ -3447,6 +3534,24 @@
         },
         "type" : "object"
       },
+      "ResponseVOTaskStatus" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/TaskStatus"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "ResponseVOUserBatchOperationResultVO" : {
         "properties" : {
           "code" : {
@@ -4663,6 +4768,20 @@
         },
         "type" : "object"
       },
+      "TaskStatus" : {
+        "properties" : {
+          "result" : {
+            "$ref" : "#/components/schemas/Result"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "taskId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "UserBatchDeleteDTO" : {
         "properties" : {
           "userIds" : {
@@ -5650,7 +5769,104 @@
                 }
               }
             },
-            "description" : "生成结果未通过校验，data.errorCode 为 AI_OUTPUT_INVALID"
+            "description" : "生成结果未通过校验，data.errorCode 为 AI_OUTPUT_INVALID 或 AI_OUTPUT_TRUNCATED"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "生成额度或频率超限，data.errorCode 为 AI_QUOTA_EXCEEDED"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "能力关闭或服务不可用为 AI_UNAVAILABLE，生成超时为 AI_TIMEOUT，详见 data.errorCode"
+          }
+        },
+        "tags" : [ "ai-rubric-drafts" ]
+      }
+    },
+    "/ai/scoring-standards/drafts/async" : {
+      "post" : {
+        "operationId" : "generateAsync",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GenerateRequest"
+              }
+            }
+          },
+          "description" : "请求体最大 1 MiB",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOTaskStatus"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "请求校验失败，data.errorCode 与 data.errors 提供详情"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "未登录或登录已过期"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "当前角色没有草稿权限"
+          },
+          "422" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "生成结果未通过校验，data.errorCode 为 AI_OUTPUT_INVALID 或 AI_OUTPUT_TRUNCATED"
           },
           "429" : {
             "content" : {
@@ -5747,7 +5963,190 @@
                 }
               }
             },
-            "description" : "生成结果未通过校验，data.errorCode 为 AI_OUTPUT_INVALID"
+            "description" : "生成结果未通过校验，data.errorCode 为 AI_OUTPUT_INVALID 或 AI_OUTPUT_TRUNCATED"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "生成额度或频率超限，data.errorCode 为 AI_QUOTA_EXCEEDED"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "能力关闭或服务不可用为 AI_UNAVAILABLE，生成超时为 AI_TIMEOUT，详见 data.errorCode"
+          }
+        },
+        "tags" : [ "ai-rubric-drafts" ]
+      }
+    },
+    "/ai/scoring-standards/drafts/revise/async" : {
+      "post" : {
+        "operationId" : "reviseAsync",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReviseRequest"
+              }
+            }
+          },
+          "description" : "请求体最大 1 MiB",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOTaskStatus"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "请求校验失败，data.errorCode 与 data.errors 提供详情"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "未登录或登录已过期"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "当前角色没有草稿权限"
+          },
+          "422" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "生成结果未通过校验，data.errorCode 为 AI_OUTPUT_INVALID 或 AI_OUTPUT_TRUNCATED"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "生成额度或频率超限，data.errorCode 为 AI_QUOTA_EXCEEDED"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "能力关闭或服务不可用为 AI_UNAVAILABLE，生成超时为 AI_TIMEOUT，详见 data.errorCode"
+          }
+        },
+        "tags" : [ "ai-rubric-drafts" ]
+      }
+    },
+    "/ai/scoring-standards/drafts/tasks/{taskId}" : {
+      "get" : {
+        "operationId" : "status",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "taskId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOTaskStatus"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "请求校验失败，data.errorCode 与 data.errors 提供详情"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "未登录或登录已过期"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "当前角色没有草稿权限"
+          },
+          "422" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVO"
+                }
+              }
+            },
+            "description" : "生成结果未通过校验，data.errorCode 为 AI_OUTPUT_INVALID 或 AI_OUTPUT_TRUNCATED"
           },
           "429" : {
             "content" : {
