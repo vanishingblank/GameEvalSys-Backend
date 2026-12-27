@@ -18,9 +18,9 @@ class AiSubmissionGraderTest {
     private final AiSubmissionGrader grader = new AiSubmissionGrader(null, null, json);
     private final SubmissionRubric rubric = new SubmissionRubric(List.of(
             new SubmissionRubric.Item(9007199254740993L, "功能", "完整性", "核心功能是否完整",
-                    BigDecimal.ZERO, BigDecimal.valueOf(60), List.of()),
+                    BigDecimal.ZERO, BigDecimal.valueOf(60), List.of(), 1L, "功能要求"),
             new SubmissionRubric.Item(9002L, "创新", "创新性", "交互与玩法创新",
-                    BigDecimal.ZERO, BigDecimal.valueOf(40), List.of())
+                    BigDecimal.ZERO, BigDecimal.valueOf(40), List.of(), 2L, "创新要求")
     ), BigDecimal.valueOf(100));
 
     private String valid(String firstScore, String secondScore) {

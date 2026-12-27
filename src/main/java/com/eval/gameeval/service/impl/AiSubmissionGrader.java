@@ -236,7 +236,7 @@ public class AiSubmissionGrader {
                 throw new IllegalArgumentException("missing evidence reference");
             }
             parsed.put(id, new AiSubmissionResult.Dimension(Long.toString(id), item.name(), score,
-                    item.minScore(), item.maxScore(), comment, evidence));
+                    item.minScore(), item.maxScore(), comment, evidence, item.snapshot()));
         }
         if (parsed.size() != byId.size()) {
             throw new IllegalArgumentException("missing indicator");

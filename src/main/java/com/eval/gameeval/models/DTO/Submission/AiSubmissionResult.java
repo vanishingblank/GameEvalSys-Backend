@@ -1,5 +1,7 @@
 package com.eval.gameeval.models.DTO.Submission;
 
+import com.eval.gameeval.models.DTO.Scoring.RubricLevel;
+
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -19,6 +21,16 @@ public record AiSubmissionResult(
             BigDecimal minScore,
             BigDecimal maxScore,
             String comment,
-            String evidence
+            String evidence,
+            RubricSnapshot rubric
+    ) {}
+
+    /** 由服务端评分标准填充。旧结果没有此快照，读取时只能按指标 ID 补齐。 */
+    public record RubricSnapshot(
+            String categoryId,
+            String categoryName,
+            String categoryDescription,
+            String description,
+            List<RubricLevel> rubricLevels
     ) {}
 }

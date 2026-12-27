@@ -20,8 +20,8 @@ class SubmissionEvidenceTest {
     void rotatesAcrossIndicatorsToFindLateReportEvidenceAndBorrowsUnusedBudget() {
         String report = lines("业务流程和状态转换") + "团队协作采用结对审查\n" + lines("附录");
         var rubric = new SubmissionRubric(List.of(
-                new SubmissionRubric.Item(1L, "", "业务流程", "状态转换", null, null, List.of()),
-                new SubmissionRubric.Item(2L, "", "协作规范", "", null, null, List.of())), BigDecimal.TEN);
+                new SubmissionRubric.Item(1L, "", "业务流程", "状态转换", null, null, List.of(), null, ""),
+                new SubmissionRubric.Item(2L, "", "协作规范", "", null, null, List.of(), null, "")), BigDecimal.TEN);
 
         var result = SubmissionEvidence.select(List.of(new Source(939, REPORT, "docx", report)), rubric, 12_000, "P");
 
@@ -37,7 +37,7 @@ class SubmissionEvidenceTest {
     void preservesGuideAndBothLanguagesWhileMatchingCamelCaseAndLevelDescriptions() {
         var level = new RubricLevel("优", 8, 10, "实现 retry queue");
         var rubric = new SubmissionRubric(List.of(new SubmissionRubric.Item(
-                1L, "流程", "设计", "支持 DRAG DROP", null, null, List.of(level))), BigDecimal.TEN);
+                1L, "流程", "设计", "支持 DRAG DROP", null, null, List.of(level), 1L, "")), BigDecimal.TEN);
         var sources = List.of(
                 new Source(1, REPORT, "pdf", lines("流程设计说明")),
                 new Source(2, GUIDE, "md", "执行构建命令"),
