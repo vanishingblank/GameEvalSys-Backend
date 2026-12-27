@@ -64,9 +64,33 @@ public class AiSettingsUpdateDTO implements Serializable {
     @Max(value = 32768, message = "单次最大输出 Token 必须在 1–32768 之间")
     private Integer maxOutputTokens;
     @NotNull(message = "模型超时时间不能为空")
-    @Min(value = 1, message = "模型超时时间必须在 1–25 秒之间")
-    @Max(value = 25, message = "模型超时时间必须在 1–25 秒之间")
+    @Min(value = 1, message = "草稿超时时间必须在 1–100 秒之间")
+    @Max(value = 100, message = "草稿超时时间必须在 1–100 秒之间")
     private Integer timeoutSeconds;
+    @Min(value = 1, message = "互评复核输出 Token至少为 1")
+    @Max(value = 32768, message = "互评复核输出 Token最多为 32768")
+    private Integer reviewMaxOutputTokens;
+    @Min(value = 1, message = "互评复核超时秒数至少为 1")
+    @Max(value = 30, message = "互评复核超时秒数最多为 30")
+    private Integer reviewTimeoutSeconds;
+    @Min(value = 1, message = "统计报告输出 Token至少为 1")
+    @Max(value = 32768, message = "统计报告输出 Token最多为 32768")
+    private Integer reportMaxOutputTokens;
+    @Min(value = 1, message = "统计报告超时秒数至少为 1")
+    @Max(value = 300, message = "统计报告超时秒数最多为 300")
+    private Integer reportTimeoutSeconds;
+    @Min(value = 1, message = "作业评分输出 Token至少为 1")
+    @Max(value = 32768, message = "作业评分输出 Token最多为 32768")
+    private Integer submissionMaxOutputTokens;
+    @Min(value = 1, message = "作业评分超时秒数至少为 1")
+    @Max(value = 300, message = "作业评分超时秒数最多为 300")
+    private Integer submissionTimeoutSeconds;
+    @Min(value = 20, message = "评分标准简述字符数至少为 20")
+    @Max(value = 8000, message = "评分标准简述字符数最多为 8000")
+    private Integer rubricBriefMaxChars;
+    @Min(value = 2000, message = "作业材料字符数至少为 2000")
+    @Max(value = 64000, message = "作业材料字符数最多为 64000")
+    private Integer submissionMaterialMaxChars;
 
     @NotNull(message = "统计报告后台任务开关不能为空")
     private Boolean reportWorkerEnabled;

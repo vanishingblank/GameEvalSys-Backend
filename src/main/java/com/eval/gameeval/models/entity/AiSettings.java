@@ -30,6 +30,14 @@ public class AiSettings implements Serializable {
     private Integer requestsPerMinute;
     private Integer maxOutputTokens;
     private Integer timeoutSeconds;
+    private Integer reviewMaxOutputTokens;
+    private Integer reviewTimeoutSeconds;
+    private Integer reportMaxOutputTokens;
+    private Integer reportTimeoutSeconds;
+    private Integer submissionMaxOutputTokens;
+    private Integer submissionTimeoutSeconds;
+    private Integer rubricBriefMaxChars;
+    private Integer submissionMaterialMaxChars;
     private Boolean reportWorkerEnabled;
     private Integer reportWorkers;
     private Integer reportLeaseSeconds;

@@ -61,7 +61,7 @@ class SchemaMigrationPathsTest {
              Statement ddl = admin.createStatement()) {
             try {
                 List<String> reference = null;
-                for (String route : List.of("empty", "install", "upgrade")) {
+                for (String route : List.of("empty", "install", "upgrade", "v8")) {
                     String name = "gameeval_test_" + route + "_" + UUID.randomUUID().toString().replace("-", "");
                     ddl.execute("CREATE DATABASE " + name + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
                     created.add(name);
@@ -82,12 +82,35 @@ class SchemaMigrationPathsTest {
                             legacy = rows(sql, LEGACY_USER);
                             assertThat(legacy).hasSize(1);
                         }
+                        if (route.equals("v8")) {
+                            Flyway.configure().dataSource(jdbc, user, password).target("8").load().migrate();
+                            sql.execute("""
+                                    INSERT INTO ai_settings (
+                                        id,enabled,rubric_enabled,review_enabled,report_enabled,submission_enabled,
+                                        endpoint,model,daily_tokens,review_daily_tokens,report_daily_tokens,submission_daily_tokens,
+                                        requests_per_minute,max_output_tokens,timeout_seconds,
+                                        report_worker_enabled,report_workers,report_lease_seconds,report_queue_limit,
+                                        submission_worker_enabled,submission_workers,submission_lease_seconds,submission_queue_limit,
+                                        revision,created_at,updated_at)
+                                    VALUES (1,0,0,0,0,0,'https://example.invalid','test',10,20,30,40,4,777,23,
+                                            0,1,30,99,0,1,35,99,7,'2025-01-02','2025-01-02')
+                                    """);
+                        }
                         Flyway flyway = Flyway.configure().dataSource(jdbc, user, password)
                                 .baselineOnMigrate(true).baselineVersion("1").load();
                         var result = flyway.migrate();
                         if (route.equals("upgrade")) {
                             assertThat(rows(sql, LEGACY_USER)).isEqualTo(legacy);
                             assertThat(result.migrationsExecuted).isEqualTo(flyway.info().applied().length - 2);
+                        }
+                        if (route.equals("v8")) {
+                            assertThat(rows(sql, """
+                                    SELECT max_output_tokens,timeout_seconds,review_max_output_tokens,review_timeout_seconds,
+                                           report_max_output_tokens,report_timeout_seconds,submission_max_output_tokens,
+                                           submission_timeout_seconds,rubric_brief_max_chars,submission_material_max_chars,
+                                           daily_tokens,review_daily_tokens,report_daily_tokens,submission_daily_tokens,
+                                           report_lease_seconds,submission_lease_seconds,revision FROM ai_settings WHERE id=1
+                                    """)).containsExactly("777|23|777|23|777|23|777|23|2000|20000|10|20|30|40|30|35|7");
                         }
                         flyway.validate();
                         assertThat(flyway.info().pending()).isEmpty();

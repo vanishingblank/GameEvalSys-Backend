@@ -6,6 +6,7 @@ import com.eval.gameeval.mapper.AiSettingsMapper;
 import com.eval.gameeval.models.DTO.Ai.AiSettingsUpdateDTO;
 import com.eval.gameeval.models.entity.AiSettings;
 import com.eval.gameeval.models.VO.AiSettingsVO;
+import com.eval.gameeval.service.ScoringClock;
 import com.eval.gameeval.service.report.jobs.ReportWorker;
 import com.eval.gameeval.service.submission.SubmissionGradeWorker;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +43,7 @@ public class AiSettingsService implements ApplicationRunner {
     private static final long MAX_TOKEN_BUDGET = 2_000_000_000L;
 
     private final AiProperties settings;
+    private final ScoringClock clock;
     private final AiSettingsMapper mapper;
     private final AiSettingsCrypto crypto;
     private final SubmissionGradeWorker submissionWorker;
@@ -163,6 +165,14 @@ public class AiSettingsService implements ApplicationRunner {
                 .setRequestsPerMinute(settings.getRequestsPerMinute())
                 .setMaxOutputTokens(settings.getMaxOutputTokens())
                 .setTimeoutSeconds(settings.getTimeoutSeconds())
+                .setReviewMaxOutputTokens(settings.getReviewMaxOutputTokens())
+                .setReviewTimeoutSeconds(settings.getReviewTimeoutSeconds())
+                .setReportMaxOutputTokens(settings.getReportMaxOutputTokens())
+                .setReportTimeoutSeconds(settings.getReportTimeoutSeconds())
+                .setSubmissionMaxOutputTokens(settings.getSubmissionMaxOutputTokens())
+                .setSubmissionTimeoutSeconds(settings.getSubmissionTimeoutSeconds())
+                .setRubricBriefMaxChars(settings.getRubricBriefMaxChars())
+                .setSubmissionMaterialMaxChars(settings.getSubmissionMaterialMaxChars())
                 .setReportWorkerEnabled(settings.isReportWorkerEnabled())
                 .setReportWorkers(settings.getReportWorkers())
                 .setReportLeaseSeconds(settings.getReportLeaseSeconds())
@@ -185,9 +195,10 @@ public class AiSettingsService implements ApplicationRunner {
         String endpoint = validateEndpoint(request.getEndpoint());
         String model = validateModel(request.getModel());
         String newKey = normalizeApiKey(request.getApiKey());
+        AiSettings existing = mapper.selectSingletonForUpdate();
+        completeLimits(request, existing);
         validateValues(request);
 
-        AiSettings existing = mapper.selectSingletonForUpdate();
         String ciphertext = existing == null ? null : existing.getApiKeyCiphertext();
         String currentKey = settings.getApiKey() == null ? "" : settings.getApiKey();
         String effectiveKey;
@@ -225,7 +236,7 @@ public class AiSettingsService implements ApplicationRunner {
             throw BusinessException.badRequest("启用 AI 功能前必须配置 API Key");
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = clock.now().toLocalDateTime();
         int nextRevision = existing == null || existing.getRevision() == null ? 1 : existing.getRevision() + 1;
         AiSettings row = new AiSettings()
                 .setId(1)
@@ -244,6 +255,14 @@ public class AiSettingsService implements ApplicationRunner {
                 .setRequestsPerMinute(request.getRequestsPerMinute())
                 .setMaxOutputTokens(request.getMaxOutputTokens())
                 .setTimeoutSeconds(request.getTimeoutSeconds())
+                .setReviewMaxOutputTokens(request.getReviewMaxOutputTokens())
+                .setReviewTimeoutSeconds(request.getReviewTimeoutSeconds())
+                .setReportMaxOutputTokens(request.getReportMaxOutputTokens())
+                .setReportTimeoutSeconds(request.getReportTimeoutSeconds())
+                .setSubmissionMaxOutputTokens(request.getSubmissionMaxOutputTokens())
+                .setSubmissionTimeoutSeconds(request.getSubmissionTimeoutSeconds())
+                .setRubricBriefMaxChars(request.getRubricBriefMaxChars())
+                .setSubmissionMaterialMaxChars(request.getSubmissionMaterialMaxChars())
                 .setReportWorkerEnabled(request.getReportWorkerEnabled())
                 .setReportWorkers(request.getReportWorkers())
                 .setReportLeaseSeconds(request.getReportLeaseSeconds())
@@ -288,6 +307,14 @@ public class AiSettingsService implements ApplicationRunner {
         settings.setRequestsPerMinute(row.getRequestsPerMinute());
         settings.setMaxOutputTokens(row.getMaxOutputTokens());
         settings.setTimeoutSeconds(row.getTimeoutSeconds());
+        settings.setReviewMaxOutputTokens(row.getReviewMaxOutputTokens());
+        settings.setReviewTimeoutSeconds(row.getReviewTimeoutSeconds());
+        settings.setReportMaxOutputTokens(row.getReportMaxOutputTokens());
+        settings.setReportTimeoutSeconds(row.getReportTimeoutSeconds());
+        settings.setSubmissionMaxOutputTokens(row.getSubmissionMaxOutputTokens());
+        settings.setSubmissionTimeoutSeconds(row.getSubmissionTimeoutSeconds());
+        settings.setRubricBriefMaxChars(row.getRubricBriefMaxChars());
+        settings.setSubmissionMaterialMaxChars(row.getSubmissionMaterialMaxChars());
         settings.setReportWorkerEnabled(Boolean.TRUE.equals(row.getReportWorkerEnabled()));
         settings.setReportWorkers(row.getReportWorkers());
         settings.setReportLeaseSeconds(row.getReportLeaseSeconds());
@@ -364,6 +391,35 @@ public class AiSettingsService implements ApplicationRunner {
         return value;
     }
 
+    // V8 客户端没有分业务字段。首次按旧配置保存，此后只更新提交的字段。
+    private void completeLimits(AiSettingsUpdateDTO req, AiSettings existing) {
+        if (existing == null) {
+            boolean legacy = req.getReviewMaxOutputTokens() == null && req.getReviewTimeoutSeconds() == null
+                    && req.getReportMaxOutputTokens() == null && req.getReportTimeoutSeconds() == null
+                    && req.getSubmissionMaxOutputTokens() == null && req.getSubmissionTimeoutSeconds() == null
+                    && req.getRubricBriefMaxChars() == null && req.getSubmissionMaterialMaxChars() == null
+                    && req.getTimeoutSeconds() != null && req.getTimeoutSeconds() <= 25
+                    && req.getMaxOutputTokens() != null;
+            existing = new AiSettings()
+                    .setReviewMaxOutputTokens(legacy ? req.getMaxOutputTokens() : settings.getReviewMaxOutputTokens())
+                    .setReviewTimeoutSeconds(legacy ? req.getTimeoutSeconds() : settings.getReviewTimeoutSeconds())
+                    .setReportMaxOutputTokens(legacy ? req.getMaxOutputTokens() : settings.getReportMaxOutputTokens())
+                    .setReportTimeoutSeconds(legacy ? req.getTimeoutSeconds() : settings.getReportTimeoutSeconds())
+                    .setSubmissionMaxOutputTokens(legacy ? req.getMaxOutputTokens() : settings.getSubmissionMaxOutputTokens())
+                    .setSubmissionTimeoutSeconds(legacy ? req.getTimeoutSeconds() : settings.getSubmissionTimeoutSeconds())
+                    .setRubricBriefMaxChars(legacy ? 2000 : settings.getRubricBriefMaxChars())
+                    .setSubmissionMaterialMaxChars(legacy ? 20000 : settings.getSubmissionMaterialMaxChars());
+        }
+        if (req.getReviewMaxOutputTokens() == null) req.setReviewMaxOutputTokens(existing.getReviewMaxOutputTokens());
+        if (req.getReviewTimeoutSeconds() == null) req.setReviewTimeoutSeconds(existing.getReviewTimeoutSeconds());
+        if (req.getReportMaxOutputTokens() == null) req.setReportMaxOutputTokens(existing.getReportMaxOutputTokens());
+        if (req.getReportTimeoutSeconds() == null) req.setReportTimeoutSeconds(existing.getReportTimeoutSeconds());
+        if (req.getSubmissionMaxOutputTokens() == null) req.setSubmissionMaxOutputTokens(existing.getSubmissionMaxOutputTokens());
+        if (req.getSubmissionTimeoutSeconds() == null) req.setSubmissionTimeoutSeconds(existing.getSubmissionTimeoutSeconds());
+        if (req.getRubricBriefMaxChars() == null) req.setRubricBriefMaxChars(existing.getRubricBriefMaxChars());
+        if (req.getSubmissionMaterialMaxChars() == null) req.setSubmissionMaterialMaxChars(existing.getSubmissionMaterialMaxChars());
+    }
+
     private void validateValues(AiSettingsUpdateDTO req) {
         if (req.getEnabled() == null || req.getRubricEnabled() == null || req.getReviewEnabled() == null
                 || req.getReportEnabled() == null || req.getSubmissionEnabled() == null) {
@@ -382,7 +438,15 @@ public class AiSettingsService implements ApplicationRunner {
         if (req.getMaxOutputTokens() == null) throw BusinessException.badRequest("缺少单次最大输出 Token");
         requireRange(req.getMaxOutputTokens(), 1, 32768, "单次最大输出 Token 必须在 1–32768 之间");
         if (req.getTimeoutSeconds() == null) throw BusinessException.badRequest("缺少模型超时时间");
-        requireRange(req.getTimeoutSeconds(), 1, 25, "模型超时时间必须在 1–25 秒之间");
+        requireRange(req.getTimeoutSeconds(), 1, 100, "草稿超时时间必须在 1–100 秒之间");
+        requireRange(req.getReviewMaxOutputTokens(), 1, 32768, "互评复核输出 Token 必须在 1–32768 之间");
+        requireRange(req.getReportMaxOutputTokens(), 1, 32768, "统计报告输出 Token 必须在 1–32768 之间");
+        requireRange(req.getSubmissionMaxOutputTokens(), 1, 32768, "作业评分输出 Token 必须在 1–32768 之间");
+        requireRange(req.getReviewTimeoutSeconds(), 1, 30, "互评复核超时时间必须在 1–30 秒之间");
+        requireRange(req.getReportTimeoutSeconds(), 1, 300, "统计报告超时时间必须在 1–300 秒之间");
+        requireRange(req.getSubmissionTimeoutSeconds(), 1, 300, "作业评分超时时间必须在 1–300 秒之间");
+        requireRange(req.getRubricBriefMaxChars(), 20, 8000, "评分标准简述字符数必须在 20–8000 之间");
+        requireRange(req.getSubmissionMaterialMaxChars(), 2000, 64000, "作业材料字符数必须在 2000–64000 之间");
 
         if (req.getReportWorkers() == null || req.getReportLeaseSeconds() == null || req.getReportQueueLimit() == null
                 || req.getSubmissionWorkers() == null || req.getSubmissionLeaseSeconds() == null
@@ -396,10 +460,10 @@ public class AiSettingsService implements ApplicationRunner {
         requireRange(req.getSubmissionLeaseSeconds(), 6, 600, "作业评分租约时长必须在 6–600 秒之间");
         requireRange(req.getReportQueueLimit(), 1, 10000, "统计报告队列上限必须在 1–10000 之间");
         requireRange(req.getSubmissionQueueLimit(), 1, 10000, "作业评分队列上限必须在 1–10000 之间");
-        if (req.getReportLeaseSeconds() < req.getTimeoutSeconds() + 5) {
+        if (req.getReportLeaseSeconds() < req.getReportTimeoutSeconds() + 5) {
             throw BusinessException.badRequest("统计报告租约时长必须不少于模型超时时间 + 5 秒");
         }
-        if (req.getSubmissionLeaseSeconds() < req.getTimeoutSeconds() + 5) {
+        if (req.getSubmissionLeaseSeconds() < req.getSubmissionTimeoutSeconds() + 5) {
             throw BusinessException.badRequest("作业评分租约时长必须不少于模型超时时间 + 5 秒");
         }
         if (Boolean.TRUE.equals(req.getEnabled())) {

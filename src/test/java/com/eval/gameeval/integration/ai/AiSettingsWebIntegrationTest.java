@@ -313,8 +313,63 @@ class AiSettingsWebIntegrationTest extends BaseAuthWebIntegrationTest {
         assertThat(settings.chatEndpoint()).isNotNull();
         assertThat(settings.chatEndpoint().toString()).isEqualTo(fourthEndpoint);
 
+        assertThat(savedView.path("reportMaxOutputTokens").asInt()).isEqualTo(2048);
+        assertThat(savedView.path("submissionTimeoutSeconds").asInt()).isEqualTo(25);
+        verifyIndependentLimits(superAdmin.token(), second);
         // 审计/应用日志不得出现明文密钥或密文
         assertThat(output.getAll()).doesNotContain(SECRET_KEY).doesNotContain(firstCipher);
+    }
+
+    private void verifyIndependentLimits(String token, Map<String, Object> legacy) throws Exception {
+        var independent = new LinkedHashMap<>(legacy);
+        independent.put("maxOutputTokens", 8192);
+        independent.put("timeoutSeconds", 90);
+        independent.put("reviewMaxOutputTokens", 256);
+        independent.put("reviewTimeoutSeconds", 30);
+        independent.put("reportMaxOutputTokens", 512);
+        independent.put("reportTimeoutSeconds", 30);
+        independent.put("submissionMaxOutputTokens", 7200);
+        independent.put("submissionTimeoutSeconds", 120);
+        independent.put("submissionLeaseSeconds", 125);
+        independent.put("rubricBriefMaxChars", 8000);
+        independent.put("submissionMaterialMaxChars", 32000);
+        var saved = performPutJson("/admin/ai-settings", token, independent);
+        assertHttpStatusAndBodyCode(saved, 200, 200);
+        var response = readJson(saved).path("data");
+        assertThat(response.path("runtime").path("submission").asBoolean()).isTrue();
+        assertThat(response.path("runtime").path("report").asBoolean()).isTrue();
+        assertThat(response.path("reviewMaxOutputTokens").asInt()).isEqualTo(256);
+        assertThat(response.path("reportMaxOutputTokens").asInt()).isEqualTo(512);
+        assertThat(response.path("submissionMaxOutputTokens").asInt()).isEqualTo(7200);
+        var invalid = new LinkedHashMap<>(independent);
+        invalid.put("submissionLeaseSeconds", 124);
+        assertBusinessError(performPutJson("/admin/ai-settings", token, invalid), "租约时长");
+        invalid.put("submissionLeaseSeconds", 125);
+        invalid.put("reportLeaseSeconds", 34);
+        assertBusinessError(performPutJson("/admin/ai-settings", token, invalid), "租约时长");
+        for (var entry : Map.of("timeoutSeconds", 101, "reviewTimeoutSeconds", 31,
+                "reportTimeoutSeconds", 301, "submissionTimeoutSeconds", 0, "reportMaxOutputTokens", 32769,
+                "submissionMaxOutputTokens", 0, "reviewMaxOutputTokens", -1, "rubricBriefMaxChars", 8001,
+                "submissionMaterialMaxChars", 1999).entrySet()) {
+            var bad = new LinkedHashMap<>(independent);
+            bad.put(entry.getKey(), entry.getValue());
+            assertHttpStatusAndBodyCode(performPutJson("/admin/ai-settings", token, bad), 400, 400);
+        }
+        var compatible = new LinkedHashMap<>(legacy);
+        compatible.put("submissionLeaseSeconds", 125);
+        var updated = performPutJson("/admin/ai-settings", token, compatible);
+        assertHttpStatusAndBodyCode(updated, 200, 200);
+        assertThat(readJson(updated).path("data").path("revision").asInt())
+                .isEqualTo(response.path("revision").asInt() + 1);
+        service.reloadPersisted();
+        var restored = readJson(performGet("/admin/ai-settings", token)).path("data");
+        assertThat(restored.path("maxOutputTokens").asInt()).isEqualTo(2048);
+        assertThat(restored.path("timeoutSeconds").asInt()).isEqualTo(25);
+        for (String field : new String[]{"reportMaxOutputTokens", "reviewMaxOutputTokens", "submissionMaxOutputTokens",
+                "reportTimeoutSeconds", "reviewTimeoutSeconds", "submissionTimeoutSeconds", "rubricBriefMaxChars",
+                "submissionMaterialMaxChars"}) {
+            assertThat(restored.path(field).asInt()).as(field).isEqualTo(independent.get(field));
+        }
     }
 
     private void assertBusinessError(MvcResult result, String messagePart) throws Exception {
