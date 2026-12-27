@@ -52,6 +52,7 @@ public class AiRubricTasks {
 
     public TaskStatus status(String id) {
         long owner = generation.draftUser();
+        generation.checkAccess(owner);
         Task task;
         synchronized (tasks) {
             task = tasks.get(id);

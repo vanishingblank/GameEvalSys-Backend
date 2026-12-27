@@ -1,7 +1,10 @@
 package com.eval.gameeval.integration.ai;
 
 import com.eval.gameeval.config.AiProperties;
+import com.eval.gameeval.exception.AiException;
 import com.eval.gameeval.integration.auth.BaseAuthWebIntegrationTest;
+import com.eval.gameeval.interceptor.TokenAuthenticationFilter;
+import com.eval.gameeval.service.impl.AiRubricDraftService;
 import com.eval.gameeval.logging.RecentWarnErrorLogStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -20,6 +23,9 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -30,6 +36,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -51,6 +58,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -95,6 +103,12 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
 
     @Resource
     private DataSource dataSource;
+
+    @Resource
+    private TokenAuthenticationFilter auth;
+
+    @Resource
+    private AiRubricDraftService drafts;
 
     @DynamicPropertySource
     static void enableDrafts(DynamicPropertyRegistry registry) {
@@ -306,6 +320,48 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
     }
 
     @Test
+    void pollingFailedRevisionPreservesTheTruncationErrorWithoutRedispatch() throws Exception {
+        ENVELOPE.set("""
+                {"choices":[{"finish_reason":"length","message":{"content":"partial"}}],
+                 "usage":{"prompt_tokens":40,"completion_tokens":4096,"total_tokens":4136}}
+                """);
+        String token = login(ADMIN).token();
+        String key = UUID.randomUUID().toString();
+        var task = send(DRAFTS + "/revise/async", token, key,
+                Map.of("draft", objectMapper.readTree(VALID_DRAFT), "instruction", "补充反馈要求", "totalScore", 80))
+                .andExpect(jsonPath("$.data.status").value("PENDING")).andReturn();
+        String path = DRAFTS + "/tasks/" + readJson(task).at("/data/taskId").asText();
+        org.awaitility.Awaitility.await().atMost(8, TimeUnit.SECONDS).untilAsserted(() ->
+                mockMvc.perform(get(path).header("Authorization", bearer(token)))
+                        .andExpect(status().isUnprocessableEntity())
+                        .andExpect(jsonPath("$.data.errorCode").value("AI_OUTPUT_TRUNCATED")));
+        mockMvc.perform(get(path).header("Authorization", bearer(token)))
+                .andExpect(status().isUnprocessableEntity());
+        assertThat(CALLS.get()).isEqualTo(1);
+        assertThat(attempts(key)).containsExactly("SETTLED");
+    }
+
+    @Test
+    void explicitRefusalNeverExpandsEvenWithLengthAndValidUsage() throws Exception {
+        int previous = settings.getMaxOutputTokens();
+        try {
+            settings.setMaxOutputTokens(8192);
+            ENVELOPE.set("""
+                    {"choices":[{"finish_reason":"length","message":{"refusal":"rejected"}}],
+                    "usage":{"prompt_tokens":40,"completion_tokens":4096,"total_tokens":4136}}
+                    """);
+            String key = UUID.randomUUID().toString();
+            send(DRAFTS, login(ADMIN).token(), key, Map.of("brief", BRIEF, "totalScore", 80))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.data.errorCode").value("AI_UNAVAILABLE"));
+            assertThat(CAPS).containsExactly(4096);
+            assertThat(attempts(key)).containsExactly("SETTLED");
+        } finally {
+            settings.setMaxOutputTokens(previous);
+        }
+    }
+
+    @Test
     void expandsOnlyOnceForMeteredTruncationWithinConfiguredMaximum() throws Exception {
         int previous = settings.getMaxOutputTokens();
         try {
@@ -490,6 +546,45 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
             clients.shutdownNow();
             assertThat(clients.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void firstRoleLookupAfterAuthenticationIsInsideTheGenerationDeadline() throws Exception {
+        var request = new MockHttpServletRequest("POST", DRAFTS);
+        request.addHeader("Authorization", bearer(login(ADMIN).token()));
+        var input = new ByteArrayInputStream(objectMapper.writeValueAsBytes(Map.of("brief", BRIEF, "totalScore", 80)));
+        var held = new ArrayList<Connection>();
+        int timeout = settings.getTimeoutSeconds();
+        var release = new CountDownLatch(1);
+        try {
+            auth.doFilter(request, new MockHttpServletResponse(), (req, res) ->
+                    assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull());
+            for (int i = 0; i < 5; i++) held.add(dataSource.getConnection());
+            settings.setTimeoutSeconds(1);
+            var unblock = CompletableFuture.runAsync(() -> {
+                try {
+                    release.await(4, TimeUnit.SECONDS);
+                    for (var connection : held) connection.close();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            try {
+                long start = System.nanoTime();
+                assertThatThrownBy(() -> drafts.generate(UUID.randomUUID().toString(), input))
+                        .isInstanceOfSatisfying(AiException.class, ex -> assertThat(ex.getErrorCode()).isEqualTo("AI_TIMEOUT"));
+                assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)).isLessThan(2400);
+            } finally {
+                release.countDown();
+                unblock.get(10, TimeUnit.SECONDS);
+            }
+        } finally {
+            settings.setTimeoutSeconds(timeout);
+            SecurityContextHolder.clearContext();
+            for (var connection : held) connection.close();
+        }
+        assertThat(CALLS.get()).isZero();
     }
 
     @Test

@@ -65,14 +65,15 @@ public class AiGenerationService {
                 && ("admin".equals(user.getRole()) || "super_admin".equals(user.getRole()));
     }
 
-    private void checkAccess(Long id) {
+    void checkAccess(Long id) {
         if (!authorized(id)) throw BusinessException.forbidden("无权生成评分标准");
         if (!settings.available()) throw AiException.unavailable();
     }
 
     long draftUser() {
         Long user = context.getCurrentUserId();
-        checkAccess(user);
+        // Only capture the authenticated principal here. execute() rechecks the role within the deadline.
+        if (user == null) throw BusinessException.forbidden("无权生成评分标准");
         return user;
     }
 

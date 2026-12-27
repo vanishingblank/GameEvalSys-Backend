@@ -145,10 +145,10 @@ public class AiProviderClient {
         if (choices.size() != 1) return ProviderFailure.AI_MULTIPLE_CHOICES;
         JsonNode choice = choices.get(0);
         String finish = choice.path("finish_reason").textValue();
-        if ("length".equals(finish)) return ProviderFailure.AI_OUTPUT_TRUNCATED;
         if ("content_filter".equals(finish) || choice.path("message").hasNonNull("refusal")) {
             return ProviderFailure.AI_OUTPUT_REFUSED;
         }
+        if ("length".equals(finish)) return ProviderFailure.AI_OUTPUT_TRUNCATED;
         if (finish == null || finish.isBlank()) return ProviderFailure.AI_FINISH_MISSING;
         if (!"stop".equals(finish)) return ProviderFailure.AI_FINISH_UNEXPECTED;
         if (content.isMissingNode() || content.isNull()) return ProviderFailure.AI_OUTPUT_EMPTY;
