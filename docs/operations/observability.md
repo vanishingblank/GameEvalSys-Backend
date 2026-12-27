@@ -206,6 +206,33 @@ X-Request-Id: cors-probe-0001
 | 单次请求失败，需要定位原因 | 从响应头/前端错误提示拿 `X-Request-Id`；按 §3.2 在 backend 日志过滤 | 结合 `LogAspect`、异常堆栈与请求路径/时间定位；必要时复现并带上同一 ID |
 | 怀疑配置错误（连错库/Redis） | `/admin/monitor/config` 的脱敏摘要（主机/端口/库名/驱动）；`/admin/monitor/overview.appVersion` | 核对部署 `.env`/compose 环境变量；修改后需重建容器（`restart` 不会应用新环境变量，见 [deploy/README.md](../../deploy/README.md)） |
 
+<a id="rubric-audit"></a>
+### 5.3 排查 AI 打分标准草稿失败
+
+在有只读权限的 MariaDB 会话中按操作时间核对最近登记的 20 次草稿生成或调整。每次预留调用占一行，已登记但未预留的请求也会显示。时间为上海时间，耗时含本地处理。只查询状态和用量，无需复制请求正文或密钥。
+
+```sql
+SELECT r.id, r.started_at, r.status, r.error_code, c.attempt,
+       c.status AS usage_status, c.input_tokens, c.output_tokens,
+       TIMESTAMPDIFF(MICROSECOND, c.started_at, c.ended_at) DIV 1000 AS call_ms
+FROM (SELECT id, started_at, status, error_code FROM ai_generation_run
+      WHERE feature = 'RUBRIC' ORDER BY id DESC LIMIT 20) r
+LEFT JOIN ai_generation_call c ON c.run_id = r.id AND c.batch_no = 0
+ORDER BY r.id DESC, c.attempt;
+```
+
+`error_code` 是整次生成的最终状态。旧记录中的 `AI_UNAVAILABLE` 无法还原具体原因。用量为 `UNKNOWN` 表示未能确认，不能按零消耗处理。
+
+| 诊断码 | 判断和处理 |
+|---|---|
+| `AI_OUTPUT_TRUNCATED` | 模型以 `length` 结束。可先关闭「生成分档说明」，核对输出上限与模型上下文容量。 |
+| `AI_OUTPUT_EMPTY` / `AI_OUTPUT_REFUSED` | 正文为空或模型拒答。检查是否仅有推理内容、过滤标记或拒答字段。 |
+| `AI_NO_CHOICE` / `AI_MULTIPLE_CHOICES` / `AI_CONTENT_FORMAT` | 请核对网关是否返回单个候选和字符串正文。 |
+| `AI_FINISH_MISSING` / `AI_FINISH_UNEXPECTED` | 缺少有效结束标记，或结束原因不受支持。正常完成应返回 `stop`。 |
+| `AI_PROVIDER_ERROR` / `AI_RESPONSE_INVALID` / `AI_RESPONSE_TOO_LARGE` | 网关返回错误对象、响应无法按单个 JSON 解析或超过 256 KiB。 |
+| `AI_HTTP_数字` / `AI_PROVIDER_IO` | 上游 HTTP 状态异常或传输失败。408、504 仍归为 `AI_TIMEOUT`，429 仍归为 `AI_QUOTA_EXCEEDED`。 |
+| `AI_OUTPUT_INVALID` | 完整正文经一次修复仍未通过校验。核对指标满分之和、名称和分档连续性。 |
+
 ## 6. 构建版本、部署版本与数据库 Schema 版本现状
 
 - **构建/部署版本**：`app.version`（`APP_VERSION` 环境变量，默认 `0.0.1-SNAPSHOT`）在 `/admin/monitor/overview.appVersion` 返回；`deploy/docker-single` 与 `deploy/lxc-multi-ct/ct-backend` 的 compose 已透传 `APP_VERSION`。生产发布时应把 `APP_VERSION` 设为发布标签/提交（具体以部署记录与镜像标签为准）；仓库当前**未**生成 `git commit`/`build-info` 字段，也未将其放入监控响应。

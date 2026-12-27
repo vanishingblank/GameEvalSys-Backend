@@ -377,6 +377,20 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
         assertThat(CALLS.get()).isEqualTo(1);
         assertThat(attempts(key)).containsExactly("SETTLED");
         assertThat(totalDebits()).isEqualTo(before + 4136 + 1);
+        // The public 503 stays generic. Only the committed run records the rejection reason.
+        try (var connection = dataSource.getConnection(); var sql = connection.prepareStatement("""
+                SELECT status, error_code, output_tokens FROM ai_generation_run
+                WHERE feature='RUBRIC' AND idempotency_key=SHA2(?,256)
+                """)) {
+            sql.setString(1, key);
+            try (var rows = sql.executeQuery()) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getString("status")).isEqualTo("FAILED");
+                assertThat(rows.getString("error_code")).isEqualTo("AI_OUTPUT_TRUNCATED");
+                assertThat(rows.getLong("output_tokens")).isEqualTo(4096);
+                assertThat(rows.next()).isFalse();
+            }
+        }
     }
 
     @Test

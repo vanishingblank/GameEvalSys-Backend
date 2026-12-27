@@ -138,10 +138,10 @@ public class AiGenerationService {
                 var call = ledger.reserve(id, attempt, user, ceiling, deadline);
                 var result = provider.send(body, deadline, () -> ledger.cancelUnsent(call, cleanupDeadline()));
                 ledger.settle(call, result.inputTokens(), result.outputTokens(), deadline);
-                if (result.text() == null) throw AiException.unavailable();
+                String text = result.requireText();
                 T draft;
                 try {
-                    draft = validate.apply(result.text());
+                    draft = validate.apply(text);
                 } catch (IllegalArgumentException invalid) {
                     continue;
                 }
@@ -152,7 +152,7 @@ public class AiGenerationService {
             }
             throw AiException.invalidOutput();
         } catch (AiException ex) {
-            error = ex.getErrorCode();
+            error = ex.auditCode();
             throw ex;
         } catch (DataAccessException | TransactionException ex) {
             AiException failure = ledgerFailure(deadline);
