@@ -9,9 +9,14 @@ import com.eval.gameeval.models.VO.SubmissionProjectVO;
 import com.eval.gameeval.models.VO.SubmissionRecordVO;
 import com.eval.gameeval.models.VO.SubmissionScoreVO;
 
+import java.io.InputStream;
 import java.util.List;
 
 public interface ISubmissionService {
+    record Download(String name, long size, InputStream input) {}
+
+    ResponseVO<Download> download(Long userId, Long submissionId, String fileType);
+
     ResponseVO<List<SubmissionProjectVO>> getMySubmissionProjects(Long currentUserId);
 
     ResponseVO<SubmissionRecordVO> getMySubmission(Long currentUserId, Long projectId);

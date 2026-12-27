@@ -124,6 +124,12 @@ class SubmissionAttachmentIntegrationTest extends BaseAuthWebIntegrationTest {
         assertThat(unchanged.hasNonNull("pptPath")).isFalse();
         assertThat(unchanged.path("submitCount").asInt()).isEqualTo(2);
         assertThat(submit(student, true).path("submitCount").asInt()).isEqualTo(3);
-        assertHttpStatusAndBodyCode(performPostJson("/submissions/callback", student, projectCallback), 200, 200);
+        assertHttpStatusAndBodyCode(performPostJson("/submissions/callback", student, projectCallback), 200, 400);
+        var matching = Map.of("projectId", "9002", "fileType", "project", "filePath", "/uploads/work.zip",
+                "originalFileName", "work.zip", "size", 100, "fileHash", "a".repeat(64));
+        var notification = performPostJson("/submissions/callback", student, matching);
+        assertHttpStatusAndBodyCode(notification, 200, 200);
+        assertThat(readJson(notification).at("/data/filePath").asText()).isEqualTo("/uploads/work.zip");
+        assertThat(readJson(notification).at("/data/submitCount").asInt()).isEqualTo(3);
     }
 }

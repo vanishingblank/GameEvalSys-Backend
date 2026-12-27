@@ -162,9 +162,10 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 | `GET /submissions/my/projects` | ◐ | ◐ | ◐ | ◐ | 所有启用提交的项目（只读） |
 | `GET /submissions/my`、`GET /submissions/my/history` | ◐ | ◐ | ◐ | ◐ | 仅当前用户自己的提交记录 |
 | `GET /submissions/my/score` | ◐ | ◐ | ◐ | ◐ | 仅当前用户自己的提交；他人 submissionId 返回 404 |
-| `POST /submissions`、`POST /submissions/callback` | ✓ | ✓ | ✓ | ✓ | 服务层强制 `userId = 当前用户`，不可代他人提交；回调文件凭证经 `FileReceiptVerifier` 校验。开启 AI 评分的项目提交成功后由事务提交后登记后台任务（不在请求线程调用模型） |
+| `POST /submissions`、`POST /submissions/callback` | ✓ | ✓ | ✓ | ✓ | 服务层强制 `userId = 当前用户`，不可代他人提交；正式提交的文件回执经 `FileReceiptVerifier` 校验。旧回调只确认本人已签收的同一文件，不能新增或替换附件。开启 AI 评分的项目提交成功后由事务提交后登记后台任务（不在请求线程调用模型） |
 | `GET /submissions/grading-list`、`GET /submissions/grading-stats` | ✓ | ✓ | ◐ | ✗ SEC | 教师工作台列表/统计；`scorer` 仅能查询 `project_scorer` 分配给自己的项目，项目归属在服务层校验 |
 | `GET /submissions/{submissionId}` | ✓ | ✓ | ◐ | ✗ SEC | 评分详情；`scorer` 仅限分配项目，越权返回业务 403/404 |
+| `GET /submissions/{submissionId}/files/{fileType}` | ✓ | ✓ | ◐ | ◐ | `project` 为项目文件，`ppt` 为答辩材料。管理员和评分员遵循评分详情权限，普通用户仅限本人。未认证返回 HTTP 401。越权、附件缺失或完整性校验失败统一返回 HTTP 404。 |
 | `GET /submissions/{submissionId}/ai-score` | ✓ | ✓ | ◐ | ✗ SEC | 只返回当前提交版本且 `READY` 的 AI 参考分；排队/生成中/失败返回对应状态，不触发模型 |
 | `POST /submissions/{submissionId}/score` | ✓ | ✓ | ◐ | ✗ SEC | 保存教师评分草稿，不改变最终成绩；已评分提交拒绝草稿修改 |
 | `PUT /submissions/{submissionId}/score/finalize` | ✓ | ✓ | ◐ | ✗ SEC | 教师确认最终评分，写入 `submission_record` 后才对学生可见 |
@@ -202,6 +203,7 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 | 项目打分记录 | `ScoringRecordServiceImpl.getUserProjectRecords` / `submitScore` | 已分配 scorer 且只能读写自己的记录 | `#projectScopedEndpointsRespectAssignment`、`#scoringRecordPermissionsAndOwnership` |
 | 授权项目列表 | `ProjectServiceImpl.getAuthorizedProjects` | 仅返回当前用户 `project_scorer` 项目 | `#projectScopedEndpointsRespectAssignment` |
 | 用户数据 | `UserServiceImpl` | 管理端接口仅 admin/super；`/users/me/password` 仅改自己 | `#userManagementIsAdminOnlyAndSelfPasswordIsOpenToAllRoles` |
+| 附件下载 | `SubmissionServiceImpl`、`SubmissionStorage` | 以服务端记录选择附件，限定上传目录，拒绝软链并校验长度和 SHA-256 | `SubmissionDownloadIntegrationTest` |
 | 提交记录 | `SubmissionServiceImpl` | 查询/评分结果强制 `userId = 当前用户`；跨用户 404 | `#submissionEndpointsAreScopedToCurrentUser` |
 | 评分标准 | 读取对已认证角色开放、写仅管理端 | 标准为全局只读配置；不影响个人数据 | `#groupReviewerGroupAndStandardPermissions` |
 | 当前用户身份/角色 | `TokenAuthenticationFilter` | 每次请求以 DB `sys_user.is_enabled/is_deleted/role` 为准；停用/删除立即失效；角色变更立即生效 | `TokenAuthenticationFilterTest`、`AuthSessionRotationIntegrationTest#databaseDisableTakesEffectImmediately`、`#databaseRoleChangeIsAuthoritative` |
