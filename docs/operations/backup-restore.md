@@ -102,7 +102,7 @@ mariadb-dump --defaults-extra-file=/root/.backup-my.cnf \
 FILE=/data/backup/mariadb/gameeval_YYYYMMDD_HHMMSS.sql.gz
 gzip -t "$FILE" && echo 'gzip: OK'
 sha256sum -c "$FILE.sha256"
-gunzip -c "$FILE" | grep -c '^CREATE TABLE'                 # 与当前库表数量对照（V9 为 28 张业务表，Flyway 另建历史表，合计 29 张）
+gunzip -c "$FILE" | grep -c '^CREATE TABLE'                 # 与当前库表数量对照（V10 为 28 张业务表，Flyway 另建历史表，合计 29 张）
 gunzip -c "$FILE" | grep -c 'EVENT `update_project_status`' # 应 ≥1（--events）
 gunzip -c "$FILE" | tail -1 | grep -q 'Dump completed'       # 防止截断
 ```
@@ -211,7 +211,8 @@ docker compose exec mariadb sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -D 
 - 事件 `update_project_status` 存在且状态 `ENABLED`；`@@event_scheduler=ON`（Docker 通过 `--event-scheduler=ON`；LXC 需服务配置开启）。
 - 应用账号能连接并读写（`gameeval` 用户授权存在）；后端启动成功，`/admin/monitor/health` 或实际业务只读接口正常（使用测试/管理员账号，勿在生产随意造数）。
 - Redis 已按 §5.4 清理/重建，避免旧会话与旧缓存指向恢复前的数据；如恢复了更早的备份，登录态应要求重新登录。
-- 启动后检查后端日志中的 Flyway 迁移记录（`Successfully applied`/`Schema is up to date`）与迁移版本，确认无失败/校验不匹配（`validate-on-migrate=true`）；当前版本的 `gameeval` 共 **29** 张表（28 张业务表及 `flyway_schema_history`）。启动到 V9 后，历史表包含 V1 及 V2–V9 的成功记录，从旧版本恢复时 Flyway 会追加待迁移版本；若备份含 `ai_settings`，还需保持 `APP_SETTINGS_ENCRYPTION_KEY`（或回退的 `JWT_SECRET`）与备份时一致，否则需在超管「AI 配置」界面重新填写 API Key。若失败，按 [database-migration.md](./database-migration.md) §7 的失败恢复处理（修复根因 → `flyway repair` 清理失败记录 → 重跑幂等迁移；或从迁移前备份恢复），不要重复强制迁移或手工改历史表。
+- 恢复 V10 及后续备份时，核对项目的答辩材料提交方式和历史附件，允许只含项目文件的作业。
+- 启动后检查后端日志中的 Flyway 迁移记录（`Successfully applied`/`Schema is up to date`）与迁移版本，确认无失败/校验不匹配（`validate-on-migrate=true`）；当前版本的 `gameeval` 共 **29** 张表（28 张业务表及 `flyway_schema_history`）。启动到 V9 后，历史表包含 V1 及 V2–V10 的成功记录，从旧版本恢复时 Flyway 会追加待迁移版本；若备份含 `ai_settings`，还需保持 `APP_SETTINGS_ENCRYPTION_KEY`（或回退的 `JWT_SECRET`）与备份时一致，否则需在超管「AI 配置」界面重新填写 API Key。若失败，按 [database-migration.md](./database-migration.md) §7 的失败恢复处理（修复根因 → `flyway repair` 清理失败记录 → 重跑幂等迁移；或从迁移前备份恢复），不要重复强制迁移或手工改历史表。
 - 如数据恢复涉及统计/恶意标记：汇总表在备份中已恢复；若担心与明细不一致，可在低峰期触发一次汇总/恶意标记重建（见 §6.2），不要手工改汇总表。
 
 ### 4.5 单表/局部恢复与常见问题
