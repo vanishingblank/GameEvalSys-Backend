@@ -1,0 +1,189 @@
+package com.eval.gameeval.service.submission;
+
+import com.eval.gameeval.config.AiProperties;
+import com.eval.gameeval.models.entity.SubmissionRecord;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class SubmissionArchiveTest {
+    @TempDir Path root;
+
+    @Test
+    void lateReportAndBusinessCodeSurviveLargeRepositoryWithoutNamesOrNoise() throws Exception {
+        try (var zip = archive()) {
+            entry(zip, "AGENTS.md", "irrelevant".repeat(2200));
+            for (int i = 0; i < 935; i++) entry(zip, "node_modules/lib" + i + ".js", "dependency");
+            entry(zip, "src/internalName.java", "class TaskScheduler { void allocate() {} }");
+            entry(zip, "README.md", "项目架构和实现说明");
+            entry(zip, "privateName/实训报告.docx", report());
+            entry(zip, "app.vue", "const refreshCourse = () => {}");
+        }
+        var extracted = extract();
+        assertThat(extracted.text()).contains("业务调度说明", "任务验证结果", "TaskScheduler", "项目架构",
+                        "refreshCourse", "答辩演示", "【P939-")
+                .doesNotContain("irrelevant", "dependency", "internalName", "privateName", "markerPerson",
+                        "markerTeacher", "markerScore", "markerMember")
+                .hasSizeLessThanOrEqualTo(20000);
+        assertThat(extracted.limitations()).isNotEmpty();
+    }
+
+    @Test
+    void skipsHostileOversizedAndMalformedEntriesWithoutDiscardingGoodFiles() throws Exception {
+        try (var zip = archive()) {
+            entry(zip, "../escape.txt", "unsafe");
+            entry(zip, "C:\\home\\unsafe.txt", "unsafe");
+            entry(zip, "tmp/../x.java", "unsafe");
+            entry(zip, "/outside.txt", "unsafe");
+            entry(zip, "conf/.env.json", "unsafe");
+            entry(zip, "package-lock.json", "unsafe");
+            entry(zip, "src/application.yml", "unsafe");
+            entry(zip, "docs/报告.docx", "invalid");
+            entry(zip, "report.txt", new byte[5 * 1024 * 1024 + 1]);
+            entry(zip, "src/dup.py", "unsafe");
+            entry(zip, "src\\dup.py", "unsafe");
+            entry(zip, "src/core.py", "def allocate():\n  return 8\napi_key = 'secretMarker'");
+        }
+        var extracted = extract();
+        assertThat(extracted.text()).contains("def allocate", "答辩演示").doesNotContain("unsafe", "secretMarker");
+        assertThat(extracted.limitations()).isNotEmpty();
+        assertThat(root.resolve("src")).doesNotExist();
+    }
+
+    @Test
+    void archiveTextAndDefenseRespectCombinedLimitIncludingHeaders() throws Exception {
+        try (var zip = archive()) {
+            for (int i = 0; i < 300; i++) entry(zip, "src/Task" + i + ".java", ("class Task" + i + " {}\n").repeat(100));
+        }
+        var extracted = extract();
+        assertThat(extracted.text()).hasSizeLessThanOrEqualTo(20000).contains("答辩演示");
+        assertThat(extracted.coverage()).contains("提取250个", "限制50个");
+        assertThat(extracted.limitations()).isNotEmpty();
+    }
+
+    @Test
+    void keepsOnlyVerifiedEvidenceIdsWhenTheZipContainsNoReadableFiles() throws Exception {
+        try (var zip = archive()) {
+            entry(zip, "nested.zip", "untrusted");
+            entry(zip, "src/.env.development.json", "untrusted");
+        }
+        var extracted = extract();
+        assertThat(extracted.text()).doesNotContain("untrusted");
+        assertThat(extracted.evidenceIds()).containsExactly("答辩文件");
+        assertThat(extracted.coverage()).contains("跳过2个", "提取0个");
+    }
+
+    @Test
+    void doesNotTrustEntryCrcAndContinuesReadingLaterFiles() throws Exception {
+        try (var zip = archive()) {
+            entry(zip, "report.txt", "badCrcMarker");
+            entry(zip, "src/code.py", "def run_test(): pass");
+        }
+        var path = root.resolve("work.zip");
+        byte[] data = Files.readAllBytes(path);
+        ByteBuffer directory = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        int first = directory.getInt(data.length - ZipEntry.ENDHDR + ZipEntry.ENDOFF);
+        data[first + ZipEntry.CENCRC] ^= 1;
+        Files.write(path, data);
+        var extracted = extract();
+        assertThat(extracted.text()).contains("def run_test").doesNotContain("badCrcMarker");
+        assertThat(extracted.coverage()).contains("解析失败1个");
+    }
+
+    @Test
+    void skipsLargeZipDirectoryBeforeOpeningEntries() throws Exception {
+        try (var zip = archive()) {
+            entry(zip, "report.txt", "untrusted");
+            for (int i = 0; i < 10_000; i++) entry(zip, "d" + i + "/", "");
+        }
+        var result = extract();
+        assertThat(result.text()).contains("答辩演示").doesNotContain("untrusted");
+        assertThat(result.coverage()).contains("项目文件超过读取限制");
+    }
+
+    @Test
+    void chargesTheFullReadBudgetEvenForBinaryTextFiles() throws Exception {
+        try (var zip = archive()) {
+            byte[] binary = new byte[5 * 1024 * 1024];
+            for (int i = 0; i < 5; i++) entry(zip, i + ".txt", binary);
+            entry(zip, "z.txt", "pastLimit");
+        }
+        var result = extract();
+        assertThat(result.text()).doesNotContain("pastLimit");
+        assertThat(result.coverage()).contains("解析失败5个", "限制1个");
+    }
+
+    @Test
+    void unsupportedOnlyZipDoesNotBecomeASizeErrorBecauseOfItsCoverageLabel() throws Exception {
+        try (var zip = archive()) {
+            entry(zip, "image.png", "unreadable");
+        }
+        var file = root.resolve("work.zip");
+        AiProperties settings = new AiProperties();
+        settings.setSubmissionUploadDir(root.toString());
+        var record = new SubmissionRecord().setFilePath("/uploads/work.zip").setFileOriginalName("project.zip")
+                .setFileSize(Files.size(file)).setFileHash(hash(file))
+                .setPptPath("/uploads/work.zip").setPptOriginalName("defense.zip")
+                .setPptSize(Files.size(file)).setPptHash(hash(file));
+        assertThatThrownBy(() -> new SubmissionContentExtractor(settings).extract(record))
+                .isInstanceOf(SubmissionSourceException.class).extracting("code").isEqualTo("AI_SOURCE_UNSUPPORTED");
+    }
+
+    private ZipOutputStream archive() throws IOException {
+        return new ZipOutputStream(Files.newOutputStream(root.resolve("work.zip")));
+    }
+
+    private static void entry(ZipOutputStream zip, String name, String text) throws IOException {
+        entry(zip, name, text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void entry(ZipOutputStream zip, String name, byte[] bytes) throws IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(bytes);
+        zip.closeEntry();
+    }
+
+    private byte[] report() throws IOException {
+        try (var doc = new XWPFDocument(); var out = new ByteArrayOutputStream()) {
+            doc.createParagraph().createRun().setText("指导教师：markerTeacher");
+            doc.createParagraph().createRun().setText("小组成员：markerMember 123456789012");
+            doc.createParagraph().createRun().setText("业务调度说明");
+            doc.createTable(1, 1).getRow(0).getCell(0).setText("任务验证结果");
+            doc.createTable(1, 1).getRow(0).getCell(0).setText("学号 姓名 markerPerson");
+            doc.createTable(1, 1).getRow(0).getCell(0).setText("满分 学生自评 markerScore");
+            doc.write(out);
+            return out.toByteArray();
+        }
+    }
+
+    private SubmissionContentExtractor.Extracted extract() throws Exception {
+        AiProperties settings = new AiProperties();
+        settings.setSubmissionUploadDir(root.toString());
+        var project = root.resolve("work.zip");
+        var defense = Files.writeString(root.resolve("talk.txt"), "答辩演示".repeat(3500));
+        return new SubmissionContentExtractor(settings).extract(new SubmissionRecord()
+                .setFilePath("/uploads/work.zip").setFileOriginalName("work.zip")
+                .setFileSize(Files.size(project)).setFileHash(hash(project))
+                .setPptPath("/uploads/talk.txt").setPptOriginalName("talk.txt")
+                .setPptSize(Files.size(defense)).setPptHash(hash(defense)));
+    }
+
+    private static String hash(Path path) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)));
+    }
+}

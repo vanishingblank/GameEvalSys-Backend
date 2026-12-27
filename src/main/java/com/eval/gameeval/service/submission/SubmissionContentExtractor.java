@@ -33,9 +33,9 @@ import org.apache.poi.xwpf.usermodel.XWPFTableRow;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
@@ -49,12 +49,12 @@ import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 /**
  * 从已上传的作业文件中提取可供评分的纯文本。
@@ -68,9 +68,6 @@ import java.util.zip.ZipInputStream;
 @RequiredArgsConstructor
 public class SubmissionContentExtractor {
     static final long MAX_DIRECT_FILE_BYTES = 100L * 1024 * 1024;
-    static final int MAX_ARCHIVE_ENTRIES = 250;
-    static final long MAX_ARCHIVE_ENTRY_BYTES = 5L * 1024 * 1024;
-    static final long MAX_ARCHIVE_TOTAL_BYTES = 25L * 1024 * 1024;
     static final int MAX_TEXT_FILE_BYTES = 2 * 1024 * 1024;
     static final int MAX_PER_FILE_CHARS = 12_000;
     static final int MAX_TOTAL_CHARS = 20_000;
@@ -83,78 +80,100 @@ public class SubmissionContentExtractor {
 
     private final AiProperties settings;
 
-    public record Extracted(String text, List<String> limitations) {}
+    public record Extracted(String text, List<String> limitations, Set<String> evidenceIds, String coverage) {}
 
-    public Extracted extract(SubmissionRecord record) {
-        List<String> limitations = new ArrayList<>();
-        StringBuilder combined = new StringBuilder();
-        boolean anyReadable = false;
-
-        anyReadable |= appendFile(combined, limitations, "项目文件", record.getFilePath(),
-                record.getFileHash(), record.getFileSize(), record.getFileOriginalName(), 0);
-        anyReadable |= appendFile(combined, limitations, "答辩文件", record.getPptPath(),
-                record.getPptHash(), record.getPptSize(), record.getPptOriginalName(), combined.length());
-
-        if (combined.toString().isBlank()) {
-            if (!anyReadable && !limitations.isEmpty()) {
-                boolean onlyLimit = limitations.stream()
-                        .allMatch(item -> item.contains("超过") || item.contains("限制"));
-                throw new SubmissionSourceException(onlyLimit ? "AI_SOURCE_LIMIT" : "AI_SOURCE_UNSUPPORTED",
-                        onlyLimit ? "上传的文件超出评分内容读取限制" : "上传的文件暂不支持提取评分内容");
-            }
-            throw new SubmissionSourceException("AI_SOURCE_EMPTY", "上传的文件没有可读取的评分内容");
-        }
-        String text = combined.length() > MAX_TOTAL_CHARS
-                ? combined.substring(0, MAX_TOTAL_CHARS) + "\n…（内容过长，已截断）"
-                : combined.toString();
-        return new Extracted(text, List.copyOf(limitations));
+    private static final class Materials {
+        final StringBuilder text = new StringBuilder();
+        final List<String> limitations = new ArrayList<>();
+        final Set<String> ids = new LinkedHashSet<>();
+        final List<String> coverage = new ArrayList<>();
+        boolean archivePresent;
+        boolean onlyLimits = true;
     }
 
-    private boolean appendFile(StringBuilder combined, List<String> limitations, String label,
-                               String storedPath, String storedHash, Long storedSize,
-                               String originalName, int alreadyChars) {
+    public Extracted extract(SubmissionRecord record) {
+        return extract(record, new SubmissionRubric(List.of(), BigDecimal.ZERO));
+    }
+
+    public Extracted extract(SubmissionRecord record, SubmissionRubric rubric) {
+        Materials materials = new Materials();
+        appendFile(materials, rubric, "项目文件", "P", record.getFilePath(),
+                record.getFileHash(), record.getFileSize(), record.getFileOriginalName());
+        appendFile(materials, rubric, "答辩文件", "D", record.getPptPath(),
+                record.getPptHash(), record.getPptSize(), record.getPptOriginalName());
+        if (materials.text.isEmpty()) {
+            if (materials.limitations.isEmpty()) {
+                throw new SubmissionSourceException("AI_SOURCE_EMPTY", "上传的文件没有可读取的评分内容");
+            }
+            throw new SubmissionSourceException(materials.onlyLimits ? "AI_SOURCE_LIMIT" : "AI_SOURCE_UNSUPPORTED",
+                    materials.onlyLimits ? "上传的文件超出评分内容读取限制" : "上传的文件暂不支持提取评分内容");
+        }
+        if (materials.archivePresent) {
+            materials.coverage.add("编号 P 为项目包、D 为答辩包，数字依次表示包内文件序号（不计目录）和片段序号");
+        }
+        return new Extracted(materials.text.toString(), List.copyOf(materials.limitations),
+                materials.archivePresent ? Collections.unmodifiableSet(materials.ids) : Set.of(),
+                String.join("；", materials.coverage));
+    }
+
+    private void appendFile(Materials materials, SubmissionRubric rubric, String label, String prefix,
+                            String storedPath, String storedHash, Long storedSize, String originalName) {
         if (storedPath == null || storedPath.isBlank() || storedHash == null || storedHash.isBlank()
                 || storedSize == null || storedSize <= 0) {
             throw new SubmissionSourceException("AI_SOURCE_UNAVAILABLE", label + "信息不完整，无法读取评分内容");
         }
-        Path root = storageRoot();
-        Path file = resolveInside(root, storedPath);
+        Path file = resolveInside(storageRoot(), storedPath);
         verify(file, storedHash, storedSize, label);
         String ext = extension(originalName, storedPath);
-        if (ext.isEmpty()) {
-            limitations.add(label + "格式无法识别，未提取内容");
-            return false;
+        boolean archive = "zip".equals(ext);
+        materials.archivePresent |= archive;
+        String header = (materials.text.isEmpty() ? "" : "\n\n") + "【" + label + "】\n";
+        int room = Math.min(MAX_PER_FILE_CHARS, MAX_TOTAL_CHARS - materials.text.length() - header.length());
+        if (!archive && !supported(ext)) {
+            missing(materials, label + (ext.isEmpty() ? "格式无法识别" : "格式 ." + ext + " 不支持读取"), false);
+            return;
         }
-        if (!"zip".equals(ext) && !supported(ext)) {
-            limitations.add(label + "格式 ." + ext + " 首期不支持读取，未提取内容");
-            return false;
+        if (!archive && storedSize > MAX_DIRECT_FILE_BYTES) {
+            missing(materials, label + "超过 100 MB", true);
+            return;
         }
-        if (!"zip".equals(ext) && size(file) > MAX_DIRECT_FILE_BYTES) {
-            limitations.add(label + "超过 100 MB，未提取内容");
-            return false;
-        }
-        int room = Math.max(0, Math.min(MAX_PER_FILE_CHARS, MAX_TOTAL_CHARS - alreadyChars));
-        if (room <= 0) {
-            limitations.add(label + "内容超出总字数上限，未继续提取");
-            return false;
-        }
-        String text;
         try {
-            text = "zip".equals(ext) ? extractZip(file, room, limitations, label) : extractFile(file, ext, room);
+            String text;
+            if (archive) {
+                var result = SubmissionArchive.read(file, this, rubric, room, prefix);
+                String coverage = label + " " + result.coverage();
+                materials.coverage.add(coverage);
+                if (result.partial() || result.selection().text().isBlank()) materials.limitations.add(coverage);
+                materials.onlyLimits &= result.onlyLimits();
+                materials.ids.addAll(result.selection().ids());
+                text = result.selection().text();
+            } else {
+                text = extractFile(file, ext, room);
+                if (!text.isBlank()) materials.ids.add(label);
+                if (text.length() == room || (TEXT_EXTENSIONS.contains(ext) && storedSize > MAX_TEXT_FILE_BYTES)) {
+                    String warning = label + "达到读取限制，仅提供节选";
+                    materials.coverage.add(warning);
+                    materials.limitations.add(warning);
+                }
+            }
+            if (text.isBlank()) {
+                if (!archive) missing(materials, label + "内容为空", false);
+                return;
+            }
+            materials.text.append(header).append(text.strip());
+        } catch (SubmissionSourceException ex) {
+            boolean limited = "AI_SOURCE_LIMIT".equals(ex.code());
+            missing(materials, label + (limited ? "超过读取限制" : "无法解析"), limited);
         } catch (Exception ex) {
             log.warn("作业材料解析失败: label={}, ext={}, error={}", label, ext, ex.getClass().getSimpleName());
-            limitations.add(label + "解析失败，未提取内容");
-            return false;
+            missing(materials, label + "解析失败", false);
         }
-        if (text == null || text.isBlank()) {
-            limitations.add(label + "未提取到文本内容");
-            return false;
-        }
-        if (combined.length() > 0) {
-            combined.append("\n\n");
-        }
-        combined.append("【").append(label).append("】\n").append(text.strip());
-        return true;
+    }
+
+    private static void missing(Materials materials, String issue, boolean limited) {
+        materials.onlyLimits &= limited;
+        materials.limitations.add(issue + "，未提取内容");
+        materials.coverage.add(issue + "，未提取内容");
     }
 
     private Path storageRoot() {
@@ -222,14 +241,6 @@ public class SubmissionContentExtractor {
         }
     }
 
-    private static long size(Path file) {
-        try {
-            return Files.size(file);
-        } catch (IOException ex) {
-            throw new SubmissionSourceException("AI_SOURCE_UNAVAILABLE", "作业文件不可读");
-        }
-    }
-
     private static String sha256(Path file) throws IOException {
         try (InputStream in = Files.newInputStream(file)) {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -282,9 +293,6 @@ public class SubmissionContentExtractor {
     }
 
     String extractBytes(byte[] bytes, String ext, int maxChars) throws Exception {
-        if (bytes.length > MAX_ARCHIVE_ENTRY_BYTES) {
-            throw new SubmissionSourceException("AI_SOURCE_LIMIT", "压缩包条目超过大小限制");
-        }
         if ("pdf".equals(ext)) {
             return extractPdf(bytes, maxChars);
         }
@@ -383,69 +391,6 @@ public class SubmissionContentExtractor {
         return cap(out.toString(), maxChars);
     }
 
-    private String extractZip(Path file, int maxChars, List<String> limitations, String label) throws IOException {
-        StringBuilder out = new StringBuilder();
-        int entries = 0;
-        long totalBytes = 0;
-        try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(file))) {
-            ZipEntry entry;
-            while ((entry = zip.getNextEntry()) != null) {
-                if (entry.isDirectory()) continue;
-                if (++entries > MAX_ARCHIVE_ENTRIES) {
-                    limitations.add(label + "压缩包条目超过 " + MAX_ARCHIVE_ENTRIES + " 个，已停止解析");
-                    break;
-                }
-                String name = entry.getName() == null ? "" : entry.getName();
-                String baseName = basename(name);
-                String ext = extension(baseName, "");
-                if (ext.isEmpty() || "zip".equals(ext) || !supported(ext)) {
-                    continue;
-                }
-                long declared = entry.getSize();
-                if (declared > MAX_ARCHIVE_ENTRY_BYTES || totalBytes + Math.max(0, declared) > MAX_ARCHIVE_TOTAL_BYTES) {
-                    limitations.add(label + "压缩包内文件超过大小限制，已停止解析");
-                    break;
-                }
-                byte[] bytes = readEntry(zip, MAX_ARCHIVE_ENTRY_BYTES);
-                if (bytes == null) {
-                    limitations.add(label + "压缩包内文件超过大小限制，已停止解析");
-                    break;
-                }
-                totalBytes += bytes.length;
-                if (totalBytes > MAX_ARCHIVE_TOTAL_BYTES) {
-                    limitations.add(label + "压缩包解压内容超过大小限制，已停止解析");
-                    break;
-                }
-                int remaining = maxChars - out.length();
-                if (remaining <= 0) break;
-                try {
-                    String text = extractBytes(bytes, ext, remaining);
-                    if (text != null && !text.isBlank()) {
-                        if (out.length() > 0) out.append("\n---\n");
-                        appendLimited(out, "[" + baseName + "]\n" + text.strip(), maxChars);
-                    }
-                } catch (Exception ex) {
-                    limitations.add(label + "压缩包内部分文件解析失败，已跳过");
-                }
-            }
-        }
-        return cap(out.toString(), maxChars);
-    }
-
-    private static byte[] readEntry(InputStream in, long limit) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int read;
-        long total = 0;
-        while ((read = in.read(buffer)) >= 0) {
-            if (read == 0) continue;
-            total += read;
-            if (total > limit) return null;
-            out.write(buffer, 0, read);
-        }
-        return out.toByteArray();
-    }
-
     static boolean supported(String ext) {
         return "pdf".equals(ext) || "docx".equals(ext) || "doc".equals(ext) || "pptx".equals(ext)
                 || "ppt".equals(ext) || "xlsx".equals(ext) || "xls".equals(ext)
@@ -465,13 +410,6 @@ public class SubmissionContentExtractor {
         if (dot < 0 || dot == base.length() - 1) return "";
         String ext = base.substring(dot + 1).toLowerCase(Locale.ROOT);
         return ext.matches("[a-z0-9]{1,8}") ? ext : "";
-    }
-
-    private static String basename(String name) {
-        String cleaned = name.replace('\\', '/');
-        int slash = cleaned.lastIndexOf('/');
-        String base = slash >= 0 ? cleaned.substring(slash + 1) : cleaned;
-        return base.length() > 120 ? base.substring(0, 120) : base;
     }
 
     private static String decodeText(byte[] bytes, int maxChars) {
