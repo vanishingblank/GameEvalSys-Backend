@@ -34,14 +34,14 @@
 - **权威来源**：`shared/mariadb/01-schema.sql`（28 张业务表 + 索引/外键 + 菜单/角色菜单种子 + 事件 `update_project_status`）为全新安装权威 Schema；`lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（实测 `diff` 为空，修改时需保持同步）。
 - **Flyway 版本化迁移（默认启用）**：`pom.xml` 引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`，覆盖 Spring Boot 管理的 9.22.3 以支持 MariaDB 11.4）；`application.yml` 配置 `spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。迁移链从 V1 空库基线开始。V2 补齐旧部署结构，V3 新增 AI 审计与预算，V4 加入可空评分分档，V5 新增统计报告表和运行租约字段，V6 新增互评名单与成员两表，V7 新增作业 AI 评分任务表、AI 参考分字段与「提交作业」「作业评分」菜单。
 - **全新安装**：
-  - `docker-single`：MariaDB 首次启动（数据目录为空）由 initdb 导入 `shared/mariadb/01-schema.sql`；后端启动时 Flyway 记录基线 V1，再执行幂等的 V2–V8。
-  - LXC：可手工导入 `lxc-multi-ct/ct-mariadb/01-schema.sql` 后启动后端（同样记录 V1 基线并执行 V2–V8）；或仅创建空库 `gameeval`（utf8mb4），由后端启动时 Flyway 依次执行 V1–V8。
+  - `docker-single`：MariaDB 首次启动（数据目录为空）由 initdb 导入 `shared/mariadb/01-schema.sql`；后端启动时 Flyway 记录基线 V1，再执行幂等的 V2–V9。
+  - LXC：可手工导入 `lxc-multi-ct/ct-mariadb/01-schema.sql` 后启动后端（同样记录 V1 基线并执行 V2–V9）；或仅创建空库 `gameeval`（utf8mb4），由后端启动时 Flyway 依次执行 V1–V9。
 - **既有库升级**：旧版部署库启动新版后端时，Flyway 以 `baseline-version=1` 记录基线（不重放 V1）并执行待迁移版本；已迁移至 V6 的库仅追加 V7。升级前必须备份（见 §5 与 `docs/operations/backup-restore.md`）；升级步骤、失败恢复、验证记录与账号权限以 [../docs/operations/database-migration.md](../docs/operations/database-migration.md)、`deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md` 与 [../docs/adr/0002-schema-authority-and-migrations.md](../docs/adr/0002-schema-authority-and-migrations.md) 为准。
 - **账号权限**：Flyway 需要 DDL 与 `EVENT` 权限（V1/V2 会创建事件）。`docker-single` 的 `MARIADB_USER` 被授予业务库全部权限，可直接迁移；LXC 可按 B07 建议拆分“迁移账号（DDL/EVENT）+ 运行账号（DML）”，不要长期用 root 作为应用账号。
 - **禁止**直接对生产库执行临时 DDL 或手工修补汇总表；`FLYWAY_ENABLED=false` 仅限排障/特殊迁移（需自行确保 Schema 已迁移到位）。
 - `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 为历史脚本/手工迁移（已标注废弃/归档），**不再作为新环境初始化依据**，不要据此建库。
 - 修改 Schema 后必须同步：新增 `src/main/resources/db/migration/V{N}__*.sql`（已发布迁移不可改）、权威 `01-schema.sql`（shared 与 LXC 副本）、测试夹具、`docs/operations/database-migration.md` 与备份/恢复说明，并在旧版 schema 副本上演练升级。
-- **验证与同步检查**：应用启动后 `gameeval` 共 **29** 张表（28 张业务表及 `flyway_schema_history`，历史表含 V1 与 V2–V8 成功记录；仅导入 schema 未启动时为 28）；事件 `update_project_status` 存在且 `@@event_scheduler=1`。权威 schema、LXC 副本与 Flyway 迁移的一致性检查使用 `./deploy/shared/mariadb/check-schema-sync.sh`。 CI（`.github/workflows/ci.yml`）已接入该检查（初始化测试库前运行）。
+- **验证与同步检查**：应用启动后 `gameeval` 共 **29** 张表（28 张业务表及 `flyway_schema_history`，历史表含 V1 与 V2–V9 成功记录；仅导入 schema 未启动时为 28）；事件 `update_project_status` 存在且 `@@event_scheduler=1`。权威 schema、LXC 副本与 Flyway 迁移的一致性检查使用 `./deploy/shared/mariadb/check-schema-sync.sh`。 CI（`.github/workflows/ci.yml`）已接入该检查（初始化测试库前运行）。
 
 ## 4. 数据库事件管理（项目状态自动更新）
 
@@ -101,7 +101,7 @@ STARTS TIMESTAMP(CURRENT_DATE + INTERVAL 1 DAY, '03:00:00');
 1. **`APP_REDIS_USER*` 为可选 ACL 预置**：`redis-init.sh` 仅在 `APP_REDIS_USER_PASSWORD` 非空时执行 `ACL SETUSER`；当前后端使用默认用户 + `REDIS_PASSWORD` 认证，不消费该 ACL 用户；ACL 用户为运行时创建，不随 RDB/AOF 持久化（Redis 重启后需重新初始化）。保持 `APP_REDIS_USER_PASSWORD` 为空即可。
 2. **Refresh Cookie 路径**：默认 `/api/v1/auth/refresh` 依赖反代前缀；后端直连根路径时改为 `/auth/refresh`；`Secure=true` + `SameSite=None` 需 HTTPS。
 3. **初始管理员默认值**：`.env.example` 中的 `APP_ADMIN_INIT_PASSWORD_HASH` 对应公开示例口令 `admin123`，仅用于首次初始化演示；生产必须替换或关闭初始化。
-4. **B07 Schema/迁移（Flyway）**：Flyway 默认在应用启动时运行（`FLYWAY_ENABLED` 可临时关闭）；`docker-single` 仍由 MariaDB initdb 导入 `01-schema.sql`，随后 Flyway 记录 V1 基线并执行 V2–V8；LXC 可选择导入 schema 或空库交由 Flyway 执行 V1–V8。迁移/失败恢复/权限细节与验证记录以 [../docs/operations/database-migration.md](../docs/operations/database-migration.md)、`deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md` 与 ADR-0002 为准；若后续 compose 的数据库初始化方式调整（例如完全由 Flyway 接管），同步更新本目录下各 README。
+4. **B07 Schema/迁移（Flyway）**：Flyway 默认在应用启动时运行（`FLYWAY_ENABLED` 可临时关闭）；`docker-single` 仍由 MariaDB initdb 导入 `01-schema.sql`，随后 Flyway 记录 V1 基线并执行 V2–V9；LXC 可选择导入 schema 或空库交由 Flyway 执行 V1–V9。迁移/失败恢复/权限细节与验证记录以 [../docs/operations/database-migration.md](../docs/operations/database-migration.md)、`deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md` 与 ADR-0002 为准；若后续 compose 的数据库初始化方式调整（例如完全由 Flyway 接管），同步更新本目录下各 README。
 5. **应用数据库账号权限**：Flyway 由应用启动执行时，应用账号需要相应 DDL/`EVENT` 权限；docker-single 的 `MARIADB_USER` 已具备业务库全部权限；LXC 建议按 B07 的迁移账号/运行账号拆分建议配置，不要长期使用 root。
 
 ## 7. 监控与排障入口
@@ -125,12 +125,12 @@ STARTS TIMESTAMP(CURRENT_DATE + INTERVAL 1 DAY, '03:00:00');
 | `AI_SUBMISSION_WORKER_ENABLED` | 默认 `true`，控制该实例是否领取作业评分任务；多实例部署可只在一台开启工作线程。界面保存后以界面开关为准，实时应用 |
 | `AI_SUBMISSION_WORKERS` | 每实例工作线程数，默认 2，允许 1–16。界面可修改，但已启动实例的工作线程数需重启后端后完全生效 |
 | `AI_SUBMISSION_QUEUE_LIMIT` | 全局排队上限，默认 100，允许 1–10000；队列满时任务以 `AI_QUEUE_FULL` 失败，不调用模型 |
-| `AI_SUBMISSION_LEASE_SECONDS` | 默认 60，下限为 `AI_TIMEOUT_SECONDS + 5`，上限 600；进程中断后过期任务按失败收尾，不重试超时调用 |
+| `AI_SUBMISSION_LEASE_SECONDS` | 默认 150，下限为 `AI_SUBMISSION_TIMEOUT_SECONDS + 5`，上限 600；进程中断后过期任务按失败收尾，不重试超时调用 |
 | `AI_SUBMISSION_UPLOAD_DIR` | 服务端读取上传材料的只读目录根，默认 `./uploads`；容器部署通常为 `/uploads`，由 compose 将 `UPLOAD_DIR` 只读挂载到该路径。不得配置到不受控目录 |
 | `AI_REPORT_WORKER_ENABLED` | 默认 `true`，控制该实例是否领取任务。API 能力由功能开关和配置决定，启用报告时至少要有一个实例运行工作线程。界面保存后以界面开关为准，实时应用 |
 | `AI_REPORT_WORKERS` | 每实例工作线程数，默认 2，允许 1–16。界面可修改，但已启动实例的工作线程数需重启后端后完全生效 |
 | `AI_REPORT_QUEUE_LIMIT` | 全局排队上限，仅计待领取报告。默认 100，允许 1–10000，队列满时拒绝新任务 |
-| `AI_REPORT_LEASE_SECONDS` | 默认 60，下限为 `AI_TIMEOUT_SECONDS + 5`，上限 600 |
+| `AI_REPORT_LEASE_SECONDS` | 默认 60，下限为 `AI_REPORT_TIMEOUT_SECONDS + 5`，上限 600 |
 | `AI_ENDPOINT` | 默认空。默认仅接受精确地址 `https://api.deepseek.com/chat/completions`。如使用自建/受控 OpenAI 兼容网关，必须把完整地址同时写入 `AI_ALLOWED_ENDPOINTS`；不接受查询参数、片段或 userinfo，不跟随重定向。启用自定义地址后 API Key 会发送到该地址，只允许受信任网关 |
 | `AI_ALLOWED_ENDPOINTS` | 默认空。逗号分隔的额外完整地址白名单（精确匹配，仅 `http`/`https`，禁止 userinfo、查询参数、片段）。为空时只能使用官方 DeepSeek 地址；只应填写受信任网关。修改后需重启后端。仅用于首次界面保存前的环境变量模式；在界面保存后，界面填写的地址与模型会成为精确白名单并覆盖此项 |
 | `AI_PROVIDER`、`AI_MODEL` | 供应商字段仍固定为 `deepseek`（默认，自定义网关也沿用该审计标识）。模型默认空，须明确选用内置 `deepseek-flash`/`deepseek-v4-pro`，或使用显式写入 `AI_ALLOWED_MODELS` 的模型名。两者写入运行审计。界面保存配置后模型以界面值为准 |
@@ -139,7 +139,16 @@ STARTS TIMESTAMP(CURRENT_DATE + INTERVAL 1 DAY, '03:00:00');
 | `APP_SETTINGS_ENCRYPTION_KEY` | 可选但生产建议明确配置。AI 配置界面保存 API Key 时的 AES-GCM 主密钥（建议 32 位以上随机字符串）；所有后端实例必须一致并妥善备份。留空时回退使用非默认占位值的 `JWT_SECRET` 派生；两者均为空或默认占位时，界面拒绝保存 API Key。主密钥轮换或更换会导致已存密文无法解密，需在界面重新填写 Key |
 | `AI_DAILY_TOKENS`、`AI_REPORT_DAILY_TOKENS`、`AI_SUBMISSION_DAILY_TOKENS` | 草稿、报告与作业 AI 评分各自按上海自然日计量的全局 token 上限。均默认 0 |
 | `AI_REQUESTS_PER_MINUTE` | 共享同一个限额值，草稿、报告、复核与作业评分按功能分别计单用户每自然分钟调用次数。默认 0 |
-| `AI_MAX_OUTPUT_TOKENS`、`AI_TIMEOUT_SECONDS` | 每次输出默认 4096，允许 1–32768。同次生成的首调和一次可能的修复共用 1–25 秒，默认 25 秒。同步草稿的代理读超时须留出余量 |
+| `AI_RUBRIC_MAX_OUTPUT_TOKENS`、`AI_RUBRIC_TIMEOUT_SECONDS` | 新建和修订评分标准。默认 8192 token、90 秒，超时可设 1–100 秒 |
+| `AI_SUBMISSION_MAX_OUTPUT_TOKENS`、`AI_SUBMISSION_TIMEOUT_SECONDS` | 作业评分。默认 8192 token、120 秒，超时可设 1–300 秒 |
+| `AI_REPORT_MAX_OUTPUT_TOKENS`、`AI_REPORT_TIMEOUT_SECONDS` | 统计报告。默认 512 token、30 秒，超时可设 1–300 秒 |
+| `AI_REVIEW_MAX_OUTPUT_TOKENS`、`AI_REVIEW_TIMEOUT_SECONDS` | 互评复核。默认 256 token、30 秒，超时可设 1–30 秒 |
+| `AI_RUBRIC_BRIEF_MAX_CHARS` | 新建草稿的简述上限，默认 8000 字符，可设 20–8000 |
+| `AI_SUBMISSION_MATERIAL_MAX_CHARS` | 作业与答辩合计字符上限，默认 32000，可设 2000–64000 |
+
+各项输出上限可设 1–32768 token。模型上下文还要容纳系统提示、输入材料、评分标准和结构说明。配置前应按实际模型容量预留空间。草稿与作业首次输出最多 4096 token，仍受各自较低的上限约束。若模型以 `length` 结束、用量可信且有更高可用上限，允许按该业务上限重新生成一次。扩容与格式修复共用一次机会，共享截止时间，每次分别预留和结算额度。
+
+旧环境变量 `AI_MAX_OUTPUT_TOKENS` 和 `AI_TIMEOUT_SECONDS` 仅在未指定对应业务变量时生效。未指定超时时，若旧租约不足以容纳报告或作业的新默认值和 5 秒余量，沿用原 25 秒超时。V9 保留旧配置行的输出上限、超时与 2000/20000 字符限制。超管点「填入推荐值」可预览新值和租约，核对后点「保存配置」生效。此操作不改变每日预算或开关。
 
 > 配置来源：在超级管理员首次通过「AI 配置」界面保存前，上表 `AI_*` 环境变量是启动时的配置来源；保存后，数据库单行 `ai_settings` 成为唯一来源（重启仍以数据库为准），之后修改上述环境变量不会覆盖界面配置（`AI_SUBMISSION_UPLOAD_DIR`、报告异常阈值和 `AI_PROVIDER` 仍仅由环境/代码管理）。部署前如需完全以环境变量管理，不要保存界面配置；已经保存的，需由超管在界面调整，或在停服备份后删除 `ai_settings` 行并重启回退到环境变量（会丢失界面配置和已加密保存的 Key）。
 
@@ -149,7 +158,7 @@ STARTS TIMESTAMP(CURRENT_DATE + INTERVAL 1 DAY, '03:00:00');
 
 - 总开关与功能开关：`AI_ENABLED`、打分标准草稿/调整、评审复核、统计报告、作业 AI 评分；
 - 模型接入：完整 Chat Completions 地址、模型名（如内置 `deepseek-flash`/`deepseek-v4-pro` 或自建网关模型）、API Key（只写不回显，留空保持原 Key）；
-- 每日 Token 预算（四项功能分别设置）、每分钟请求上限、单次最大输出 Token、模型超时；
+- 各业务的每日 Token 预算、单次最大输出和模型超时，草稿与作业材料输入上限，以及共用的每分钟请求上限；
 - 后台任务：报告/作业评分 worker 开关、工作线程数、租约时长、队列上限；
 - 只读展示：供应商标识固定 `deepseek`、限流/租约合法性、各功能运行时就绪状态、配置来源、修订号与最后修改人/时间、只读上传目录。上传目录（`AI_SUBMISSION_UPLOAD_DIR`）与报告异常阈值不在界面修改。
 
@@ -163,7 +172,7 @@ STARTS TIMESTAMP(CURRENT_DATE + INTERVAL 1 DAY, '03:00:00');
 
 ### DeepSeek 接入与升级
 
-按 [DeepSeek 官方说明](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion) 使用非流式 Chat Completions。草稿、调整和报告都显式关闭思考模式，使用 `json_object`。系统消息包含输出结构，服务端仍校验草稿业务规则或报告候选键。只接收正常结束的非空正文。输出被截断、只有空白或只含推理内容时不交付、不修复，仍核算已消耗的用量。
+按 [DeepSeek 官方说明](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion) 使用非流式 Chat Completions。草稿、调整和报告都显式关闭思考模式，使用 `json_object`。系统消息包含输出结构，服务端仍校验草稿业务规则或报告候选键。只接收正常结束的非空正文。输出被截断、只有空白或只含推理内容时不交付，仍核算已消耗的用量。
 
 1. 先停止受理新任务，等待旧任务完成，核对未结算用量。所有实例统一升级，保留旧审计与报告。提示词版本更新为 `rubric-v2` 和 `report-v2`，结构版本不变。旧任务不自动换模型续跑，勿将已使用的请求标识重用于新任务。
 2. 未获授权时保持总开关、功能开关关闭，地址、模型和密钥留空，预算为零。正式启用前按能力确认外发材料、使用人、地区、留存与删除、预算和计量。仅在后端注入专用密钥。不要将旧服务凭据沿用到 DeepSeek。
@@ -181,7 +190,7 @@ STARTS TIMESTAMP(CURRENT_DATE + INTERVAL 1 DAY, '03:00:00');
 | 查看中央目录 | 10,000 个条目（含目录），目录信息 8 MiB |
 | 打开候选文件 | 250 个，其中 Office 和 PDF 合计至多 12 个。单个解压后 5 MiB，累计读取预算 25 MiB |
 | 本地候选文本 | 每份报告类材料 64,000 字符，每份说明或源码 16,000 字符，累计 1,200,000 字符 |
-| 选入模型的材料 | 每个上传文件正文至多 12,000 字符（含包内片段编号），项目与答辩连同文件标签合计至多 20,000 字符。评分标准和系统提示另计 |
+| 选入模型的材料 | 每个上传文件正文至多占总上限的 60%（默认 19,200 字符，含包内片段编号），项目与答辩连同文件标签合计默认至多 32,000 字符。评分标准和系统提示另计 |
 
 教师看到的“提取”指本地得到可用文本，“选入”指实际提供给模型的文件节选。`【P939-3】` 表示项目包中第 939 个非目录文件的第 3 个片段，序号按包内原始目录顺序计算。服务端拒收未知编号，教师仍需核实引用与得分是否相符。模型无法判断未入选的内容或现场表现。输出须通过结构、指标覆盖、分值范围、精度及文本长度检查，总分由服务端汇总，非法输出最多修复一次。
 
@@ -213,9 +222,9 @@ services:
 
 ### 评分标准草稿
 
-每次首调和修复都预留请求 JSON 的 UTF-8 字节数加 1024 余量及最大输出 token，按实际用量结算。该上界按字节分词模型估算，需先与获准供应商的实际计量核对。用量缺失、总量矛盾、结算失败或请求结果未知时保留占用，以调用明细的 UNKNOWN 状态人工核查，不自动补发。仅在收到完整候选正文且草稿校验失败时允许一次修复。错误体、缺失候选或截断不触发修复。若截断响应附有一致的用量，按实际值结算并返回 503。关闭能力后仍会清理超时租约。不得把本地估算当成供应商硬性账单上限。
+每次首调和修复都预留请求 JSON 的 UTF-8 字节数加 1024 余量及最大输出 token，按实际用量结算。该上界按字节分词模型估算，需先与获准供应商的实际计量核对。用量缺失、总量矛盾、结算失败或请求结果未知时保留占用，以调用明细的 UNKNOWN 状态人工核查，不自动补发。错误体、缺失候选不触发修复。若截断用量可信且已无扩容机会，返回 422 和 `AI_OUTPUT_TRUNCATED`。关闭能力后仍会清理超时租约。不得把本地估算当成供应商硬性账单上限。
 
-每个实例最多同时执行 20 个同步生成请求。不排队，饱和时返回 503。连接池等待、预留、外呼、结算和成功写回共用剩余时限，其中预留 100 毫秒供收尾及返回错误。预留超时回滚两个额度桶。预留提交后若能确认尚未发送，标记 NOT_SENT 并退回对应分钟及当日额度。超时后不再调用供应商或交付草稿。失败收尾的 SQL 使用单独的 1 秒上限，调用方不等待超出请求时限的清理。收尾失败由到期租约兜底，未能确认的计量仍需人工核对。
+前端使用异步新建和调整，任务结果只在发起实例内存保留 3 分钟，最多 64 项。多实例需让轮询回到同一实例。重启后未取回的草稿失效，关闭页面只会停止等待。旧同步客户端需按生成时限调整代理读超时。每个实例最多同时执行 20 个生成请求。不排队，饱和时返回 503。连接池等待、预留、外呼、结算和成功写回共用剩余时限，其中预留 100 毫秒供收尾及返回错误。预留超时回滚两个额度桶。预留提交后若能确认尚未发送，标记 NOT_SENT 并退回对应分钟及当日额度。超时后不再调用供应商或交付草稿。失败收尾的 SQL 使用单独的 1 秒上限，调用方不等待超出请求时限的清理。收尾失败由到期租约兜底，未能确认的计量仍需人工核对。
 
 ### 统计报告
 
@@ -245,4 +254,4 @@ services:
 1. 收口对应入口的新流量，等待在途调用结束。报告队列仍可由已启用的工作实例消化，先完成或核对待处理任务。切换供应商或模型之前也应先做此检查。
 2. 将对应功能开关设为 `false`；若停用全部 AI，再将总开关设为 `false`。已通过超管「AI 配置」界面保存过配置时，直接在界面关闭并保存，各实例约 5 秒内同步生效，无需重启；尚未保存过界面配置时，才在所有实例修改环境变量并重启/重建容器（Compose 使用 `docker compose up -d backend`）。以管理员验证 `GET /ai/capabilities` 中对应字段为 `false`。停用报告后历史、详情和导出入口也会关闭。
 3. 保持新版后端运行以清理遗留任务。禁用报告但保留报告工作线程时，约每 5 秒尝试收尾；关闭工作线程也有每分钟一次的超时清理，逐条处理到期至少 15 分钟的任务。检查 `ai_generation_run` 中 `REPORT` 的 `QUEUED`、`RUNNING` 与 `ai_statistics_report` 的 `GENERATING` 是否清零。对 `ai_generation_call` 中的 `UNKNOWN` 仅做人工计量核对，避免重发。
-4. 保留 V3–V8 结构和审计数据。涉及恢复旧版产物或数据库时，按[备份恢复手册](../docs/operations/backup-restore.md)确认回退顺序；恢复包含 `ai_settings` 的备份时需保持原加密主密钥，否则已保存的 API Key 需重新填写。
+4. 保留 V3–V9 结构和审计数据。涉及恢复旧版产物或数据库时，按[备份恢复手册](../docs/operations/backup-restore.md)确认回退顺序；恢复包含 `ai_settings` 的备份时需保持原加密主密钥，否则已保存的 API Key 需重新填写。

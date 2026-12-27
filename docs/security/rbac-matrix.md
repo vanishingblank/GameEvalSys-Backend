@@ -435,6 +435,8 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-auth TEST_DB=gameeval_test_auth RED
 | --- | --- | --- | --- |
 | GET /ai/capabilities | 401 | 200，能力关闭 | 200，按当前身份、开关和可用配置计算 |
 | POST /ai/scoring-standards/drafts 及 /revise | 401 | 403 | 校验配置、幂等键和额度后同步生成 |
+| POST /ai/scoring-standards/drafts/async 及 /revise/async | 401 | 403 | 异步任务沿用同步校验和计量 |
+| GET /ai/scoring-standards/drafts/tasks/{taskId} | 401 | 403 | 重查角色与开关。仅发起人可读，非本人或过期返回业务 404 |
 | GET /projects/{projectId}/ai-reports 及 /{reportId}、/{reportId}/export | 401 | 403 | 项目须启用且未删除，详情和导出同时匹配项目与报告。仅就绪报告允许下载 |
 | POST /projects/{projectId}/ai-reports 及 /{reportId}/retry | 401 | 403 | 同上。新建或重试校验请求者和操作键，重试还要求 FAILED 且可重试 |
 | GET /projects/{projectId}/score-reviews 及 /{groupId} | 401 | 403 | 限管理权限和启用互评的项目。评分截止前不返回样本数、版本与内容 |

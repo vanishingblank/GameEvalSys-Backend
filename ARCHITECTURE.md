@@ -435,7 +435,7 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 
 **权威来源**：`deploy/shared/mariadb/01-schema.sql`（28 张业务表、菜单与角色菜单种子及 `update_project_status` 事件。应用启动后 Flyway 另建 `flyway_schema_history`，库内共 **29** 张表）是全新安装的权威 Schema；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为同步副本（2026-12-23 实测 `diff` 为空）。历史脚本 `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql` 与 `db/devDataTransfer/*.sql` 已标为历史/废弃，不再作为初始化或迁移来源（见 `src/main/resources/db/README.md`、`devDataTransfer/README.md`）。
 
-**版本化迁移（B07 #31）**：引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`），迁移脚本位于 `src/main/resources/db/migration/`：`V1__baseline_schema.sql` 是空库基线，`V2__upgrade_from_legacy_deploy_schema.sql` 补齐旧版 deploy schema。V3 新增 AI 运行、调用和预算三张审计与计量表，V4 新增可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增 `ai_statistics_report` 与运行表的报告关联和租约令牌字段，V6 新增互评名单与成员两表，V7 新增作业 AI 评分任务表 `ai_submission_grade`、`submission_score.ai_confidence/ai_reasoning` 列及学生「提交作业」与教师「作业评分」菜单，V8 新增 AI 运行配置表 `ai_settings`（单行，API Key 以 AES-GCM 密文保存）及超管「AI 配置」菜单。`application.yml` 配置：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。
+**版本化迁移（B07 #31）**：引入 Flyway 11.8.2（`flyway-core` + `flyway-mysql`），迁移脚本位于 `src/main/resources/db/migration/`：`V1__baseline_schema.sql` 是空库基线，`V2__upgrade_from_legacy_deploy_schema.sql` 补齐旧版 deploy schema。V3 新增 AI 运行、调用和预算三张审计与计量表，V4 新增可空的 `scoring_indicator.rubric_levels` JSON 列，V5 新增 `ai_statistics_report` 与运行表的报告关联和租约令牌字段，V6 新增互评名单与成员两表，V7 新增作业 AI 评分任务表 `ai_submission_grade`、`submission_score.ai_confidence/ai_reasoning` 列及学生「提交作业」与教师「作业评分」菜单，V8 新增 AI 运行配置表 `ai_settings`（单行，API Key 以 AES-GCM 密文保存）及超管「AI 配置」菜单。V9 增加分业务输出、超时和输入上限列。`application.yml` 配置：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`locations=classpath:db/migration`、`baseline-on-migrate=true`、`baseline-version=1`、`validate-on-migrate=true`、`clean-disabled=true`。
 
 - 空库由 Flyway 从 V1 起依次执行到当前版本。
 - 已有库若尚无迁移历史，Flyway 以 `baseline-version=1` 记录基线，再执行 V2 及后续迁移。最新安装 SQL 已含 V3+ 片段，Flyway 会幂等执行并记录这些版本。
@@ -513,11 +513,11 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 
 ## P0 新建标准与分档
 
-`AiProviderClient` 是草稿与报告共用的 DeepSeek 客户端。能力判断和发送前都会检查固定 HTTPS 目标、模型、服务端密钥与开关。输出结构随系统提示传入，预算按实际请求体预留。JSON 模式只约束格式，草稿和报告分别执行本地内容校验。
+`AiProviderClient` 供草稿、报告、复核和作业评分共用。能力判断和发送前都会检查授权的目标地址、模型、服务端密钥与开关。输出结构随系统提示传入，预算按实际请求体预留。JSON 模式只约束格式，草稿和报告分别执行本地内容校验。
 
-`AiCapabilityController` 和 `AiRubricController` 负责读取能力、生成与调整。草稿服务限定 JSON 字段、纯文本、分类和指标数量、分档及目标总分。模型只接收当前输入，不能写入标准。`AiGenerationService` 通过独立的 `AiRunLedger` 短事务登记请求，按键去重，竞争预算和结算。入口提取当前用户 ID，在无排队的专用线程池同步等待生成结果。任务自行核对已提交的角色和开关，外呼使用有界的 `AiProviderClient`，脱离数据库事务。等待数据库连接与每条账本 SQL 均受请求截止时间限制。只有收到完整候选正文且校验失败时才允许修复一次，两个调用共享截止时间。用量结算与内容能否交付分开判断。进程中断后运行记录按两分钟租期收尾，结果不明的调用仍占预算。
+`AiCapabilityController` 和 `AiRubricController` 负责读取能力、生成与调整。草稿服务限定 JSON 字段、纯文本、分类和指标数量、分档及目标总分。模型只接收当前输入，不能写入标准。`AiGenerationService` 通过独立的 `AiRunLedger` 短事务登记请求，按键去重，竞争预算和结算。入口提取当前用户 ID。前端优先使用异步接口，`AiRubricTasks` 在本机内存短暂保存结果，仅发起人可轮询。旧同步入口仍可用。任务自行核对已提交的角色和开关，外呼使用有界的 `AiProviderClient`，脱离数据库事务。等待数据库连接与每条账本 SQL 均受请求截止时间限制。草稿与作业评分首次至多输出 4096 token。若用量可信且发生截断，可在原截止时间内扩大到该业务上限。扩容与无效正文修复共享一次额外调用机会。用量结算与内容能否交付分开判断。进程中断后运行记录按两分钟租期收尾，结果不明的调用仍占预算。
 
-草稿生成与调整失败时，`AiGenerationService` 将[诊断码](docs/operations/observability.md#rubric-audit)写入 `ai_generation_run.error_code`。诊断码只取本地定义的值或上游 HTTP 状态码。接口仍按原错误契约返回，不保存上游响应正文、错误消息或推理内容。
+草稿生成与调整失败时，`AiGenerationService` 将[诊断码](docs/operations/observability.md#rubric-audit)写入 `ai_generation_run.error_code`。诊断码只取本地定义的值或上游 HTTP 状态码。用量可信的截断未能恢复时返回 422 和 `AI_OUTPUT_TRUNCATED`。不保存上游响应正文、错误消息或推理内容。
 
 标准创建和更新在事务内先校验目标树。更新按标准、分类、指标锁定读取，保留未提交的原分档，成功提交后才失效详情、列表和概览缓存。历史评分明细的外键保护仍然生效。接口见 [API 契约](docs/api/README.md)，配置见 [部署说明](deploy/README.md)。
 
@@ -545,7 +545,7 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 
 `SubmissionArchiveTest` 用 940 个文件的合成作业验证第 939 个文件的 Word 正文、表格与业务源码可同时选入。`SubmissionEvidenceTest` 验证长报告后段召回、跨语言片段轮转和去重。`AiSubmissionGradingIntegrationTest` 检查模型请求、未知编号拒收、教师可见的覆盖信息以及确认前学生不可见。
 
-按提供的 6 个课程目标和 13 个指标构造评分标准，单独检查项目 ZIP。从 940 个文件中提取 217 个，筛除 105 个，因读取上限跳过 613 个，无可用文本 5 个，解析失败 0 个。选入 14 个文件的 26 个片段，含 2 份报告类材料、4 份说明和 8 份源码。第 939 个文件的 Word 报告包含首段与后段命中，源码涵盖 Java、Vue、JavaScript 和 SQL。提交给评分器的项目正文及片段编号合计 12,000 字符。
+按提供的 6 个课程目标和 13 个指标构造评分标准，以升级前的 20,000 字符总上限单独检查项目 ZIP。从 940 个文件中提取 217 个，筛除 105 个，因读取上限跳过 613 个，无可用文本 5 个，解析失败 0 个。选入 14 个文件的 26 个片段，含 2 份报告类材料、4 份说明和 8 份源码。第 939 个文件的 Word 报告包含首段与后段命中，源码涵盖 Java、Vue、JavaScript 和 SQL。提交给评分器的项目正文及片段编号合计 12,000 字符。
 
 抽检只构造请求，未外发真实作业，未计入真实答辩材料。片段中可找到团队协作、安全与接口等内容。对照 Word 正文及表格，“知识产权”只出现在最后的自评表中，已排除。正文虽有“总结”字样，所选片段未包含这个词。评分标准、文件内容或排列变化会影响命中结果，不能据此断定报告未讨论某项要求。
 

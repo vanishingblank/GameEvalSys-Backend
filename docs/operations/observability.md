@@ -225,7 +225,7 @@ ORDER BY r.id DESC, c.attempt;
 
 | 诊断码 | 判断和处理 |
 |---|---|
-| `AI_OUTPUT_TRUNCATED` | 模型以 `length` 结束。可先关闭「生成分档说明」，核对输出上限与模型上下文容量。 |
+| `AI_OUTPUT_TRUNCATED` | 模型以 `length` 结束。按 attempt 核对是否已扩容一次。用量可信且未能恢复时，草稿返回 HTTP 422。可先关闭「生成分档说明」，核对输出上限与模型上下文容量。 |
 | `AI_OUTPUT_EMPTY` / `AI_OUTPUT_REFUSED` | 正文为空或模型拒答。检查是否仅有推理内容、过滤标记或拒答字段。 |
 | `AI_NO_CHOICE` / `AI_MULTIPLE_CHOICES` / `AI_CONTENT_FORMAT` | 请核对网关是否返回单个候选和字符串正文。 |
 | `AI_FINISH_MISSING` / `AI_FINISH_UNEXPECTED` | 缺少有效结束标记，或结束原因不受支持。正常完成应返回 `stop`。 |

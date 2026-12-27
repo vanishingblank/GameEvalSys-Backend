@@ -238,9 +238,13 @@ spring:
 - 向 `sys_menu` 追加 `super-ai-settings`（AI 配置，仅超级管理员，路径 `/super-admin/ai-settings`，组件 `super-ai-settings`）并授权 `super_admin`。使用 `CREATE TABLE IF NOT EXISTS`、`WHERE NOT EXISTS`、`INSERT IGNORE`，无数据回填；已有部署升级后界面配置为空，继续沿用原环境变量。
 - 备份恢复须包含 `ai_settings`，且将其按敏感数据保护（虽为密文，但有密文与主密钥仍可能恢复 Key）。该表为运行配置，回退到不含 V8 的旧后端前应先停用全部 AI 功能并备份该表/确认旧后端不读取；Flyway 默认只前进，回退旧镜像需先恢复升级前数据库备份（见 `backup-restore.md`）。
 
+#### V9 `V9__ai_feature_limits.sql`
+
+为 `ai_settings` 增加 8 列。旧行沿用原来的统一输出和超时，输入上限保留 2000 和 20000 字符。原字段继续用于评分标准。无已保存配置时使用[环境变量和新默认值](../../deploy/README.md#ai-评分辅助)。部署前排空任务，备份配置并保留主密钥。回退应用前将草稿超时调回旧版范围（最多 25 秒），检查旧版共用的输出上限、租约和预算。保留 V9 的新增列及迁移记录，勿手工删除。
+
 ### 4.6 手工执行迁移（应用启动之外）
 
-**首选**：升级后端镜像并启动（Docker/LXC 均适用），Flyway 在应用启动时自动执行。日志中确认。以下为 B07 隔离验证时的日志示例，当前版本应包含 V2–V8 的成功记录，旧日志示例仅展示 V1/V2。
+**首选**：升级后端镜像并启动（Docker/LXC 均适用），Flyway 在应用启动时自动执行。日志中确认。以下为 B07 隔离验证时的日志示例，当前版本应包含 V2–V9 的成功记录，旧日志示例仅展示 V1/V2。
 
 ```text
 Flyway ... Database: jdbc:mariadb://.../gameeval (MariaDB 11.4)
@@ -309,7 +313,7 @@ SELECT @@event_scheduler;
 SQL
 ```
 
-当前预期 `tables=29`（28 张业务表及 `flyway_schema_history`），安装路径的历史含 `1 BASELINE` 及 V2–V8 的成功记录，事件存在且 `event_scheduler=ON`。空库由 Flyway 建库时，V1 的记录类型为 `SQL`。
+当前预期 `tables=29`（28 张业务表及 `flyway_schema_history`），安装路径的历史含 `1 BASELINE` 及 V2–V9 的成功记录，事件存在且 `event_scheduler=ON`。空库由 Flyway 建库时，V1 的记录类型为 `SQL`。
 
 > 注意：MariaDB entrypoint 只在数据目录为空时导入 `01-schema.sql`；**已存在数据目录不会因更换 `01-schema.sql` 而自动升级**，升级走 §5.2。
 > 若希望完全由 Flyway 建库（路径 B）：保持数据目录为空，先创建空 `gameeval` 库并授权（或临时移除 schema 挂载），启动后 Flyway 从 V1 执行至当前版本。三路结构等价由 §5.3 的集成测试验证。模板默认采用路径 A。
@@ -389,7 +393,7 @@ SQL
 
 - **升级前必须备份**并校验；没有可恢复备份不动生产库。
 - 迁移失败时 Flyway 会中止应用启动（fail-fast），在 `flyway_schema_history` 写入 `success=0` 的记录；MariaDB 的 DDL 非事务性，失败前已执行的语句**不会自动回滚**。
-- V2–V8 可在修复根因后重跑。不要手工删除历史表或直接改 `flyway_schema_history`。
+- V2–V9 可在修复根因后重跑。不要手工删除历史表或直接改 `flyway_schema_history`。
 - `flyway clean` 已禁用；任何情况下不要在共享/生产库执行 `DROP DATABASE`/`TRUNCATE`。
 
 ### 7.2 常见失败与处理
@@ -410,7 +414,7 @@ SQL
 
 1. 停止后端，保留日志与 `flyway_schema_history` 现场。
 2. 定位根因（SQL 错误、缺表、权限、版本不匹配）；修复脚本/账号/环境。
-3. 若失败的 V2–V8 只应用了部分 DDL，先核对已执行的变更并修复根因，再清理失败记录：
+3. 若失败的 V2–V9 只应用了部分 DDL，先核对已执行的变更并修复根因，再清理失败记录：
 
    ```bash
    # 将 <...> 替换为实际连接信息；Flyway CLI 镜像已实测
