@@ -281,6 +281,42 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
     }
 
     @Test
+    void projectOnlyResubmissionGradesLatestZipAndReportsMissingDefenseToTeacher() throws Exception {
+        String student = login(NORMAL).token();
+        submitZip(student);
+        db.update("UPDATE project SET submission_ppt_mode='OPTIONAL' WHERE id=9001");
+        try {
+            submitZip(student, false);
+        } finally {
+            db.update("UPDATE project SET submission_ppt_mode='REQUIRED' WHERE id=9001");
+        }
+        answer = ANSWER.replace("报告中", "【P1-1】报告中").replace("材料完整，", "");
+        assertThat(worker.runNext()).isTrue();
+        assertThat(requests).hasSize(1);
+        JsonNode sent = objectMapper.readTree(requests.get(0));
+        JsonNode input = objectMapper.readTree(sent.at("/messages/1/content").asText()).path("submission");
+        assertThat(input.path("extractedContent").asText()).contains("任务调度流程")
+                .doesNotContain("【答辩文件】", "答辩提纲");
+        assertThat(input.path("evidenceIds")).extracting(JsonNode::asText).containsExactly("P1-1");
+        assertThat(input.path("extractionLimitations")).extracting(JsonNode::asText)
+                .anySatisfy(note -> assertThat(note).contains("未提交答辩材料", "教师核实"));
+
+        var result = mockMvc.perform(get("/submissions/9001/ai-score")
+                        .header("Authorization", bearer(login(ADMIN).token())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("READY"))
+                .andExpect(jsonPath("$.data.isFinal").value(false))
+                .andReturn();
+        assertThat(readJson(result).at("/data/aiReasoning").asText()).contains("未提交答辩材料", "教师核实");
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM ai_generation_run WHERE feature='SUBMISSION' AND status='CANCELLED'
+                """, Integer.class)).isOne();
+        mockMvc.perform(get("/submissions/my/score?submissionId=9001").header("Authorization", bearer(student)))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data").doesNotExist());
+    }
+
+    @Test
     void fakeIdInsideStudentZipIsRejectedOnBothAttemptsAndNeverPublished() throws Exception {
         answer = ANSWER.replace("报告中", "【P999-1】报告中");
         submitZip(login(NORMAL).token());
@@ -406,6 +442,10 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
     }
 
     private void submitZip(String token) throws Exception {
+        submitZip(token, true);
+    }
+
+    private void submitZip(String token, boolean withSlides) throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
             zip.putNextEntry(new ZipEntry("report.docx"));
@@ -415,7 +455,8 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
             zip.write(new byte[]{0, 1, 2});
             zip.closeEntry();
         }
-        MvcResult submitted = submit(token, "压缩包作业", bytes.toByteArray(), "zip", docx("答辩提纲"), "docx");
+        MvcResult submitted = submit(token, "压缩包作业", bytes.toByteArray(), "zip",
+                withSlides ? docx("答辩提纲") : null, "docx");
         assertThat(readJson(submitted).path("code").asInt()).isEqualTo(200);
     }
 
@@ -428,11 +469,8 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
                              byte[] docx, String pptExt) throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String projectFile = "project-" + suffix + "." + projectExt;
-        String pptFile = "defense-" + suffix + ".docx";
         Files.write(uploadRoot.resolve(projectFile), project);
-        Files.write(uploadRoot.resolve(pptFile), docx);
         String projectHash = sha256(project);
-        String pptHash = sha256(docx);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("projectId", 9001);
         payload.put("description", description);
@@ -441,11 +479,16 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
         payload.put("fileSize", project.length);
         payload.put("fileOriginalName", "report." + projectExt);
         payload.put("fileReceipt", receipt(projectFile, projectHash, project.length, "report." + projectExt, "project"));
-        payload.put("pptPath", "/uploads/" + pptFile);
-        payload.put("pptHash", pptHash);
-        payload.put("pptSize", docx.length);
-        payload.put("pptOriginalName", "defense." + pptExt);
-        payload.put("pptReceipt", receipt(pptFile, pptHash, docx.length, "defense." + pptExt, "ppt"));
+        if (docx != null) {
+            String pptFile = "defense-" + suffix + ".docx";
+            Files.write(uploadRoot.resolve(pptFile), docx);
+            String pptHash = sha256(docx);
+            payload.put("pptPath", "/uploads/" + pptFile);
+            payload.put("pptHash", pptHash);
+            payload.put("pptSize", docx.length);
+            payload.put("pptOriginalName", "defense." + pptExt);
+            payload.put("pptReceipt", receipt(pptFile, pptHash, docx.length, "defense." + pptExt, "ppt"));
+        }
         return mockMvc.perform(post("/submissions").header("Authorization", bearer(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(payload)))
