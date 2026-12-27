@@ -2,7 +2,6 @@ package com.eval.gameeval.service.submission;
 
 import com.eval.gameeval.config.AiProperties;
 import com.eval.gameeval.models.entity.SubmissionRecord;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -30,6 +29,7 @@ import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableCell;
 import org.apache.poi.xwpf.usermodel.XWPFTableRow;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
@@ -54,13 +54,12 @@ import java.util.Set;
 /**
  * 从已上传的作业文件中提取可供评分的纯文本。
  *
- * <p>只读取上传目录内的普通文件，逐个校验大小与 SHA-256。ZIP 只读遍历，不落盘解压，
+ * <p>通过 SubmissionStorage 读取本地文件和 S3 对象，逐个校验大小与 SHA-256。ZIP 只读遍历，不落盘解压，
  * 对条目数、单条目与总解压字节数设上限。任何解析异常都降级为评分限制说明，不向调用方
  * 暴露文件内容或底层异常。</p>
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class SubmissionContentExtractor {
     static final long MAX_DIRECT_FILE_BYTES = 100L * 1024 * 1024;
     static final int MAX_TEXT_FILE_BYTES = 2 * 1024 * 1024;
@@ -73,6 +72,17 @@ public class SubmissionContentExtractor {
             "conf", "toml", "gradle", "gitignore");
 
     private final AiProperties settings;
+    private final SubmissionStorage storage;
+
+    SubmissionContentExtractor(AiProperties settings) {
+        this(settings, new SubmissionStorage(settings));
+    }
+
+    @Autowired
+    public SubmissionContentExtractor(AiProperties settings, SubmissionStorage storage) {
+        this.settings = settings;
+        this.storage = storage;
+    }
 
     public record Extracted(String text, List<String> limitations, Set<String> evidenceIds, String coverage) {}
     record Parsed(String text, boolean pageLimited) {}
@@ -137,9 +147,13 @@ public class SubmissionContentExtractor {
                 || storedSize == null || storedSize <= 0) {
             throw new SubmissionSourceException("AI_SOURCE_UNAVAILABLE", label + "信息不完整，无法读取评分内容");
         }
-        Path file = SubmissionStorage.verifiedPath(
-                settings.getSubmissionUploadDir(), storedPath, storedHash, storedSize, label);
-        String ext = extension(originalName, storedPath);
+        try (var file = storage.verifiedPath(storedPath, storedHash, storedSize, label)) {
+            appendVerified(materials, rubric, label, prefix, file.path(), storedSize, extension(originalName, storedPath));
+        }
+    }
+
+    private void appendVerified(Materials materials, SubmissionRubric rubric, String label, String prefix,
+                                Path file, long storedSize, String ext) {
         boolean archive = "zip".equals(ext);
         materials.archivePresent |= archive;
         String header = (materials.text.isEmpty() ? "" : "\n\n") + "【" + label + "】\n";

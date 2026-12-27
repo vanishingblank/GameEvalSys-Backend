@@ -1,0 +1,10 @@
+# 可选。同一 Docker 主机中接入 deploy/rustfs 的私有网络。
+services:
+  backend:
+    networks:
+      - gameeval-net
+      - storage
+networks:
+  storage:
+    external: true
+    name: gameeval-storage_storage

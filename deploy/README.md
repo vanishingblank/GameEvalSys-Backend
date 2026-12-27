@@ -4,6 +4,8 @@
 
 > 相关文档：部署架构与模块说明见 [../ARCHITECTURE.md](../ARCHITECTURE.md)；备份/恢复/Redis 持久化/版本回退见 [../docs/operations/backup-restore.md](../docs/operations/backup-restore.md)（演练记录：[backup-restore-drill-2026-12-23.md](../docs/operations/backup-restore-drill-2026-12-23.md)）；Schema 与迁移见 [../docs/operations/database-migration.md](../docs/operations/database-migration.md)、[../docs/adr/0002-schema-authority-and-migrations.md](../docs/adr/0002-schema-authority-and-migrations.md)（B07 #31 交付）；工程约束见 [../AGENTS.md](../AGENTS.md)。
 
+作业文件存储可独立于 AI 开关启用。默认写本地，切换私有 S3 桶前先升级读取端。单机 RustFS、外部 S3 和隔离验收见[对象存储手册](rustfs/README.md)。
+
 ## 1. 目录结构
 
 | 路径 | 用途 | 说明 |
@@ -27,7 +29,7 @@
   - `FLYWAY_ENABLED`：Flyway 启动迁移开关，默认 `true`；仅排障/特殊迁移设为 `false`（关闭后不会自动升级 Schema，需自行确保已迁移）。
   - `OPENAPI_ENABLED`：OpenAPI 契约（`/v3/api-docs`、`/swagger-ui/**`）开关，默认 `true` 且仅 `super_admin` 可访问；生产不需要在线文档时设为 `false`（全部 404）。两个 compose 与 `.env.example` 已透传。
   - `APP_SECURITY_TRUSTED_PROXIES`：可信代理网段（默认回环+私网，适配 Docker/LXC nginx）；后端可能被不可信内网直达时收窄为仅反代地址。两个 compose 与 `.env.example` 已透传。
-  - `UPLOAD_DIR` / `AI_SUBMISSION_UPLOAD_DIR`：启用作业 AI 评分时，后端容器需只读挂载与 upload-bff 相同的上传目录到 `/uploads`（compose 已加 `"${UPLOAD_DIR}:/uploads:ro"`），并将 `AI_SUBMISSION_UPLOAD_DIR` 指向容器内挂载路径（默认 `/uploads`）。挂载目录不可读时任务以 `AI_SOURCE_UNAVAILABLE` 失败，教师仍可人工评分；不要将上传目录以读写方式挂给后端。
+  - `UPLOAD_DIR` / `AI_SUBMISSION_UPLOAD_DIR`：下载或评分涉及本地作业时，后端容器需只读挂载与 upload-bff 相同的上传目录到 `/uploads`（compose 已加 `"${UPLOAD_DIR}:/uploads:ro"`），并将 `AI_SUBMISSION_UPLOAD_DIR` 指向容器内挂载路径（默认 `/uploads`）。挂载目录不可读时任务以 `AI_SOURCE_UNAVAILABLE` 失败，教师仍可人工评分；不要将上传目录以读写方式挂给后端。
 
 ## 3. 数据库初始化与 Schema（B07 / #31）
 
@@ -181,7 +183,7 @@ STARTS TIMESTAMP(CURRENT_DATE + INTERVAL 1 DAY, '03:00:00');
 
 ### 作业 AI 评分参考
 
-作业 AI 评分只在项目开启 `enable_ai_scoring` 且后端配置可用时生效。学生提交后不会在请求线程调用模型，而是在事务提交后登记后台任务；后台 worker 读取 `AI_SUBMISSION_UPLOAD_DIR` 下的上传材料（只读、校验大小与 SHA-256、拒绝路径穿越与符号链接），提取文本后按项目评分标准生成逐指标参考分。参考分只写入 `submission_score(scorer_type='ai', is_final=0)`，不改变最终成绩；教师在「作业评分」工作台查看、调整并确认后，才写入 `submission_record.final_score`。教师也可完全不使用 AI 直接人工评分。
+作业 AI 评分只在项目开启 `enable_ai_scoring` 且后端配置可用时生效。学生提交后不会在请求线程调用模型，而是在事务提交后登记后台任务；后台 worker 按路径从本地目录或私有对象存储读取上传材料（只读、校验大小与 SHA-256），提取文本后按项目评分标准生成逐指标参考分。参考分只写入 `submission_score(scorer_type='ai', is_final=0)`，不改变最终成绩；教师在「作业评分」工作台查看、调整并确认后，才写入 `submission_record.final_score`。教师也可完全不使用 AI 直接人工评分。
 
 V10 将已有项目设为答辩材料必交，保留历史附件。请同步升级前后端后再开放选交或不收取。仅有项目文件时仍遵守每个文件的提取上限，现场答辩由教师核实。
 
@@ -200,7 +202,7 @@ V10 将已有项目设为答辩材料必交，保留历史附件。请同步升�
 
 本次作业提示版本为 `submission-v2`。升级前暂停新任务并排空旧队列及运行中任务，统一切换所有工作节点。版本不匹配的任务会被拒绝，历史成绩不自动重评。异常时关闭作业 AI 评分，保留人工评分，等待外呼结算后回退后端版本，核对未结算用量，不自动补发。扩展解析规模前应评估 Office 和 PDF 解析进程的内存与隔离要求。方案与验收见[架构说明](../ARCHITECTURE.md#作业材料处理方案与取舍)。
 
-启用前须完成数据范围与预算审批，并确认上传目录已只读挂载到后端容器（首次启用推荐直接由超管在「AI 配置」界面填写地址、模型、Key 与预算后保存；界面保存后环境变量不再覆盖开关/额度/地址/模型）：
+启用前须完成数据范围与预算审批，并确认后端有权读取作业（以下为本地目录示例）（首次启用推荐直接由超管在「AI 配置」界面填写地址、模型、Key 与预算后保存；界面保存后环境变量不再覆盖开关/额度/地址/模型）：
 
 ```yaml
 # compose 已包含等价配置（以 deploy/docker-single 为例）
@@ -214,7 +216,7 @@ services:
 
 在 `.env` 设置 `UPLOAD_DIR` 指向 upload-bff 实际存储目录（两个部署模板的默认值见各自 `.env.example`；需与 upload-bff 配置一致），然后打开 `AI_ENABLED=true`、`AI_SUBMISSION_ENABLED=true`、`AI_SUBMISSION_DAILY_TOKENS`、`AI_ENDPOINT=https://api.deepseek.com/chat/completions`、`AI_MODEL=deepseek-flash|deepseek-v4-pro`、`AI_REQUESTS_PER_MINUTE` 并在后端运行时注入 `AI_API_KEY`。使用其他受控 OpenAI 兼容网关时，把完整 Chat Completions 地址写入 `AI_ENDPOINT` 与 `AI_ALLOWED_ENDPOINTS`，把模型名写入 `AI_MODEL` 与 `AI_ALLOWED_MODELS`；网关需支持后端使用的非流式 Chat Completions、`response_format=json_object`、`thinking.type=disabled` 和 `finish_reason=stop`/`usage` 字段。完成后可用管理员打开项目 AI 标志、提交一份合成作业，确认 `GET /submissions/{id}/ai-score` 状态从 `QUEUED`/`GENERATING` 变为 `READY`，再以另一账号确认学生看不到 AI 分、教师确认后才显示最终分。
 
-停用：若已通过「AI 配置」界面保存过配置，由超管关闭「作业 AI 评分」开关（必要时再关闭总开关）并保存，各实例约 5 秒内生效、无需重启；若尚未保存过界面配置，则在所有实例设置 `AI_SUBMISSION_ENABLED=false`（并视需要 `AI_SUBMISSION_DAILY_TOKENS=0`）后重启/重建后端。排队任务按功能关闭失败，已生成的历史参考分保留但不再生成新结果。若需移除上传目录访问，同时移除只读挂载。仅关闭 AI 评分不影响学生提交和教师人工评分。
+停用：若已通过「AI 配置」界面保存过配置，由超管关闭「作业 AI 评分」开关（必要时再关闭总开关）并保存，各实例约 5 秒内生效、无需重启；若尚未保存过界面配置，则在所有实例设置 `AI_SUBMISSION_ENABLED=false`（并视需要 `AI_SUBMISSION_DAILY_TOKENS=0`）后重启/重建后端。排队任务按功能关闭失败，已生成的历史参考分保留但不再生成新结果。仍有本地附件下载需求时保留只读挂载。仅关闭 AI 评分不影响学生提交和教师人工评分。
 
 ### 互评截止后的教师复核
 

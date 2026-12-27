@@ -18,7 +18,7 @@
 |---|---|---|---|
 | **MariaDB**（`gameeval` 或 `DB_NAME`） | 用户（`sys_user`）、项目（`project`）、小组/评审组、打分标准/指标/分类、打分记录与明细、统计汇总表（4 张）、提交记录（`submission_record`，以及当前/迁移后的提交评分表）、AI 运行配置（`ai_settings`，含加密后的 API Key）、菜单与角色菜单（`sys_menu`/`sys_role_menu`）、事件 `update_project_status` | **是** | 必须定期逻辑备份；任何 Schema 变更、批量数据变更、版本升级前额外备份。`ai_settings` 含加密密钥材料，备份仍需按敏感数据加密存储与限制访问 |
 | **Redis** | 会话/刷新令牌/黑名单/tokenVersion、在线索引、业务缓存、路由缓存、恶意重算任务状态 | **否**（运行态） | 按需快照以保留登录态/减少重建；**丢失不影响业务数据正确性**，但会导致全部用户重新登录 |
-| **上传文件（upload-bff 侧）** | 学生提交的项目文件/PPT 本体（数据库仅保存 `/uploads/...` 路径、哈希、大小、原始文件名） | 由 upload-bff 管理 | **不在本仓库备份范围**；恢复数据库时需与 upload-bff 的文件备份/版本协调，否则会出现“记录存在但文件不可用” |
+| **作业原文件** | 本地目录、私有桶 `objects/v1/` 的项目与答辩文件 | **是** | 数据库 dump 不含原文件。按同一恢复点备份本地目录与桶，单独保护 IAM 和服务凭据，恢复后按大小、SHA-256 核对。见[对象存储手册](../../deploy/rustfs/README.md) |
 | **部署配置/密钥** | `.env`、外部配置、`JWT_SECRET`、`APP_SETTINGS_ENCRYPTION_KEY`、`FILE_RECEIPT_SECRET`、MariaDB/Redis 凭据、TLS 证书 | 配置资产 | 与数据库备份分开管理：加密离线保存/密钥管理系统，不放进数据库 dump，不提交到 Git。`ai_settings` 中的 API Key 密文依赖 `APP_SETTINGS_ENCRYPTION_KEY`（或回退的 `JWT_SECRET`）；恢复备份到主密钥不同的环境时，需在「AI 配置」界面重新填写 API Key |
 
 > 数据库 dump **不包含** MariaDB 用户/授权（如 LXC 手工创建的 `gameeval` 应用用户）和操作系统级配置；重建数据库服务器后需按部署文档重新创建最小权限应用用户并恢复授权。

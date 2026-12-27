@@ -1,0 +1,51 @@
+# 独立运行。业务容器通过共享的内部网络连接，无需开放宿主机端口。
+name: gameeval-storage
+x-image: &image rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+x-admin: &admin
+  RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?Generate private settings first}
+  RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?Generate private settings first}
+
+services:
+  rustfs:
+    image: *image
+    restart: unless-stopped
+    environment:
+      <<: *admin
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_VOLUMES: /data
+    volumes:
+      - objects:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+    networks: [storage]
+
+  provision:
+    image: *image
+    profiles: [setup]
+    entrypoint: ["/bin/sh", "/opt/provision.sh"]
+    environment:
+      <<: *admin
+      WRITER_KEY: ${WRITER_KEY:-}
+      WRITER_SECRET: ${WRITER_SECRET:-}
+      READER_KEY: ${READER_KEY:-}
+      READER_SECRET: ${READER_SECRET:-}
+    volumes:
+      - type: bind
+        source: ./provision.sh
+        target: /opt/provision.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [storage]
+    depends_on:
+      rustfs:
+        condition: service_healthy
+
+volumes:
+  objects:
+networks:
+  storage:
+    internal: true

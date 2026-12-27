@@ -55,7 +55,7 @@ chmod 600 .env
 | `BACKEND_PORT` | 宿主机后端端口，默认 8080 |
 | `FLYWAY_ENABLED` | Flyway 启动迁移开关，默认 `true`；仅排障/特殊迁移设为 `false`（关闭后不会自动升级 Schema） |
 | `AI_*`、`AI_SUBMISSION_*` | 评分标准草稿、复核、统计报告与作业 AI 评分参考默认关闭；变量、预算、上传目录只读挂载和收尾见 [AI 部署说明](../README.md#ai-评分辅助) |
-| `UPLOAD_DIR` | 宿主机上传文件目录，默认 `./data/uploads`，以只读方式挂载到后端 `/uploads`；启用作业 AI 评分时须与 upload-bff 实际存储一致 |
+| `UPLOAD_DIR` | 宿主机上传文件目录，默认 `./data/uploads`，以只读方式挂载到后端 `/uploads`；下载或评分读取本地作业时须与 upload-bff 的存储一致。双读阶段保留历史挂载。[全量迁移](../rustfs/README.md#单机全量迁移)后通过 `compose.objects-only.yml` 解除挂载 |
 | `OPENAPI_ENABLED` | OpenAPI 契约与 Swagger UI 开关，默认 `true`（仅 `super_admin` 可访问 `/v3/api-docs`、`/swagger-ui/**`）；生产不需要在线文档时设为 `false`（404） |
 | `APP_SECURITY_TRUSTED_PROXIES` | 可信代理网段（默认回环+私网）；仅直连对端属于可信代理时才读取 `X-Forwarded-For`/`X-Real-IP`；后端可能被不可信内网直达时收窄 |
 | `MARIADB_DATA_DIR`、`REDIS_DATA_DIR`、`UPLOAD_DIR` | 宿主机数据目录，默认 `./data/mariadb`、`./data/redis`、`./data/uploads`（上传目录只读挂载给后端） |

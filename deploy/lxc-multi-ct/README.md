@@ -187,7 +187,7 @@ chmod 600 .env
 - `OPENAPI_ENABLED`：OpenAPI 契约与 Swagger UI 开关，默认 `true`（仅 `super_admin` 可访问 `/v3/api-docs`、`/swagger-ui/**`）；生产不需要在线文档时设为 `false`（404）；compose 与 `.env.example` 已透传
 - `AUTH_REFRESH_COOKIE_*`：默认 `Path=/api/v1/auth/refresh`、`HttpOnly=true`、`Secure=true`、`SameSite=None`；如后端以根路径直连暴露，改为 `/auth/refresh`；纯 HTTP 需评估并建议统一 HTTPS
 - `FILE_RECEIPT_SECRET`（≥32 字符，与 upload-bff 一致）、`FILE_RECEIPT_ISSUER`、`FILE_RECEIPT_AUDIENCE`：上传回执校验；compose 已透传
-- `UPLOAD_DIR`：宿主机上传目录，默认 `/var/lib/gameeval/uploads`，compose 只读挂载到后端容器 `/uploads`；启用作业 AI 评分时须与 upload-bff 实际存储一致。`AI_SUBMISSION_UPLOAD_DIR` 默认 `/uploads`，作业 AI 评分相关配置见 [AI 部署说明](../README.md#ai-评分辅助)
+- `UPLOAD_DIR`：宿主机上传目录，默认 `/var/lib/gameeval/uploads`，compose 只读挂载到后端容器 `/uploads`；下载或评分读取本地作业时须与 upload-bff 的存储一致。切换 [S3](../rustfs/README.md) 后保留历史挂载。`AI_SUBMISSION_UPLOAD_DIR` 默认 `/uploads`，作业 AI 评分相关配置见 [AI 部署说明](../README.md#ai-评分辅助)
 - `APP_VERSION`、`APP_MONITOR_*`、`IP2REGION_XDB_PATHS`（默认 v4+v6 classpath 资源）
 
 > 若使用 `ct-backend/docker-compose.yml` 部署，请确认其中 `environment` 已覆盖你依赖的变量（本模板已透传 `FLYWAY_ENABLED`、`OPENAPI_ENABLED`、`APP_CACHE_*`、`APP_TIME_ZONE`、`APP_CORS_ALLOWED_ORIGINS`、`APP_SECURITY_TRUSTED_PROXIES`、`APP_STATISTICS_SUMMARY_BACKFILL_ENABLED`、`FILE_RECEIPT_*` 等）；`.env` 中的变量只有被 compose 的 `environment` 引用才会进入容器。修改 `.env` 后需 `docker compose up -d backend` 重建容器（`restart` 不应用新环境变量）。

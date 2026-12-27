@@ -1,6 +1,5 @@
 package com.eval.gameeval.service.impl;
 
-import com.eval.gameeval.config.AiProperties;
 import com.eval.gameeval.exception.BusinessException;
 import com.eval.gameeval.mapper.ProjectMapper;
 import com.eval.gameeval.mapper.SubmissionRecordMapper;
@@ -49,7 +48,7 @@ public class SubmissionServiceImpl implements ISubmissionService {
     private static final Long DEFAULT_PPT_FILE_MAX_SIZE = 104857600L;
 
     @Resource
-    private AiProperties aiProperties;
+    private SubmissionStorage storage;
 
     @Resource
     private ISubmissionGradingService gradingService;
@@ -103,7 +102,7 @@ public class SubmissionServiceImpl implements ISubmissionService {
         String hash = project ? record.getFileHash() : record.getPptHash();
         Long size = project ? record.getFileSize() : record.getPptSize();
         try {
-            var input = SubmissionStorage.openVerified(aiProperties.getSubmissionUploadDir(), path, hash, size);
+            var input = storage.openVerified(path, hash, size);
             return ResponseVO.success(new Download(name, size, input));
         } catch (SubmissionSourceException ex) {
             return missingAttachment();
@@ -184,6 +183,11 @@ public class SubmissionServiceImpl implements ISubmissionService {
                 pptFile = verifyDefenseFile(request, currentUserId, project.getSubmissionPptMode());
             } catch (IllegalArgumentException e) {
                 return ResponseVO.badRequest(e.getMessage());
+            }
+
+            if (!storage.accepts(projectFile.filePath(), projectFile.size())
+                    || (pptFile != null && !storage.accepts(pptFile.filePath(), pptFile.size()))) {
+                return ResponseVO.badRequest("文件存储位置不可用，请重新上传或联系管理员");
             }
 
             LocalDateTime now = scoringClock.now().toLocalDateTime();

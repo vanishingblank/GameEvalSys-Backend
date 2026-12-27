@@ -36,7 +36,10 @@ class SubmissionAttachmentIntegrationTest extends BaseAuthWebIntegrationTest {
     }
 
     private void attach(Map<String, Object> data, String prefix, String type, String name) {
-        String path = "/uploads/" + name;
+        attach(data, prefix, type, name, "/uploads/" + name);
+    }
+
+    private void attach(Map<String, Object> data, String prefix, String type, String name, String path) {
         String hash = "a".repeat(64);
         Instant now = Instant.now();
         String receipt = Jwts.builder().setIssuer(issuer).setAudience(audience)
@@ -58,6 +61,26 @@ class SubmissionAttachmentIntegrationTest extends BaseAuthWebIntegrationTest {
         var result = performPostJson("/submissions", token, body(slides));
         assertHttpStatusAndBodyCode(result, 200, 200);
         return readJson(result).path("data");
+    }
+
+    @Test
+    void localStorageRejectsSignedObjectReceiptsWithoutOverwritingExistingSubmission() throws Exception {
+        configure("OPTIONAL");
+        String student = login(NORMAL).token();
+        var original = submit(student, true);
+        String key = "/uploads/objects/v1/2026/12/21/upload_20261221_0123456789abcdef0123456789abcdef";
+        for (boolean slides : new boolean[]{false, true}) {
+            var replacement = body(true);
+            if (slides) attach(replacement, "ppt", "ppt", "slides.pdf", key + ".pdf");
+            else attach(replacement, "file", "project", "work.zip", key + ".zip");
+            var rejected = performPostJson("/submissions", student, replacement);
+            assertHttpStatusAndBodyCode(rejected, 200, 400);
+            assertThat(readJson(rejected).path("message").asText()).contains("文件存储位置不可用");
+            var current = readJson(performGet("/submissions/my?projectId=9002", student)).path("data");
+            assertThat(current.path("submitCount").asInt()).isOne();
+            assertThat(current.path("filePath")).isEqualTo(original.required("filePath"));
+            assertThat(current.path("pptPath")).isEqualTo(original.required("pptPath"));
+        }
     }
 
     @Test

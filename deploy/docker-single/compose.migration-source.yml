@@ -1,0 +1,10 @@
+# inventory 和 copy 只读访问原件。verify 不加载旧目录。
+services:
+  migration:
+    volumes:
+      - type: bind
+        source: ${UPLOAD_DIR:-./data/uploads}
+        target: /uploads
+        read_only: true
+        bind:
+          create_host_path: false
