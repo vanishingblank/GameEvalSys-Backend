@@ -16,6 +16,8 @@
 
 开启 `enable_ai_scoring` 后，后端在作业提交事务完成后登记后台任务，按项目标准生成逐指标参考分。教师或评审可在「作业评分」工作台查看依据编号和判断说明中的材料覆盖情况。教师采纳、调整并确认后，学生才能看到最终成绩。
 
+项目文件始终必交。教师可在项目的「作业配置」中将答辩材料设为必交（默认）、选交或不收取。选交时只交项目文件即可。重交会替换整份作业，未附答辩材料会清除旧附件引用。
+
 Word、Excel、源码和说明请放在项目 ZIP 内，答辩材料支持 PPT、PPTX 和 PDF。后台先在本地筛选文件，按指标检索节选，将项目资料、评分标准、提交说明和材料节选交给模型。服务端不会主动附加学生账号和上传路径，正文中的身份信息仍需提交前核对。RAR、7z 和扫描件 OCR 暂不支持。功能默认关闭，启用前请确认[格式、读取限额与升级步骤](deploy/README.md#作业-ai-评分参考)。
 
 ## 技术栈
@@ -86,7 +88,7 @@ Word、Excel、源码和说明请放在项目 ZIP 内，答辩材料支持 PPT�
 
 ### 2. 初始化数据库
 
-应用启动时由 **Flyway** 管理 Schema（默认启用：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`baseline-on-migrate=true`、`baseline-version=1`、`clean-disabled=true`；迁移脚本在 `src/main/resources/db/migration/`）。权威全新安装 Schema 为 [deploy/shared/mariadb/01-schema.sql](./deploy/shared/mariadb/01-schema.sql)（28 张业务表、菜单/角色菜单种子及 `update_project_status` 事件）。安装文件依次包含建库头部、V1 原文与 V3+ 安装片段。V3 新增 AI 运行审计与预算三张表，V4 新增可空评分分档 JSON，V5 新增统计报告表与运行租约字段，V6 新增互评名单与成员两表，V7 新增 `ai_submission_grade`（作业 AI 评分任务）、`submission_score` 的 AI 置信度/依据字段及「提交作业」「作业评分」菜单，V8 新增 `ai_settings`（超级管理员界面的 AI 运行配置单行与 `super-ai-settings`「AI 配置」菜单，API Key 加密保存）。V9 为四项 AI 业务分别配置输出和超时，并增加草稿、作业的输入上限。
+应用启动时由 **Flyway** 管理 Schema（默认启用：`spring.flyway.enabled=${FLYWAY_ENABLED:true}`、`baseline-on-migrate=true`、`baseline-version=1`、`clean-disabled=true`；迁移脚本在 `src/main/resources/db/migration/`）。权威全新安装 Schema 为 [deploy/shared/mariadb/01-schema.sql](./deploy/shared/mariadb/01-schema.sql)（28 张业务表、菜单/角色菜单种子及 `update_project_status` 事件）。安装文件依次包含建库头部、V1 原文与 V3+ 安装片段。V3 新增 AI 运行审计与预算三张表，V4 新增可空评分分档 JSON，V5 新增统计报告表与运行租约字段，V6 新增互评名单与成员两表，V7 新增 `ai_submission_grade`（作业 AI 评分任务）、`submission_score` 的 AI 置信度/依据字段及「提交作业」「作业评分」菜单，V8 新增 `ai_settings`（超级管理员界面的 AI 运行配置单行与 `super-ai-settings`「AI 配置」菜单，API Key 加密保存）。V9 为四项 AI 业务分别配置输出和超时，并增加草稿、作业的输入上限。V10 增加答辩材料提交方式，并允许答辩附件为空。
 
 本地开发二选一：
 
@@ -101,7 +103,7 @@ mariadb -uroot -p < deploy/shared/mariadb/01-schema.sql
 ```
 
 - 脚本内含 `CREATE DATABASE IF NOT EXISTS gameeval` 与 `USE gameeval;`；如使用自定义库名，请改写库名后导入（参考 `deploy/test/init-test-db.sh`）。
-- 初始化/启动完成后确认：事件已创建且调度器已开启：`SHOW EVENTS FROM gameeval; SELECT @@event_scheduler;`；Flyway 历史表应包含 V1（空库为 SQL，预装库为 BASELINE）以及 V2–V9 的成功记录，库内共 **29** 张表（28 张业务表及 `flyway_schema_history`）。MariaDB 需在服务配置中设置 `event_scheduler=ON`（`SET GLOBAL` 仅临时生效、重启即失效；Docker 单机通过 `--event-scheduler=ON`，LXC 见部署 README；权威 schema/V1/V2 不执行 `SET GLOBAL`）。
+- 初始化/启动完成后确认：事件已创建且调度器已开启：`SHOW EVENTS FROM gameeval; SELECT @@event_scheduler;`；Flyway 历史表应包含 V1（空库为 SQL，预装库为 BASELINE）以及 V2–V10 的成功记录，库内共 **29** 张表（28 张业务表及 `flyway_schema_history`）。MariaDB 需在服务配置中设置 `event_scheduler=ON`（`SET GLOBAL` 仅临时生效、重启即失效；Docker 单机通过 `--event-scheduler=ON`，LXC 见部署 README；权威 schema/V1/V2 不执行 `SET GLOBAL`）。
 - Schema 同步自检：`./deploy/shared/mariadb/check-schema-sync.sh`（校验 shared 与 LXC 副本、V1/V2 摘要和 V3+ 安装片段）；B07 交付说明见 `deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md`。
 - **Schema 变更与既有库升级**：遵循 B07（#31）的版本化迁移机制（新增 `V{N}__*.sql`，同步权威 schema 与测试夹具；既有旧版库从 V2 起按顺序应用待执行的迁移），不要直接改生产库或手工修补汇总表；`FLYWAY_ENABLED=false` 仅用于排障/特殊迁移，正常发布不要关闭。详见 [docs/operations/database-migration.md](./docs/operations/database-migration.md) 与 [docs/adr/0002-schema-authority-and-migrations.md](./docs/adr/0002-schema-authority-and-migrations.md)。
 - `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 已标为历史/废弃，**不再作为新环境初始化依据**（见 `src/main/resources/db/README.md`）。

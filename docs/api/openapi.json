@@ -1901,6 +1901,13 @@
             "minimum" : 1,
             "type" : "integer"
           },
+          "submissionPptMode" : {
+            "default" : "REQUIRED",
+            "description" : "答辩材料提交方式",
+            "enum" : [ "REQUIRED", "OPTIONAL", "DISABLED" ],
+            "pattern" : "^(REQUIRED|OPTIONAL|DISABLED)$",
+            "type" : "string"
+          },
           "submissionPptTypes" : {
             "maxLength" : 255,
             "minLength" : 0,
@@ -2005,6 +2012,11 @@
           "submissionPptMaxSize" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "submissionPptMode" : {
+            "description" : "答辩材料提交方式",
+            "enum" : [ "REQUIRED", "OPTIONAL", "DISABLED" ],
+            "type" : "string"
           },
           "submissionPptTypes" : {
             "type" : "string"
@@ -2189,6 +2201,12 @@
             "minimum" : 1,
             "type" : "integer"
           },
+          "submissionPptMode" : {
+            "description" : "答辩材料提交方式，省略时保持原值",
+            "enum" : [ "REQUIRED", "OPTIONAL", "DISABLED" ],
+            "pattern" : "^(REQUIRED|OPTIONAL|DISABLED)$",
+            "type" : "string"
+          },
           "submissionPptTypes" : {
             "maxLength" : 255,
             "minLength" : 0,
@@ -2288,6 +2306,11 @@
           "submissionPptMaxSize" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "submissionPptMode" : {
+            "description" : "答辩材料提交方式",
+            "enum" : [ "REQUIRED", "OPTIONAL", "DISABLED" ],
+            "type" : "string"
           },
           "submissionPptTypes" : {
             "type" : "string"
@@ -4288,6 +4311,7 @@
             "type" : "string"
           },
           "pptReceipt" : {
+            "description" : "答辩材料回执，与 pptPath、pptHash、pptSize、pptOriginalName 一起提交。选交时可整组省略，不收时必须省略。",
             "maxLength" : 4096,
             "minLength" : 0,
             "type" : "string"
@@ -4298,12 +4322,11 @@
             "type" : "integer"
           },
           "projectId" : {
-            "format" : "int64",
-            "minimum" : 1,
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           }
         },
-        "required" : [ "fileHash", "fileOriginalName", "filePath", "fileReceipt", "fileSize", "pptHash", "pptOriginalName", "pptPath", "pptReceipt", "pptSize", "projectId" ],
+        "required" : [ "fileHash", "fileOriginalName", "filePath", "fileReceipt", "fileSize", "projectId" ],
         "type" : "object"
       },
       "SubmissionGradingQueryDTO" : {
@@ -4415,8 +4438,8 @@
             "type" : "boolean"
           },
           "id" : {
-            "format" : "int64",
-            "type" : "integer"
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
           },
           "name" : {
             "type" : "string"
@@ -4438,6 +4461,11 @@
           "submissionPptMaxSize" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "submissionPptMode" : {
+            "description" : "答辩材料提交方式",
+            "enum" : [ "REQUIRED", "OPTIONAL", "DISABLED" ],
+            "type" : "string"
           },
           "submissionPptTypes" : {
             "type" : "string"

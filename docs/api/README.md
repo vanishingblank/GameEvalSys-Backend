@@ -153,3 +153,9 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-openapi TEST_DB=gameeval_w3_openapi
 | POST `/{groupId}` | 请求体 `{"version":"当前查询返回的版本"}`，附 `Idempotency-Key`（1–96 个 ASCII 字母、数字或 `._:-`）。返回组级依据 `points[{key,text}]`、限制、版本、样本数与截至时间 |
 
 会话无效或角色不足由安全层返回 401/403。未关联的小组或普通项目详情为业务码 404。截止前、少于三位有权限的评分人交分、版本变化、重复或并发请求返回业务码 409。收到 409 后先重新查询，禁止自动重放。无效模型输出为 422，限流或超额为 429，能力关闭或服务异常为 503。结果仅同步返回一次，无历史查询或改分接口。显示前和查看期间用 GET 复查版本，身份、版本或资格变化后丢弃结果。
+
+## 项目答辩材料
+
+- 创建或更新项目时，`submissionPptMode` 可选 `REQUIRED`（必交）、`OPTIONAL`（选交）、`DISABLED`（不收取）。创建时缺省必交，更新省略时保留原值。它与整份作业的 `submissionRequired` 独立。学生通过 `GET /submissions/my/projects` 获取当前要求，项目 ID 使用十进制字符串。
+- `POST /submissions` 始终要求项目文件和有效回执。提交答辩材料须同时提供 `pptReceipt`、`pptPath`、`pptHash`、`pptSize`、`pptOriginalName`，以签名回执为准。选交时可整组省略，不收取时必须省略。重交以本次为准，未附答辩材料会清除原引用。
+- 旧 `POST /submissions/callback` 只能更新必交模式的已有记录。选交和不收取模式请使用正式提交接口。
