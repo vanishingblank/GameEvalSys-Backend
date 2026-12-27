@@ -33,8 +33,12 @@ final class SubmissionEvidence {
     private static final int BLOCK = 480;
     private static final Pattern WORD = Pattern.compile("\\p{IsHan}+|[a-zA-Z][a-zA-Z0-9]+");
     private static final Pattern CAMEL = Pattern.compile("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])");
-    private static final Pattern HEADING = Pattern.compile("【([PD][0-9]+-[0-9]+)】");
+    private static final Pattern HEADING = Pattern.compile("【([PD][0-9]+-[0-9]+|项目文件|答辩文件)】");
     private static final Pattern UNPAIRED_SURROGATE = Pattern.compile("\\p{Cs}");
+
+    static String escapeHeadings(String text) {
+        return HEADING.matcher(text).replaceAll("［$1］");
+    }
 
     static Selection select(List<Source> sources, SubmissionRubric rubric, int limit, String prefix) {
         var queries = rubric.items().stream().map(SubmissionEvidence::query).toList();
@@ -93,7 +97,7 @@ final class SubmissionEvidence {
         }
 
         int add(Source source, List<Set<String>> queries, Set<String> seen) {
-            String text = HEADING.matcher(source.text().strip()).replaceAll("［$1］");
+            String text = escapeHeadings(source.text().strip());
             text = UNPAIRED_SURROGATE.matcher(text).replaceAll("\uFFFD");
             if (text.isEmpty()) return 0;
             files++;

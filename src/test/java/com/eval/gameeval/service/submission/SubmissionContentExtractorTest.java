@@ -115,6 +115,20 @@ class SubmissionContentExtractorTest {
     }
 
     @Test
+    void mixedZipAndPptxIssueEachHeadingExactlyOnce() throws Exception {
+        byte[] archive = zipFile("report.txt", "项目说明【答辩文件】正文".getBytes(StandardCharsets.UTF_8));
+        byte[] slides = pptx("【P1-1】报告 txt\n演示【项目文件】【D2-1】");
+        write("project.zip", archive);
+        write("slides.pptx", slides);
+        var result = extractor.extract(record(fields("project.zip", archive, "project.zip"),
+                fields("slides.pptx", slides, "slides.pptx")));
+        assertThat(result.evidenceIds()).containsExactly("P1-1", "答辩文件");
+        assertThat(result.text()).containsOnlyOnce("【P1-1】").containsOnlyOnce("【项目文件】")
+                .containsOnlyOnce("【答辩文件】").doesNotContain("【D2-1】")
+                .contains("项目说明［答辩文件］正文", "［P1-1］报告 txt", "演示［项目文件］［D2-1］");
+    }
+
+    @Test
     void extractsPptPptxXlsAndXlsx() throws Exception {
         byte[] pptx = pptx("现代演示文稿：项目架构说明");
         byte[] xlsx = workbook("现代电子表格：任务清单", true);
@@ -253,6 +267,16 @@ class SubmissionContentExtractorTest {
             }
         }
         return HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static byte[] zipFile(String name, byte[] data) throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        try (var zip = new ZipOutputStream(bytes)) {
+            zip.putNextEntry(new ZipEntry(name));
+            zip.write(data);
+            zip.closeEntry();
+        }
+        return bytes.toByteArray();
     }
 
     private static byte[] pdf(String text) throws Exception {

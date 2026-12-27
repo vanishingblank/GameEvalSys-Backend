@@ -148,7 +148,7 @@ public class SubmissionContentExtractor {
                 materials.ids.addAll(result.selection().ids());
                 text = result.selection().text();
             } else {
-                text = extractFile(file, ext, room);
+                text = SubmissionEvidence.escapeHeadings(extractFile(file, ext, room));
                 if (!text.isBlank()) materials.ids.add(label);
                 if (text.length() == room || (TEXT_EXTENSIONS.contains(ext) && storedSize > MAX_TEXT_FILE_BYTES)) {
                     String warning = label + "达到读取限制，仅提供节选";
