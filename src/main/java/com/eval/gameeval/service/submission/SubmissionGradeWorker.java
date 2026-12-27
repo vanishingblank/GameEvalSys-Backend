@@ -112,15 +112,14 @@ public class SubmissionGradeWorker {
 
             SubmissionContentExtractor.Extracted extracted;
             try {
-                extracted = extractor.extract(record);
+                extracted = extractor.extract(record, rubric.get());
             } catch (SubmissionSourceException failure) {
                 leases.fail(lease, failure.code());
                 return true;
             }
 
             if (!leases.renew(lease)) return true;
-            String input = grader.input(rubric.get(), project, record, extracted);
-            String content = serialize(grader.generate(rubric.get(), input, new SubmissionCallGate() {
+            String content = serialize(grader.generate(rubric.get(), project, record, extracted, new SubmissionCallGate() {
                 @Override
                 public void reserve(int attempt, long ceiling) {
                     leases.reserve(lease, attempt, ceiling);

@@ -32,7 +32,7 @@ import java.util.Optional;
         rollbackFor = Exception.class)
 public class SubmissionGradeJobs {
     public static final String FEATURE = "SUBMISSION";
-    public static final String PROMPT = "submission-v1";
+    public static final String PROMPT = "submission-v2";
     public static final String SCHEMA = "submission_score_v1";
     public static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 

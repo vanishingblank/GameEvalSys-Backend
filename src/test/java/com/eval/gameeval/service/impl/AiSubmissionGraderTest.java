@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,6 +42,49 @@ class AiSubmissionGraderTest {
         assertThat(result.dimensionScores()).hasSize(2);
         assertThat(result.dimensionScores().get(0).indicatorId()).isEqualTo(ID);
         assertThat(result.dimensionScores().get(0).maxScore()).isEqualByComparingTo("60");
+        assertThat(result.reasoning()).isEqualTo("功能与创新均有体现");
+    }
+
+    @Test
+    void acceptsOnlySelectedReferencesOrAnExplicitGapForEveryZipDimension() {
+        Set<String> sources = Set.of("P939-1", "P21-3", "答辩文件");
+        String cited = valid("45", "30")
+                .replace("实现了核心流程", "【P939-1】核心流程与【P21-3】一致")
+                .replace("加入了新机制", "【答辩文件】加入了新机制");
+        AiSubmissionResult result = grader.validate(cited, rubric, sources, "ZIP 跳过1个文件");
+        assertThat(result.dimensionScores().get(0).evidence()).isEqualTo("【P939-1】核心流程与【P21-3】一致");
+
+        String gap = cited.replace("【答辩文件】加入了新机制", "材料不足，需教师核实");
+        assertThat(grader.validate(gap, rubric, sources, "").dimensionScores().get(1).evidence())
+                .isEqualTo("材料不足，需教师核实");
+        for (String invalid : List.of("", "加入了新机制", "【项目文件】流程完整", "【P939-2】新机制",
+                "【答辩文件】与【P999-1】一致", "材料不足【D21-2】", "【P939-1】和 D21-300", "【P21-3】与【P1-1")) {
+            String response = gap.replace("材料不足，需教师核实", invalid);
+            assertThatThrownBy(() -> grader.validate(response, rubric, sources, ""))
+                    .as("evidence = %s", invalid).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(result.reasoning()).isEqualTo("ZIP 跳过1个文件\n功能与创新均有体现");
+    }
+
+    @Test
+    void keepsCoverageBeforeModelReasoningWithinBothLimitsEvenWithoutUsableZipSnippets() {
+        String response = valid("45", "30").replace("功能与创新均有体现", "评".repeat(800));
+        AiSubmissionResult result = grader.validate(response, rubric, Set.of(), "缺".repeat(301));
+        assertThat(result.reasoning()).isEqualTo("缺".repeat(300) + "\n" + "评".repeat(499));
+    }
+
+    @Test
+    void preservesCompleteCitationsWhenCoverageLeavesLittleRoomForReasoning() {
+        Set<String> sources = Set.of("项目文件", "D21-3");
+        String response = valid("45", "30")
+                .replace("实现了核心流程", "【项目文件】实现了核心流程")
+                .replace("加入了新机制", "【D21-3】加入了新机制")
+                .replace("功能与创新均有体现", "评".repeat(497) + "【D21-3】");
+        assertThat(grader.validate(response, rubric, sources, "缺".repeat(300)).reasoning())
+                .isEqualTo("缺".repeat(300) + "\n" + "评".repeat(497));
+        String fabricated = response.replace("整体完成度较好", "见【P5-4】");
+        assertThatThrownBy(() -> grader.validate(fabricated, rubric, sources, ""))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
