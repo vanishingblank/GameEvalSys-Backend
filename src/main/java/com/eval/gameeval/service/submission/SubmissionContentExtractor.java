@@ -281,7 +281,7 @@ public class SubmissionContentExtractor {
         };
     }
 
-    private String extractBytes(byte[] bytes, String ext, int maxChars) throws Exception {
+    String extractBytes(byte[] bytes, String ext, int maxChars) throws Exception {
         if (bytes.length > MAX_ARCHIVE_ENTRY_BYTES) {
             throw new SubmissionSourceException("AI_SOURCE_LIMIT", "压缩包条目超过大小限制");
         }
@@ -446,13 +446,13 @@ public class SubmissionContentExtractor {
         return out.toByteArray();
     }
 
-    private static boolean supported(String ext) {
+    static boolean supported(String ext) {
         return "pdf".equals(ext) || "docx".equals(ext) || "doc".equals(ext) || "pptx".equals(ext)
                 || "ppt".equals(ext) || "xlsx".equals(ext) || "xls".equals(ext)
                 || TEXT_EXTENSIONS.contains(ext);
     }
 
-    private static String extension(String originalName, String storedPath) {
+    static String extension(String originalName, String storedPath) {
         String name = originalName != null && !originalName.isBlank() ? originalName : storedPath;
         if (name == null) return "";
         String base = name;
