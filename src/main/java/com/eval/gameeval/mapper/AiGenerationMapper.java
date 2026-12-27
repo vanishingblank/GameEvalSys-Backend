@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 @Mapper
 public interface AiGenerationMapper {
     // Applies only to this statement. Never leave a deadline on a pooled MariaDB connection.
-    String TIMED = "SET STATEMENT max_statement_time=CAST(#{seconds} AS DECIMAL(8,6)) FOR ";
+    String TIMED = "SET STATEMENT max_statement_time=CAST(#{seconds} AS DECIMAL(9,6)) FOR ";
 
     @Insert(TIMED + """
         INSERT INTO ai_generation_run

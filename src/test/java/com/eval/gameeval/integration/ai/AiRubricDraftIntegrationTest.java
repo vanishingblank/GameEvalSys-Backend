@@ -76,6 +76,7 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
               ]}
             ]}]}
             """;
+    private static final List<Integer> CAPS = new CopyOnWriteArrayList<>();
     private static final AtomicInteger CALLS = new AtomicInteger();
     private static final AtomicReference<String> MODEL_OUTPUT = new AtomicReference<>(VALID_DRAFT);
     private static final AtomicReference<Runnable> OCCUPY_POOL = new AtomicReference<>();
@@ -114,6 +115,7 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
     @BeforeEach
     void resetProvider() {
         CALLS.set(0);
+        CAPS.clear();
         MODEL_OUTPUT.set(VALID_DRAFT);
         ENVELOPE.set(null);
     }
@@ -278,6 +280,27 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
     }
 
     @Test
+    void expandsOnlyOnceForMeteredTruncationWithinConfiguredMaximum() throws Exception {
+        int previous = settings.getMaxOutputTokens();
+        try {
+            settings.setMaxOutputTokens(8192);
+            ENVELOPE.set("""
+                    {"choices":[{"finish_reason":"length","message":{"content":"partial"}}],
+                    "usage":{"prompt_tokens":40,"completion_tokens":4096,"total_tokens":4136}}
+                    """);
+            PAUSE_RESPONSES.set(() -> { if (CALLS.get() == 2) ENVELOPE.set(null); });
+            String key = UUID.randomUUID().toString();
+            send(DRAFTS, login(ADMIN).token(), key, Map.of("brief", BRIEF, "totalScore", 80))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.validation.totalMaxScore").value(80));
+            assertThat(CAPS).containsExactly(4096, 8192);
+            assertThat(attempts(key)).containsExactly("SETTLED", "SETTLED");
+        } finally {
+            PAUSE_RESPONSES.set(null);
+            settings.setMaxOutputTokens(previous);
+        }
+    }
+
+    @Test
     void invalidClientInputIsRejectedBeforeCallingProvider() throws Exception {
         String token = login(ADMIN).token();
         send(DRAFTS, token, UUID.randomUUID().toString(), Map.of("brief", "太短", "totalScore", 80))
@@ -372,12 +395,11 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
         String key = UUID.randomUUID().toString();
         long before = totalDebits();
         send(DRAFTS, login(ADMIN).token(), key, Map.of("brief", BRIEF, "totalScore", 80))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.data.errorCode").value("AI_UNAVAILABLE"));
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.data.errorCode").value("AI_OUTPUT_TRUNCATED"));
         assertThat(CALLS.get()).isEqualTo(1);
         assertThat(attempts(key)).containsExactly("SETTLED");
         assertThat(totalDebits()).isEqualTo(before + 4136 + 1);
-        // The public 503 stays generic. Only the committed run records the rejection reason.
         try (var connection = dataSource.getConnection(); var sql = connection.prepareStatement("""
                 SELECT status, error_code, output_tokens FROM ai_generation_run
                 WHERE feature='RUBRIC' AND idempotency_key=SHA2(?,256)
@@ -620,6 +642,7 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
                         exchange.sendResponseHeaders(405, -1);
                         return;
                     }
+                    CAPS.add(body.path("max_tokens").asInt());
                     CALLS.incrementAndGet();
                     Runnable pause = PAUSE_RESPONSES.get();
                     if (pause != null) pause.run();

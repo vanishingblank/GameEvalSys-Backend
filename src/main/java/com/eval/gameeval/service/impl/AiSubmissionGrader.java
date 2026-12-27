@@ -123,23 +123,30 @@ public class AiSubmissionGrader {
     public AiSubmissionResult generate(SubmissionRubric rubric, Project project, SubmissionRecord record,
                                        SubmissionContentExtractor.Extracted extracted, SubmissionCallGate gate) {
         String input = input(rubric, project, record, extracted);
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(settings.getTimeoutSeconds());
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(settings.getSubmissionTimeoutSeconds());
         JsonNode schema = schema(rubric);
+        int ceiling = settings.getSubmissionMaxOutputTokens();
         for (int attempt = 1; attempt <= 2; attempt++) {
             String system = attempt == 1 ? SYSTEM : REPAIR;
-            byte[] body = provider.encode(system, input, schema, SCHEMA_NAME);
+            ceiling = Math.min(ceiling, settings.getSubmissionMaxOutputTokens());
+            int maxOutput = AiProviderClient.outputLimit(ceiling, attempt);
+            byte[] body = provider.encode(system, input, schema, SCHEMA_NAME, maxOutput);
             int current = attempt;
             long maxInput = body.length + 1024L;
-            int maxOutput = settings.getMaxOutputTokens();
             gate.reserve(attempt, maxInput + maxOutput);
             var response = provider.send(body, deadline, () -> gate.cancelUnsent(current));
             if ((response.inputTokens() != null && response.inputTokens() > maxInput)
                     || (response.outputTokens() != null && response.outputTokens() > maxOutput)) {
                 // 用量自相矛盾时不能释放预留或发起修复调用。
-                gate.settle(attempt, null, null);
+                gate.settle(attempt, null, null, maxOutput);
                 throw AiException.unavailable();
             }
-            gate.settle(attempt, response.inputTokens(), response.outputTokens());
+            gate.settle(attempt, response.inputTokens(), response.outputTokens(), maxOutput);
+            if (response.truncated()) {
+                if (attempt == 1 && ceiling > maxOutput && response.inputTokens() != null
+                        && settings.getSubmissionMaxOutputTokens() > maxOutput) continue;
+                throw AiException.truncated();
+            }
             if (response.text() == null) throw AiException.unavailable();
             try {
                 return validate(response.text(), rubric, extracted.evidenceIds(), extracted.coverage());

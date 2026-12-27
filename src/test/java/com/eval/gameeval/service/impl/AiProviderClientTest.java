@@ -141,7 +141,7 @@ class AiProviderClientTest {
         settings.setModel("deepseek-flash");
         var schema = json.createObjectNode().put("type", "object").put("additionalProperties", false);
         for (boolean repair : new boolean[]{false, true}) {
-            var body = json.readTree(client.request("生成草稿", "合成输入", schema, repair));
+            var body = json.readTree(client.request("生成草稿", "合成输入", schema, repair, settings.getMaxOutputTokens()));
             assertThat(body.at("/response_format/type").asText()).isEqualTo("json_object");
             assertThat(body.path("response_format").size()).isOne();
             assertThat(body.at("/thinking/type").asText()).isEqualTo("disabled");
@@ -276,7 +276,7 @@ class AiProviderClientTest {
         fail("Must not refund a dispatched request");
     }
 
-    private byte[] request() { return client.request("strict", MARKER, json.createObjectNode(), false); }
+    private byte[] request() { return client.request("strict", MARKER, json.createObjectNode(), false, settings.getMaxOutputTokens()); }
     private long deadline() { return System.nanoTime() + TimeUnit.SECONDS.toNanos(5); }
     private void reply(int status, String body) {
         provider.createContext("/chat/completions", exchange -> {

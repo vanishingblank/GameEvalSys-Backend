@@ -20,7 +20,7 @@ import java.util.UUID;
         rollbackFor = Exception.class)
 public class ReportLeases {
     private static final int MAX_CLAIMS = 3;
-    private static final Set<String> RETRYABLE = Set.of("AI_OUTPUT_INVALID", "AI_UNAVAILABLE", "AI_TIMEOUT",
+    private static final Set<String> RETRYABLE = Set.of("AI_OUTPUT_INVALID", "AI_OUTPUT_TRUNCATED", "AI_UNAVAILABLE", "AI_TIMEOUT",
             "AI_QUOTA_EXCEEDED", "FLAGS_NOT_READY", "NO_VALID_SAMPLES", "AI_LEASE_EXPIRED", "AI_QUEUE_TIMEOUT",
             "REPORT_THRESHOLDS_INVALID");
     private final JdbcTemplate db;

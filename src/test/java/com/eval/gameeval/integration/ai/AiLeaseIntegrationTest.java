@@ -76,7 +76,7 @@ class AiLeaseIntegrationTest {
         settings.setReportEnabled(true);
         settings.setReportQueueLimit(100);
         settings.setReportDailyTokens(10000);
-        settings.setMaxOutputTokens(40);
+        settings.setReportMaxOutputTokens(40);
         settings.setRequestsPerMinute(30);
         db.update("UPDATE sys_user SET role='admin' WHERE id=?", ADMIN);
         db.update("UPDATE project SET is_deleted=0 WHERE id=?", PROJECT);

@@ -31,6 +31,10 @@ public class AiException extends RuntimeException {
         return auditCode;
     }
 
+    public static AiException truncated() {
+        return new AiException(422, "AI_OUTPUT_TRUNCATED", "模型输出被截断，请精简要求或联系管理员调整本业务的输出上限");
+    }
+
     public static AiException invalidOutput() {
         return new AiException(422, "AI_OUTPUT_INVALID", "草稿未通过校验，请调整要求后重新生成");
     }

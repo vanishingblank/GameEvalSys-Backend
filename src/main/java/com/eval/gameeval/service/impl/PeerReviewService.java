@@ -94,7 +94,7 @@ public class PeerReviewService {
             throw BusinessException.unauthorized("会话已失效");
         }
         String token = authorization.substring(7);
-        return generation.withinDeadline(deadline -> {
+        return generation.withinDeadline(settings.getReviewTimeoutSeconds(), deadline -> {
             var source = current(user, token, project, group, version);
             return execute(user, token, project, group, source, key, deadline);
         });
@@ -115,7 +115,8 @@ public class PeerReviewService {
     private PeerReviewResult execute(long user, String token, long project, long group, Snapshot source,
                            String key, long deadline) {
         List<Fact> candidates = source.facts().stream().filter(f -> !f.key().equals("standard-limitation")).toList();
-        byte[] body = request(candidates);
+        int maxOutput = settings.getReviewMaxOutputTokens();
+        byte[] body = request(candidates, maxOutput);
         long run;
         try {
             run = ledger.startReview(user, key, source.version(), deadline);
@@ -126,7 +127,6 @@ public class PeerReviewService {
         String error = "AI_UNAVAILABLE";
         try {
             long maxInput = body.length + 1024L;
-            long maxOutput = settings.getMaxOutputTokens();
             var charge = ledger.reserveReview(run, 1, user, maxInput + maxOutput, deadline);
             AiProviderClient.Result response;
             try {
@@ -142,6 +142,7 @@ public class PeerReviewService {
                 throw AiException.unavailable();
             }
             ledger.settle(charge, response.inputTokens(), response.outputTokens(), deadline);
+            if (response.truncated()) throw AiException.truncated();
             if (response.text() == null) throw AiException.unavailable();
             List<Fact> points = select(response.text(), candidates);
             current(user, token, project, group, source.version());
@@ -160,13 +161,13 @@ public class PeerReviewService {
         }
     }
 
-    private byte[] request(List<Fact> candidates) {
+    private byte[] request(List<Fact> candidates, int maxOutput) {
         var schema = json.createObjectNode().put("type", "object").put("additionalProperties", false);
         schema.putArray("required").add("keys");
         schema.putObject("properties").putObject("keys").put("type", "array").put("minItems", 1)
                 .put("maxItems", 3).put("uniqueItems", true).putObject("items").put("type", "string")
                 .set("enum", json.valueToTree(candidates.stream().map(Fact::key).toList()));
-        return provider.encode(SYSTEM, json.valueToTree(Map.of("facts", candidates)).toString(), schema, "peer_score_review_v1");
+        return provider.encode(SYSTEM, json.valueToTree(Map.of("facts", candidates)).toString(), schema, "peer_score_review_v1", maxOutput);
     }
 
     // Do not render model prose, scores, or references from outside this frozen group.

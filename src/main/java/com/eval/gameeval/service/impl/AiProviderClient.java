@@ -30,24 +30,33 @@ public class AiProviderClient {
 
     record Result(String text, Long inputTokens, Long outputTokens, ProviderFailure failure) {
         // The caller settles usage before checking whether the content can be delivered.
+        boolean truncated() {
+            return failure == ProviderFailure.AI_OUTPUT_TRUNCATED;
+        }
+
         String requireText() {
             if (failure != null) throw AiException.unavailable(failure);
             return text;
         }
     }
 
-    byte[] request(String instructions, String input, JsonNode schema, boolean repair) {
-        String system = repair ? instructions + "\n校验失败：请重新检查完整 JSON 结构、总分、分档连续性及名称唯一性。" : instructions;
-        return encode(system, input, schema, AiRunLedger.SCHEMA_VERSION);
+    // The second call shares the original deadline and must never exceed the configured ceiling.
+    static int outputLimit(int ceiling, int attempt) {
+        return attempt == 1 ? Math.min(4096, ceiling) : ceiling;
     }
 
-    byte[] encode(String system, String input, JsonNode schema, String schemaName) {
+    byte[] request(String instructions, String input, JsonNode schema, boolean repair, int limit) {
+        String system = repair ? instructions + "\n校验失败：请重新检查完整 JSON 结构、总分、分档连续性及名称唯一性。" : instructions;
+        return encode(system, input, schema, AiRunLedger.SCHEMA_VERSION, limit);
+    }
+
+    byte[] encode(String system, String input, JsonNode schema, String schemaName, int limit) {
         // DeepSeek JSON mode constrains syntax only. Local validators enforce the full contract.
         String instructions = system + "\n只输出一个符合以下 JSON Schema 的 JSON 对象，不要解释或使用代码块。"
                 + "\n" + schemaName + "\n" + schema;
         try {
             return json.writeValueAsBytes(Map.of(
-                    "model", settings.getModel(), "max_tokens", settings.getMaxOutputTokens(),
+                    "model", settings.getModel(), "max_tokens", limit,
                     "stream", false, "thinking", Map.of("type", "disabled"),
                     "response_format", Map.of("type", "json_object"), "messages", List.of(
                             Map.of("role", "system", "content", instructions),

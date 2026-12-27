@@ -77,6 +77,7 @@ class PeerReviewWebIntegrationTest extends BaseAuthWebIntegrationTest {
     static void configure(DynamicPropertyRegistry r) {
         r.add("app.ai.enabled", () -> true);
         r.add("app.ai.review-enabled", () -> true);
+        r.add("app.ai.review-max-output-tokens", () -> 256);
         r.add("app.ai.review-daily-tokens", () -> 5000000);
         r.add("app.ai.requests-per-minute", () -> 100);
         r.add("app.ai.model", () -> "deepseek-flash");
@@ -171,6 +172,7 @@ class PeerReviewWebIntegrationTest extends BaseAuthWebIntegrationTest {
         assertThat(result.at("/points/0/text").textValue()).contains("8 分");
         call(request(GROUP,state,key),token,409);
         assertThat(sent).hasSize(1);
+        assertThat(sent.get(0).path("max_tokens").intValue()).isEqualTo(256);
         assertThat(sent.get(0).at("/response_format/type").asText()).isEqualTo("json_object");
         assertThat(sent.get(0).toString()).doesNotContain("9301","9311","test_", "统计小组", "统计指标", "userId", "groupId", state.get("version").asText());
         assertThat(db.queryForObject("""

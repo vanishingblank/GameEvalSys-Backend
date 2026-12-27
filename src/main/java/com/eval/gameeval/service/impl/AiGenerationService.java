@@ -71,11 +71,11 @@ public class AiGenerationService {
                                      JsonNode schema, Function<String,T> validate) {
         Long user = context.getCurrentUserId();
         if (user == null) throw BusinessException.forbidden("无权生成评分标准");
-        return withinDeadline(deadline -> execute(user, key, operation, input, instructions, schema, validate, deadline));
+        return withinDeadline(settings.getTimeoutSeconds(), deadline -> execute(user, key, operation, input, instructions, schema, validate, deadline));
     }
 
-    <T> T withinDeadline(LongFunction<T> operation) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(settings.getTimeoutSeconds());
+    <T> T withinDeadline(int seconds, LongFunction<T> operation) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
         // Keep 100 ms inside the request budget for transaction cleanup and returning the error.
         long workDeadline = deadline - TimeUnit.MILLISECONDS.toNanos(100);
         Future<T> task;
@@ -129,20 +129,33 @@ public class AiGenerationService {
 
         String error = "AI_UNAVAILABLE";
         try {
+            int hardLimit = settings.getMaxOutputTokens();
             for (int attempt = 1; attempt <= 2; attempt++) {
                 checkAccess(user);
-                byte[] body = provider.request(instructions, input, schema, attempt == 2);
+                hardLimit = Math.min(hardLimit, settings.getMaxOutputTokens());
+                int outputLimit = AiProviderClient.outputLimit(hardLimit, attempt);
+                byte[] body = provider.request(instructions, input, schema, attempt == 2, outputLimit);
                 if (deadline - System.nanoTime() <= 0) throw AiException.timeout();
                 // One input token per UTF-8 byte, plus framing overhead and the configured completion cap.
-                long ceiling = body.length + 1024L + settings.getMaxOutputTokens();
+                long ceiling = body.length + 1024L + outputLimit;
                 var call = ledger.reserve(id, attempt, user, ceiling, deadline);
                 var result = provider.send(body, deadline, () -> ledger.cancelUnsent(call, cleanupDeadline()));
+                if (result.inputTokens() != null && (result.inputTokens() > body.length + 1024L
+                        || result.outputTokens() > outputLimit)) {
+                    ledger.settle(call, null, null, deadline);
+                    throw AiException.unavailable();
+                }
                 ledger.settle(call, result.inputTokens(), result.outputTokens(), deadline);
+                if (result.truncated() && result.inputTokens() != null) {
+                    if (attempt == 1 && hardLimit > outputLimit && settings.getMaxOutputTokens() > outputLimit) continue;
+                    throw AiException.truncated();
+                }
                 String text = result.requireText();
                 T draft;
                 try {
                     draft = validate.apply(text);
                 } catch (IllegalArgumentException invalid) {
+                    if (result.inputTokens() == null) throw AiException.invalidOutput();
                     continue;
                 }
                 checkAccess(user);

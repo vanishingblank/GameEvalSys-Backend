@@ -65,7 +65,7 @@ class ReportMeter {
         Reservation call = calls.get(0);
         // The reservation covers separate input and output ceilings. Check both before
         // adding untrusted counts, including values near Long.MAX_VALUE.
-        int outputLimit = settings.getMaxOutputTokens();
+        int outputLimit = settings.getReportMaxOutputTokens();
         boolean known = !unsent && input != null && input > 0 && input <= call.tokens() - outputLimit
                 && output != null && output > 0 && output <= outputLimit;
         db.update("""

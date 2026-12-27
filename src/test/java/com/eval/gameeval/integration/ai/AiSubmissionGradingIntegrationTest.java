@@ -83,7 +83,8 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
         r.add("app.ai.endpoint", () -> "http://127.0.0.1:1/chat/completions");
         r.add("app.ai.api-key", () -> "synthetic");
         r.add("app.ai.model", () -> "deepseek-flash");
-        r.add("app.ai.max-output-tokens", () -> 300);
+        r.add("app.ai.submission-max-output-tokens", () -> 300);
+        r.add("app.ai.submission-timeout-seconds", () -> 25);
         r.add("app.ai.requests-per-minute", () -> 100);
     }
 
@@ -96,6 +97,7 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
     @TempDir Path uploadRoot;
 
     private final List<String> requests = new CopyOnWriteArrayList<>();
+    private volatile boolean truncateFirst;
     private volatile String answer = ANSWER;
     private HttpServer upstream;
 
@@ -115,10 +117,11 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
         upstream.createContext("/", exchange -> {
             try (exchange) {
                 requests.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                boolean cut = truncateFirst && requests.size() == 1;
                 byte[] body = objectMapper.writeValueAsBytes(Map.of(
-                        "choices", List.of(Map.of("finish_reason", "stop",
+                        "choices", List.of(Map.of("finish_reason", cut ? "length" : "stop",
                                 "message", Map.of("content", answer))),
-                        "usage", Map.of("prompt_tokens", 200, "completion_tokens", 50)));
+                        "usage", Map.of("prompt_tokens", 200, "completion_tokens", cut ? 4096 : 50)));
                 exchange.sendResponseHeaders(200, body.length);
                 exchange.getResponseBody().write(body);
             }
@@ -131,6 +134,25 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
     void stopProvider() {
         settings.setEndpoint("http://127.0.0.1:1/chat/completions");
         if (upstream != null) upstream.stop(0);
+    }
+
+    @Test
+    void truncatedSubmissionUsesOneLargerAttemptAndAccountsForBoth() throws Exception {
+        truncateFirst = true;
+        int original = settings.getSubmissionMaxOutputTokens();
+        try {
+            settings.setSubmissionMaxOutputTokens(8192);
+            submit(login(NORMAL).token(), "pdf", "答辩文件", "docx");
+            assertThat(worker.runNext()).isTrue();
+            assertThat(requests).hasSize(2);
+            assertThat(objectMapper.readTree(requests.get(0)).path("max_tokens").asInt()).isEqualTo(4096);
+            assertThat(objectMapper.readTree(requests.get(1)).path("max_tokens").asInt()).isEqualTo(8192);
+            assertThat(db.queryForObject("""
+                    SELECT output_tokens FROM ai_generation_run WHERE feature='SUBMISSION' AND status='SUCCEEDED'
+                    """, Long.class)).isEqualTo(4146L);
+        } finally {
+            settings.setSubmissionMaxOutputTokens(original);
+        }
     }
 
     @Test
@@ -148,6 +170,7 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
         assertThat(worker.runNext()).isTrue();
         assertThat(requests).hasSize(1);
         JsonNode sent = objectMapper.readTree(requests.get(0));
+        assertThat(sent.path("max_tokens").intValue()).isEqualTo(300);
         assertThat(sent.at("/messages/0/content").asText()).contains("JSON");
         assertThat(sent.at("/messages/1/content").asText())
                 .contains("task scheduler", "答辩文件").doesNotContain("/uploads/", "report.pdf");

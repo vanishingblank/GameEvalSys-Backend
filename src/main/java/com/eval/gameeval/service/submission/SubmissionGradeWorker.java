@@ -126,8 +126,8 @@ public class SubmissionGradeWorker {
                 }
 
                 @Override
-                public void settle(int attempt, Long inputTokens, Long outputTokens) {
-                    leases.settle(lease, attempt, inputTokens, outputTokens);
+                public void settle(int attempt, Long inputTokens, Long outputTokens, int outputLimit) {
+                    leases.settle(lease, attempt, inputTokens, outputTokens, outputLimit);
                 }
 
                 @Override

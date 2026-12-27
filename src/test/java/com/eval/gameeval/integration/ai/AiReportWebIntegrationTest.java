@@ -60,7 +60,7 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
         r.add("app.ai.endpoint", () -> "http://127.0.0.1:1/chat/completions");
         r.add("app.ai.api-key", () -> "synthetic");
         r.add("app.ai.model", () -> "deepseek-flash");
-        r.add("app.ai.max-output-tokens", () -> 100);
+        r.add("app.ai.report-max-output-tokens", () -> 100);
         r.add("app.ai.requests-per-minute", () -> 100);
         r.add("app.ai.report-daily-tokens", () -> 10000000);
     }
@@ -174,6 +174,7 @@ class AiReportWebIntegrationTest extends BaseAuthWebIntegrationTest {
                   AND schema_version='statistics_report_v1'
                 """, Integer.class, id)).isOne();
         var sent = objectMapper.readTree(requests.get(0));
+        assertThat(sent.path("max_tokens").intValue()).isEqualTo(100);
         assertThat(sent.at("/response_format/type").asText()).isEqualTo("json_object");
         assertThat(sent.at("/messages/0/content").asText()).contains("JSON", "statistics_report_v1");
         assertThat(sent.at("/thinking/type").asText()).isEqualTo("disabled");
