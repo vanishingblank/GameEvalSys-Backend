@@ -23,7 +23,7 @@ public record AiRubricDraft(
     ) {}
 
     public record GenerateRequest(
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minLength = 20, maxLength = 2000) String brief,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minLength = 20, maxLength = 8000) String brief,
             @Schema(minimum = "1", maximum = "100", defaultValue = "100") int totalScore,
             @Schema(defaultValue = "true") boolean includeRubricLevels
     ) {}

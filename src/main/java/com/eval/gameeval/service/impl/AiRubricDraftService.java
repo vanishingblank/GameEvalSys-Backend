@@ -1,5 +1,6 @@
 package com.eval.gameeval.service.impl;
 
+import com.eval.gameeval.config.AiProperties;
 import com.eval.gameeval.models.DTO.Scoring.AiRubricDraft;
 import com.eval.gameeval.models.DTO.Scoring.AiRubricDraft.Category;
 import com.eval.gameeval.models.DTO.Scoring.AiRubricDraft.GenerateRequest;
@@ -25,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -64,36 +66,47 @@ public class AiRubricDraftService {
     private final AiGenerationService generation;
     private final ObjectMapper mapper;
 
-    public AiRubricDraftService(AiGenerationService generation, ObjectMapper mapper) {
+    private final AiProperties settings;
+
+    public AiRubricDraftService(AiGenerationService generation, ObjectMapper mapper, AiProperties settings) {
+        this.settings = settings;
         this.generation = generation;
         this.mapper = mapper;
     }
 
     public Result generate(String key, InputStream body) {
+        return prepareGenerate(key, body).apply(generation.draftUser());
+    }
+
+    public LongFunction<Result> prepareGenerate(String key, InputStream body) {
         JsonNode request = request(key, body, GENERATE_FIELDS);
-        String brief = input("brief", () -> text(request.path("brief"), 20, 2000, "简述", false));
+        String brief = input("brief", () -> text(request.path("brief"), 20, settings.getRubricBriefMaxChars(), "简述", false));
         int totalScore = totalScore(request);
         boolean includeLevels = includeLevels(request);
         GenerateRequest normalized = new GenerateRequest(brief, totalScore, includeLevels);
-        return generate(key, "DRAFT", normalized, totalScore, includeLevels,
+        return user -> generate(user, key, "DRAFT", normalized, totalScore, includeLevels,
                 "根据 brief 拟定一份新草稿。\n" + INSTRUCTIONS);
     }
 
     public Result revise(String key, InputStream body) {
+        return prepareRevise(key, body).apply(generation.draftUser());
+    }
+
+    public LongFunction<Result> prepareRevise(String key, InputStream body) {
         JsonNode request = request(key, body, REVISE_FIELDS);
         String instruction = input("instruction", () -> text(request.path("instruction"), 2, 300, "调整指令", false));
         int totalScore = totalScore(request);
         boolean includeLevels = includeLevels(request);
         AiRubricDraft draft = input("draft", () -> validateDraft(request.path("draft"), totalScore, includeLevels)).draft();
         ReviseRequest normalized = new ReviseRequest(draft, instruction, totalScore, includeLevels);
-        return generate(key, "REVISE", normalized, totalScore, includeLevels,
+        return user -> generate(user, key, "REVISE", normalized, totalScore, includeLevels,
                 "根据 instruction 调整 draft，保留无需调整的内容，返回完整草稿。\n" + INSTRUCTIONS);
     }
 
-    private Result generate(String key, String operation, Object request, int totalScore, boolean includeLevels,
+    private Result generate(long user, String key, String operation, Object request, int totalScore, boolean includeLevels,
                             String instructions) {
         String normalized = mapper.valueToTree(request).toString();
-        var generated = generation.generate(key, operation, normalized, instructions, schema(includeLevels),
+        var generated = generation.generate(user, key, operation, normalized, instructions, schema(includeLevels),
                 output -> validateOutput(output, totalScore, includeLevels));
         ValidatedDraft validated = generated.value();
         return new Result(generated.generationId(), validated.draft(), validated.validation());

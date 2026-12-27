@@ -280,6 +280,32 @@ class AiRubricDraftIntegrationTest extends BaseAuthWebIntegrationTest {
     }
 
     @Test
+    void asyncDraftAcceptsLongInputAndRestrictsResultToRequestingTeacher() throws Exception {
+        var teacher = login(ADMIN).token();
+        var other = login(SUPER_ADMIN).token();
+        var before = standardRowCounts();
+        mockMvc.perform(get("/ai/capabilities").header("Authorization", bearer(teacher)))
+                .andExpect(jsonPath("$.data.rubricAsync").value(true))
+                .andExpect(jsonPath("$.data.rubricBriefMaxChars").value(8000));
+        send(DRAFTS + "/async", teacher, UUID.randomUUID().toString(), Map.of("brief", "字".repeat(8001)))
+                .andExpect(status().isBadRequest());
+        assertThat(CALLS.get()).isZero();
+        var task = send(DRAFTS + "/async", teacher, UUID.randomUUID().toString(),
+                Map.of("brief", "字".repeat(8000), "totalScore", 80))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PENDING")).andReturn();
+        String path = DRAFTS + "/tasks/" + readJson(task).at("/data/taskId").asText();
+        mockMvc.perform(get(path).header("Authorization", bearer(other))).andExpect(jsonPath("$.code").value(404));
+        mockMvc.perform(get(path).header("Authorization", bearer(login(NORMAL).token()))).andExpect(status().isForbidden());
+        org.awaitility.Awaitility.await().atMost(8, TimeUnit.SECONDS).untilAsserted(() ->
+                mockMvc.perform(get(path).header("Authorization", bearer(teacher)))
+                        .andExpect(jsonPath("$.data.status").value("READY"))
+                        .andExpect(jsonPath("$.data.result.validation.totalMaxScore").value(80))
+                        .andExpect(jsonPath("$.data.result.generationId").isString()));
+        assertThat(CALLS.get()).isEqualTo(1);
+        assertThat(standardRowCounts()).isEqualTo(before);
+    }
+
+    @Test
     void expandsOnlyOnceForMeteredTruncationWithinConfiguredMaximum() throws Exception {
         int previous = settings.getMaxOutputTokens();
         try {

@@ -46,14 +46,17 @@ public class AiGenerationService {
 
     public record Generated<T>(String generationId, T value) {}
     public record Capabilities(boolean rubricDraft, boolean statisticsReport, boolean submissionReview,
-                               Integer requestsPerMinute, Integer maxOutputTokens) {}
+                               Integer requestsPerMinute, Integer maxOutputTokens,
+                               Integer rubricBriefMaxChars, boolean rubricAsync) {}
 
     public Capabilities capabilities() {
         boolean allow = (settings.available() || settings.reportAvailable() || settings.reviewAvailable()) && authorized(context.getCurrentUserId());
         return new Capabilities(allow && settings.available(), allow && settings.reportAvailable(),
                 allow && settings.reviewAvailable(),
                 allow ? settings.getRequestsPerMinute() : null,
-                allow ? settings.getMaxOutputTokens() : null);
+                allow ? settings.getMaxOutputTokens() : null,
+                allow && settings.available() ? settings.getRubricBriefMaxChars() : null,
+                allow && settings.available());
     }
 
     private boolean authorized(Long id) {
@@ -67,10 +70,14 @@ public class AiGenerationService {
         if (!settings.available()) throw AiException.unavailable();
     }
 
-    public <T> Generated<T> generate(String key, String operation, String input, String instructions,
-                                     JsonNode schema, Function<String,T> validate) {
+    long draftUser() {
         Long user = context.getCurrentUserId();
-        if (user == null) throw BusinessException.forbidden("无权生成评分标准");
+        checkAccess(user);
+        return user;
+    }
+
+    <T> Generated<T> generate(long user, String key, String operation, String input, String instructions,
+                                     JsonNode schema, Function<String,T> validate) {
         return withinDeadline(settings.getTimeoutSeconds(), deadline -> execute(user, key, operation, input, instructions, schema, validate, deadline));
     }
 
