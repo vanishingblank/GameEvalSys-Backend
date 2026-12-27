@@ -118,14 +118,19 @@ final class SubmissionArchive {
                                  SubmissionRubric rubric, int limit, String prefix) {
         // Round-robin kinds and code extensions before spending the byte/character budgets.
         var queues = new LinkedHashMap<String, ArrayDeque<Candidate>>();
+        int empty = 0;
         for (Candidate item : candidates) {
+            if (item.entry().getSize() == 0) {
+                empty++;
+                continue;
+            }
             String group = item.kind() == Kind.CODE ? "code." + item.ext() : item.kind().name();
             queues.computeIfAbsent(group, key -> new ArrayDeque<>()).add(item);
         }
         var sources = new ArrayList<Source>();
         int remaining = MAX_TOTAL_BYTES, chars = MAX_POOL_CHARS;
         int attempted = 0, documents = 0, failed = 0;
-        boolean truncated = false;
+        boolean truncated = false, pageLimited = false;
         while (!queues.isEmpty() && attempted < MAX_FILES && remaining > 0 && chars > 0) {
             for (var queue : queues.values()) {
                 if (attempted >= MAX_FILES || remaining <= 0 || chars <= 0) break;
@@ -147,10 +152,11 @@ final class SubmissionArchive {
                         continue;
                     }
                     int cap = Math.min(chars, item.kind() == Kind.REPORT ? 64_000 : 16_000);
-                    String parsed = parser.extractBytes(data, item.ext(), cap);
-                    chars -= parsed.length();
-                    truncated |= parsed.length() == cap;
-                    String text = sanitize(parsed);
+                    var parsed = parser.extractBytes(data, item.ext(), cap);
+                    chars -= parsed.text().length();
+                    truncated |= parsed.text().length() == cap;
+                    pageLimited |= parsed.pageLimited();
+                    String text = sanitize(parsed.text());
                     if (!text.isBlank()) sources.add(new Source(item.number(), item.kind(), item.ext(), text));
                 } catch (Exception invalid) {
                     failed++;
@@ -159,15 +165,18 @@ final class SubmissionArchive {
             queues.values().removeIf(ArrayDeque::isEmpty);
         }
         var selected = SubmissionEvidence.select(sources, rubric, limit, prefix);
+        int limited = candidates.size() - empty - attempted;
+        int noText = empty + attempted - failed - sources.size();
         String summary = "ZIP 共" + files + "个文件，提取" + sources.size() + "个，跳过"
                 + (files - sources.size()) + "个";
         if (files > sources.size()) {
-            summary += "（筛除" + (files - candidates.size()) + "个，读取限制" + (candidates.size() - attempted)
-                    + "个，解析失败" + failed + "个，无可用文本" + (attempted - failed - sources.size()) + "个）";
+            summary += "（筛除" + (files - candidates.size()) + "个，读取限制" + limited
+                    + "个，解析失败" + failed + "个，无可用文本" + noText + "个）";
         }
         summary += "。" + selected.summary() + (truncated ? "，局部内容截断" : "");
-        return new Result(selected, summary, truncated || files != sources.size() || selected.partial(),
-                attempted == 0 && !candidates.isEmpty());
+        if (pageLimited) summary += "，超过页数上限的 " + SubmissionContentExtractor.PDF_PAGE_WARNING;
+        return new Result(selected, summary, truncated || pageLimited || files != sources.size() || selected.partial(),
+                limited > 0 && limited == candidates.size());
     }
 
     private static String sanitize(String text) {

@@ -129,6 +129,37 @@ class SubmissionContentExtractorTest {
     }
 
     @Test
+    void sparsePdfDisclosesUnreadPagesForArchiveAndDirectMaterials() throws Exception {
+        for (int pages : new int[]{100, 101}) {
+            byte[] document;
+            try (var doc = org.apache.pdfbox.Loader.loadPDF(pdf("visibleFirst"));
+                 var last = org.apache.pdfbox.Loader.loadPDF(pdf("finalMarker"));
+                 var out = new ByteArrayOutputStream()) {
+                for (int i = 2; i < pages; i++) doc.addPage(new PDPage());
+                doc.importPage(last.getPage(0));
+                doc.save(out);
+                document = out.toByteArray();
+            }
+            var archive = zipFile("report.pdf", document);
+            write("project.zip", archive);
+            write("defense.pdf", document);
+            var result = extractor.extract(record(fields("project.zip", archive, "project.zip"),
+                    fields("defense.pdf", document, "defense.pdf")));
+            assertThat(result.text()).contains("visibleFirst");
+            if (pages == 100) {
+                assertThat(result.text()).contains("finalMarker");
+                assertThat(result.limitations()).isEmpty();
+            } else {
+                assertThat(result.text()).doesNotContain("finalMarker");
+                assertThat(result.limitations()).hasSize(2).allSatisfy(message ->
+                        assertThat(message).contains("PDF 仅读前100页"));
+                assertThat(result.coverage()).containsSubsequence("项目文件", "PDF 仅读前100页",
+                        "答辩文件", "PDF 仅读前100页");
+            }
+        }
+    }
+
+    @Test
     void extractsPptPptxXlsAndXlsx() throws Exception {
         byte[] pptx = pptx("现代演示文稿：项目架构说明");
         byte[] xlsx = workbook("现代电子表格：任务清单", true);

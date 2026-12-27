@@ -72,6 +72,7 @@ public class SubmissionContentExtractor {
     static final int MAX_PER_FILE_CHARS = 12_000;
     static final int MAX_TOTAL_CHARS = 20_000;
     private static final int MAX_PDF_PAGES = 100;
+    static final String PDF_PAGE_WARNING = "PDF 仅读前" + MAX_PDF_PAGES + "页";
     private static final Set<String> TEXT_EXTENSIONS = Set.of(
             "txt", "md", "markdown", "json", "xml", "html", "htm", "csv", "log",
             "java", "kt", "js", "jsx", "ts", "tsx", "vue", "py", "c", "cc", "cpp", "h", "hpp",
@@ -81,6 +82,7 @@ public class SubmissionContentExtractor {
     private final AiProperties settings;
 
     public record Extracted(String text, List<String> limitations, Set<String> evidenceIds, String coverage) {}
+    record Parsed(String text, boolean pageLimited) {}
 
     private static final class Materials {
         final StringBuilder text = new StringBuilder();
@@ -148,8 +150,14 @@ public class SubmissionContentExtractor {
                 materials.ids.addAll(result.selection().ids());
                 text = result.selection().text();
             } else {
-                text = SubmissionEvidence.escapeHeadings(extractFile(file, ext, room));
+                Parsed parsed = extractFile(file, ext, room);
+                text = SubmissionEvidence.escapeHeadings(parsed.text());
                 if (!text.isBlank()) materials.ids.add(label);
+                if (parsed.pageLimited()) {
+                    String warning = label + " " + PDF_PAGE_WARNING;
+                    materials.coverage.add(warning);
+                    materials.limitations.add(warning);
+                }
                 if (text.length() == room || (TEXT_EXTENSIONS.contains(ext) && storedSize > MAX_TEXT_FILE_BYTES)) {
                     String warning = label + "达到读取限制，仅提供节选";
                     materials.coverage.add(warning);
@@ -257,7 +265,7 @@ public class SubmissionContentExtractor {
         }
     }
 
-    private String extractFile(Path file, String ext, int maxChars) throws Exception {
+    private Parsed extractFile(Path file, String ext, int maxChars) throws Exception {
         if ("pdf".equals(ext)) {
             try (InputStream in = Files.newInputStream(file)) {
                 return extractPdf(in.readAllBytes(), maxChars);
@@ -265,11 +273,11 @@ public class SubmissionContentExtractor {
         }
         if (TEXT_EXTENSIONS.contains(ext)) {
             try (InputStream in = Files.newInputStream(file)) {
-                return decodeText(in.readNBytes(MAX_TEXT_FILE_BYTES), maxChars);
+                return new Parsed(decodeText(in.readNBytes(MAX_TEXT_FILE_BYTES), maxChars), false);
             }
         }
         try (InputStream in = Files.newInputStream(file)) {
-            return extractStream(in, ext, maxChars);
+            return new Parsed(extractStream(in, ext, maxChars), false);
         }
     }
 
@@ -292,25 +300,25 @@ public class SubmissionContentExtractor {
         };
     }
 
-    String extractBytes(byte[] bytes, String ext, int maxChars) throws Exception {
+    Parsed extractBytes(byte[] bytes, String ext, int maxChars) throws Exception {
         if ("pdf".equals(ext)) {
             return extractPdf(bytes, maxChars);
         }
         if (TEXT_EXTENSIONS.contains(ext)) {
-            return decodeText(bytes, maxChars);
+            return new Parsed(decodeText(bytes, maxChars), false);
         }
         try (InputStream in = new ByteArrayInputStream(bytes)) {
-            return extractStream(in, ext, maxChars);
+            return new Parsed(extractStream(in, ext, maxChars), false);
         }
     }
 
-    private String extractPdf(byte[] bytes, int maxChars) throws IOException {
+    private Parsed extractPdf(byte[] bytes, int maxChars) throws IOException {
         try (PDDocument doc = Loader.loadPDF(bytes)) {
-            int pages = Math.min(doc.getNumberOfPages(), MAX_PDF_PAGES);
+            int pages = doc.getNumberOfPages();
             PDFTextStripper stripper = new PDFTextStripper();
             stripper.setStartPage(1);
-            stripper.setEndPage(pages);
-            return cap(stripper.getText(doc), maxChars);
+            stripper.setEndPage(Math.min(pages, MAX_PDF_PAGES));
+            return new Parsed(cap(stripper.getText(doc), maxChars), pages > MAX_PDF_PAGES);
         }
     }
 

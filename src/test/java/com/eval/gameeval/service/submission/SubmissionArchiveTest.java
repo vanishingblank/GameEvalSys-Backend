@@ -137,6 +137,29 @@ class SubmissionArchiveTest {
     }
 
     @Test
+    void emptyFilesAreCountedSeparatelyFromReadLimits() throws Exception {
+        try (var zip = archive()) {
+            entry(zip, "__init__.py", "");
+            entry(zip, "main.py", "print('hello')");
+        }
+        var result = extract();
+        assertThat(result.coverage()).contains("提取1个", "读取限制0个", "无可用文本1个");
+        assertThat(result.limitations()).anySatisfy(message -> assertThat(message).contains("无可用文本1个"));
+    }
+
+    @Test
+    void opensAtMostTwelveOfficeOrPdfFilesButStillReadsSourceCode() throws Exception {
+        byte[] doc = report();
+        try (var zip = archive()) {
+            for (int i = 1; i <= 13; i++) entry(zip, "report" + i + ".docx", doc);
+            entry(zip, "main.py", "print('hello')");
+        }
+        var result = extract();
+        assertThat(result.coverage()).contains("提取13个", "读取限制1个", "报告1/12", "源码1/1");
+        assertThat(result.text()).contains("业务调度说明", "print('hello')");
+    }
+
+    @Test
     void chargesTheFullReadBudgetEvenForBinaryTextFiles() throws Exception {
         try (var zip = archive()) {
             byte[] binary = new byte[5 * 1024 * 1024];
