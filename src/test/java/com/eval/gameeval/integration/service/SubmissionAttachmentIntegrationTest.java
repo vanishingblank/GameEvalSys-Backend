@@ -103,6 +103,8 @@ class SubmissionAttachmentIntegrationTest extends BaseAuthWebIntegrationTest {
                 "originalFileName", "other.zip", "size", 42, "fileHash", "b".repeat(64));
         assertHttpStatusAndBodyCode(performPostJson("/submissions/callback", student, projectCallback), 200, 400);
         var first = submit(student, true);
+        configure("OPTIONAL");
+        assertHttpStatusAndBodyCode(performPostJson("/submissions/callback", student, projectCallback), 200, 400);
         configure("DISABLED");
         assertHttpStatusAndBodyCode(performPostJson("/submissions", student, body(true)), 200, 400);
         var callback = Map.of("projectId", "9002", "fileType", "ppt", "filePath", "/uploads/other.pdf",
@@ -113,5 +115,15 @@ class SubmissionAttachmentIntegrationTest extends BaseAuthWebIntegrationTest {
         var current = submit(student, false);
         assertThat(current.hasNonNull("pptPath")).isFalse();
         assertThat(current.path("submitCount").asInt()).isEqualTo(2);
+
+        configure("REQUIRED");
+        assertHttpStatusAndBodyCode(performPostJson("/submissions/callback", student, projectCallback), 200, 400);
+        assertHttpStatusAndBodyCode(performPostJson("/submissions/callback", student, callback), 200, 400);
+        var unchanged = readJson(performGet("/submissions/my?projectId=9002", student)).path("data");
+        assertThat(unchanged.path("filePath")).isEqualTo(current.path("filePath"));
+        assertThat(unchanged.hasNonNull("pptPath")).isFalse();
+        assertThat(unchanged.path("submitCount").asInt()).isEqualTo(2);
+        assertThat(submit(student, true).path("submitCount").asInt()).isEqualTo(3);
+        assertHttpStatusAndBodyCode(performPostJson("/submissions/callback", student, projectCallback), 200, 200);
     }
 }

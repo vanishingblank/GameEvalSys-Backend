@@ -158,4 +158,4 @@ REPO_DIR=/root/gameeval-sys/.work/wt-backend-openapi TEST_DB=gameeval_w3_openapi
 
 - 创建或更新项目时，`submissionPptMode` 可选 `REQUIRED`（必交）、`OPTIONAL`（选交）、`DISABLED`（不收取）。创建时缺省必交，更新省略时保留原值。它与整份作业的 `submissionRequired` 独立。学生通过 `GET /submissions/my/projects` 获取当前要求，项目 ID 使用十进制字符串。
 - `POST /submissions` 始终要求项目文件和有效回执。提交答辩材料须同时提供 `pptReceipt`、`pptPath`、`pptHash`、`pptSize`、`pptOriginalName`，以签名回执为准。选交时可整组省略，不收取时必须省略。重交以本次为准，未附答辩材料会清除原引用。
-- 旧 `POST /submissions/callback` 只能更新必交模式的已有记录。选交和不收取模式请使用正式提交接口。
+- 旧 `POST /submissions/callback` 只能更新必交模式下已有完整答辩材料的记录。选交和不收取模式请使用正式提交接口。

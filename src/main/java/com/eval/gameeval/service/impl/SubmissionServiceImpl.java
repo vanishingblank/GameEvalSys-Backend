@@ -320,8 +320,9 @@ public class SubmissionServiceImpl implements ISubmissionService {
                 return ResponseVO.badRequest("请通过作业提交接口提交文件和上传回执");
             }
             SubmissionRecord record = submissionRecordMapper.selectByUserAndProjectId(request.getUserId(), request.getProjectId());
-            if (record == null) {
-                return ResponseVO.badRequest("请先提交作业及上传回执");
+            if (record == null || !hasText(record.getPptPath()) || !hasText(record.getPptHash())
+                    || record.getPptSize() == null || !hasText(record.getPptOriginalName())) {
+                return ResponseVO.badRequest("请先提交完整的作业及上传回执");
             }
             if (record.getSubmitCount() != null && record.getSubmitCount() > 0 && !Boolean.TRUE.equals(project.getEnableResubmit())) {
                 return ResponseVO.badRequest("当前项目不允许覆盖提交");
