@@ -105,8 +105,16 @@ public class SubmissionContentExtractor {
         Materials materials = new Materials(settings.getSubmissionMaterialMaxChars());
         appendFile(materials, rubric, "项目文件", "P", record.getFilePath(),
                 record.getFileHash(), record.getFileSize(), record.getFileOriginalName());
-        appendFile(materials, rubric, "答辩文件", "D", record.getPptPath(),
-                record.getPptHash(), record.getPptSize(), record.getPptOriginalName());
+        // 以已提交的文件为准，项目规则可能在后台任务运行前发生变化。
+        boolean noDefense = record.getPptPath() == null && record.getPptHash() == null
+                && record.getPptSize() == null && record.getPptOriginalName() == null;
+        if (!noDefense) {
+            if (record.getPptOriginalName() == null || record.getPptOriginalName().isBlank()) {
+                throw new SubmissionSourceException("AI_SOURCE_UNAVAILABLE", "答辩文件信息不完整，无法读取评分内容");
+            }
+            appendFile(materials, rubric, "答辩文件", "D", record.getPptPath(),
+                    record.getPptHash(), record.getPptSize(), record.getPptOriginalName());
+        }
         if (materials.text.isEmpty()) {
             if (materials.limitations.isEmpty()) {
                 throw new SubmissionSourceException("AI_SOURCE_EMPTY", "上传的文件没有可读取的评分内容");
@@ -114,11 +122,17 @@ public class SubmissionContentExtractor {
             throw new SubmissionSourceException(materials.onlyLimits ? "AI_SOURCE_LIMIT" : "AI_SOURCE_UNSUPPORTED",
                     materials.onlyLimits ? "上传的文件超出评分内容读取限制" : "上传的文件暂不支持提取评分内容");
         }
+        if (noDefense) {
+            String note = "未提交答辩材料，现场表现需由教师核实";
+            materials.limitations.add(note);
+            materials.coverage.add(0, note);
+        }
         if (materials.archivePresent) {
-            materials.coverage.add("编号 P 为项目包、D 为答辩包，数字依次表示包内文件序号（不计目录）和片段序号");
+            String labels = noDefense ? "编号 P 为项目包" : "编号 P 为项目包、D 为答辩包";
+            materials.coverage.add(labels + "，数字依次表示包内文件序号（不计目录）和片段序号");
         }
         return new Extracted(materials.text.toString(), List.copyOf(materials.limitations),
-                materials.archivePresent ? Collections.unmodifiableSet(materials.ids) : Set.of(),
+                materials.archivePresent || noDefense ? Collections.unmodifiableSet(materials.ids) : Set.of(),
                 String.join("；", materials.coverage));
     }
 

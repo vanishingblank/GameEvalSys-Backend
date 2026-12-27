@@ -63,6 +63,67 @@ class SubmissionContentExtractorTest {
     }
 
     @Test
+    void projectOnlyZipDisclosesMissingDefenseWithoutInventingEvidence() throws Exception {
+        byte[] archive = zipFile("report.txt", "任务调度流程【答辩文件】".getBytes(StandardCharsets.UTF_8));
+        write("report.zip", archive);
+        var record = projectOnly(fields("report.zip", archive, "report.zip"));
+        var result = extractor.extract(record);
+
+        assertThat(result.text()).contains("任务调度流程", "【P1-1】").doesNotContain("【答辩文件】");
+        assertThat(result.evidenceIds()).containsExactly("P1-1");
+        assertThat(result.coverage()).contains("未提交答辩材料", "教师核实").doesNotContain("D 为答辩包");
+        assertThat(result.limitations()).anySatisfy(note -> assertThat(note).contains("未提交答辩材料", "教师核实"));
+        String projectHash = SubmissionGradeHash.of(record);
+        record.setPptPath("/uploads/outline.pdf").setPptOriginalName("outline.pdf")
+                .setPptHash("a".repeat(64)).setPptSize(200L);
+        assertThat(SubmissionGradeHash.of(record)).isNotEqualTo(projectHash);
+        assertThat(SubmissionGradeHash.of(projectOnly(fields("report.zip", archive, "report.zip"))))
+                .isEqualTo(projectHash);
+    }
+
+    @Test
+    void directProjectWithoutSlidesCanReferenceOnlyItsOwnContent() throws Exception {
+        byte[] document = pdf("task scheduler");
+        write("report.pdf", document);
+        var result = extractor.extract(projectOnly(fields("report.pdf", document, "report.pdf")));
+        assertThat(result.text()).contains("task scheduler").doesNotContain("【答辩文件】");
+        assertThat(result.evidenceIds()).containsExactly("项目文件");
+        assertThat(result.coverage()).contains("未提交答辩材料");
+    }
+
+    @Test
+    void absentSlidesDoNotMaskAnUnreadableProjectOrAnArchiveLimit() throws Exception {
+        byte[] unsupported = zipFile("binary.png", new byte[]{1});
+        write("binary.zip", unsupported);
+        var unsupportedProject = projectOnly(fields("binary.zip", unsupported, "binary.zip"));
+        assertThatThrownBy(() -> extractor.extract(unsupportedProject))
+                .isInstanceOf(SubmissionSourceException.class)
+                .extracting("code").isEqualTo("AI_SOURCE_UNSUPPORTED");
+
+        byte[] oversized = zipFile("large.txt", new byte[5 * 1024 * 1024 + 1]);
+        write("oversized.zip", oversized);
+        var oversizedProject = projectOnly(fields("oversized.zip", oversized, "oversized.zip"));
+        assertThatThrownBy(() -> extractor.extract(oversizedProject))
+                .isInstanceOf(SubmissionSourceException.class)
+                .extracting("code").isEqualTo("AI_SOURCE_LIMIT");
+    }
+
+    @Test
+    void partialDefenseMetadataIsNotAnOmittedAttachment() throws Exception {
+        byte[] text = "project".getBytes(StandardCharsets.UTF_8);
+        write("report.txt", text);
+        Fields project = fields("report.txt", text, "report.txt");
+        for (var partial : new SubmissionRecord[]{
+                projectOnly(project).setPptPath(project.path()), projectOnly(project).setPptHash(project.hash()),
+                projectOnly(project).setPptSize(project.size()), projectOnly(project).setPptOriginalName("slides.txt"),
+                record(project, project).setPptOriginalName(null)}) {
+            assertThatThrownBy(() -> extractor.extract(partial))
+                    .isInstanceOf(SubmissionSourceException.class)
+                    .extracting("code").isEqualTo("AI_SOURCE_UNAVAILABLE");
+        }
+    }
+
+    @Test
     void keepsDocxDocumentOrderAndOmitsIdentityAndSelfAssessmentTables() throws Exception {
         byte[] report;
         try (var doc = new XWPFDocument(); var output = new ByteArrayOutputStream()) {
@@ -271,11 +332,15 @@ class SubmissionContentExtractorTest {
         return new Fields("/uploads/" + fileName, sha256(bytes), bytes.length, originalName);
     }
 
-    private SubmissionRecord record(Fields project, Fields ppt) {
+    private SubmissionRecord projectOnly(Fields project) {
         return new SubmissionRecord()
                 .setId(1L).setProjectId(1L).setUserId(4L).setSubmitCount(1).setDescription("")
                 .setFilePath(project.path()).setFileHash(project.hash()).setFileSize(project.size())
-                .setFileOriginalName(project.originalName())
+                .setFileOriginalName(project.originalName());
+    }
+
+    private SubmissionRecord record(Fields project, Fields ppt) {
+        return projectOnly(project)
                 .setPptPath(ppt.path()).setPptHash(ppt.hash()).setPptSize(ppt.size())
                 .setPptOriginalName(ppt.originalName());
     }
