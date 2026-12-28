@@ -1,0 +1,61 @@
+name: 缺陷报告
+description: 已有功能的实际表现与预期不符
+title: "[缺陷] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请搜索相似问题。这里是公开仓库，请使用虚构数据并给截图打码。
+        不要上传真实作业、账号、令牌或完整请求头。安全漏洞请私下联系维护者。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 哪个环节出现问题？
+      options:
+        - 登录、会话与权限
+        - 项目、小组与评审分配
+        - 作业提交与附件读取
+        - 教师评分、互评与 AI 任务
+        - 统计、报表与导出
+        - 部署、数据库与对象存储
+        - 其他或不确定
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: 使用角色与环境
+      description: 如已知，请提供角色、后端版本或提交号、部署方式。
+      placeholder: 项目评审，隔离环境，Docker Compose
+  - type: textarea
+    id: steps
+    attributes:
+      label: 如何复现？
+      description: 说明前提条件和最少操作步骤。偶发问题请注明出现频率。
+      placeholder: |
+        1. 为测试项目开启 AI 评分并分配评审。
+        2. 使用测试账号提交包含示例源码和依赖目录的 ZIP。
+        3. 以评审身份查询该作业的 AI 评分。
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: 实际发生了什么？
+      description: 写出错误提示、影响范围，以及是否有临时解决办法。
+      placeholder: 评分失败，返回 AI_SOURCE_LIMIT，人工评分仍可用。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+      placeholder: 依赖目录不计入候选源码数量，限额内的示例源码可正常评分。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 补充线索（可选）
+      description: 可附发生时间和时区、请求方法与脱敏路径、HTTP 状态、业务 code、错误码或请求 ID。仅贴必要日志片段。

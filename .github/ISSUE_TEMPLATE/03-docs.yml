@@ -1,0 +1,29 @@
+name: 文档反馈
+description: 报告错误说明、失效链接、遗漏步骤或示例问题
+title: "[文档] "
+labels: [documentation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的内容会公开。命令和配置示例请用占位符替代真实地址、账号与凭据。
+  - type: input
+    id: location
+    attributes:
+      label: 文档位置
+      description: 粘贴仓库文件路径、公开链接或章节标题。缺少文档时说明希望在哪里找到。
+      placeholder: docs/api/README.md 中的作业评分接口
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 哪一步有误或不清楚？
+      description: 说明你想完成的操作、遇到的困难或与当前版本不一致的地方。
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: 建议如何修正？（可选）
+      description: 可以给出建议文案、在隔离环境验证过的操作或正确的链接。
