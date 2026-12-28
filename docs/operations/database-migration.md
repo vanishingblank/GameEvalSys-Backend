@@ -1,21 +1,21 @@
-# 数据库初始化与版本化迁移手册（B07 / #31）
+# 数据库初始化与版本化迁移
 
-> 适用仓库：`vanishingblank/GameEvalSys-Backend`（`GameEvalSys-Backend`）。
-> 适用部署：`deploy/docker-single/`、`deploy/lxc-multi-ct/`、`deploy/test/`（本地/CI 隔离测试）。
-> 基线：2026-12-23（MariaDB 11.4 / Spring Boot 3.2.5 / Flyway 11.8.2）；决策记录见
-> [ADR-0002](../adr/0002-schema-authority-and-migrations.md)与 [ADR-0003](../adr/0003-install-schema-increments.md)。
-> 相关文档：[备份/恢复手册](./backup-restore.md)、[部署总览](../../deploy/README.md)、
-> [共享 MariaDB 资产](../../deploy/shared/mariadb/README.md)、[LXC CT-DB 说明](../../deploy/lxc-multi-ct/ct-mariadb/README.md)、
-> [历史脚本目录](../../src/main/resources/db/README.md)。
+[单机 Docker](#5-docker-初始化与升级流程) · [LXC 多 CT](#6-lxc-初始化与升级流程) · [失败恢复](#7-迁移失败与恢复方案) · [备份手册](backup-restore.md) · [版本清单](#45-迁移文件说明)
+
+本文适用于 MariaDB 11.4。后端使用 [Spring Boot 3.2.12 与 Flyway 11.8.2](../../pom.xml)，[迁移目录](../../src/main/resources/db/migration) 当前为 V1–V10。§2 与 §8 保留 V1/V2 引入时的对比和演练记录，当前验收以 §5.1 的检查结果为准。
 
 ## 1. 结论摘要
+
+全新安装可以使用空库或完整安装 SQL。升级已有数据库时先备份并验证可恢复性，再让 Flyway 执行待应用的迁移。不要将安装 SQL 重放到已有数据库。
+
+> **文件迁移单独执行。** Flyway 只处理数据库。切换 RustFS 或其他私有 S3 桶时，按[对象存储手册](../../deploy/rustfs/README.md)核验附件、回执和历史路径。备份范围须包括上传目录或桶中对应的原件。
 
 | 问题 | 结论 |
 |---|---|
 | 全新安装权威 Schema | `deploy/shared/mariadb/01-schema.sql`；`deploy/lxc-multi-ct/ct-mariadb/01-schema.sql` 为**字节一致**的同步副本（`sha256` 相同） |
-| 版本化迁移 | 引入 **Flyway 11.8.2**（`flyway-core` + `flyway-mysql`，在 `pom.xml` 覆盖 Spring Boot 3.2.5 管理的 9.22.3） |
+| 版本化迁移 | 使用同版本的 `flyway-core` 和 `flyway-mysql`。已发布的迁移保持原文，结构变更追加新版本 |
 | 已有库基线 | `baseline-on-migrate=true`、`baseline-version=1`：已有非空库首次接入时记为 V1 基线，随后执行 V2 及后续迁移 |
-| 迁移文件 | `src/main/resources/db/migration/` 包含 V1 基线、V2 旧部署补齐、V3 AI 运行审计与预算、V4 可空评分分档、V5 统计报告及运行租约、V6 学生互评名单、V7 作业 AI 评分任务与菜单 |
+| 迁移文件 | V1 基线、V2 旧部署补齐、V3 AI 审计与预算、V4 评分分档、V5 统计报告、V6 互评名单、V7 作业 AI 评分、V8 AI 运行配置、V9 分业务限额、V10 答辩材料提交模式 |
 | 全新库两条路径 | 路径 A 先导入 `01-schema.sql`，然后由 Flyway 标记 V1 并执行 V2 及后续迁移。路径 B 由 Flyway 在空库执行 V1 起的完整迁移链。 |
 | 历史脚本 | `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 已废弃/归档，不再作为初始化或迁移依据（保留，未删除） |
 | 事件调度器 | 权威 schema 与 V1/V2 只创建事件 `update_project_status`（`CREATE EVENT IF NOT EXISTS`）；**不执行 `SET GLOBAL event_scheduler`**，调度器由服务配置开启（Docker `--event-scheduler=ON`，LXC `event_scheduler=ON`） |
@@ -39,7 +39,7 @@
 
 ### 2.2 旧版部署 Schema 到 B07 基线结构
 
-以旧版 deploy schema 建库（18 张表）与当前代码/`sql.sql`（20 张表）做结构对比，差异如下：
+此处比较旧部署库的 18 张表和 V1 基线的 20 张表。V3 及以后版本见[迁移文件说明](#45-迁移文件说明)。
 
 | 对象 | 旧版 deploy schema | B07 基线 / V1 | 迁移归属 |
 |---|---|---|---|
@@ -48,7 +48,7 @@
 | `submission_record` | 表不存在 | 建表（提交记录、`uk_submission_project_user`、3 个外键） | **V2**（`CREATE TABLE IF NOT EXISTS`） |
 | `submission_score` | 表不存在 | 建表（作业评分记录，预留 AI/教师双轨评分） | **V2**（`CREATE TABLE IF NOT EXISTS`） |
 | 事件 `update_project_status` | 已有（`BEGIN...END`） | 有（同定义，`CREATE EVENT IF NOT EXISTS`） | 旧库保留已有事件；缺失时由 **V2** 创建 |
-| 其余 16 张表、列、索引、外键、种子数据 | 与当前一致 | 与当前一致 | 无差异（V2 不改动） |
+| 其余 16 张表、列、索引、外键、种子数据 | 与 V1 一致 | 与旧部署一致 | 无差异（V2 不改动） |
 
 其他说明：
 
@@ -98,10 +98,10 @@ sha256sum deploy/shared/mariadb/01-schema.sql deploy/lxc-multi-ct/ct-mariadb/01-
 5. 同步测试夹具（`src/test/resources/db/test-fixtures.sql`）、文档与必要的备份说明；在 PR 中说明变更与回滚方式。
 6. 迁移只做**可重复、向前兼容**的变更；删除列/表、改类型等破坏性变更须单独评审并走“扩展-回填-收缩”多版本流程。
 
-以下示例假设 V3 是下一份尚未追加的迁移，文件已通过人工审查且可重复执行。将文件名替换为实际版本后，仅在开发工作树执行一次。安装 SQL 会先执行该片段，Flyway 随后再次执行并写入历史。
+以下示例仅适用于开发工作树。将 `name` 替换为已评审、可重复执行且尚未追加的迁移文件名，仅执行一次。安装 SQL 会先执行该片段，Flyway 随后再次执行并写入历史。
 
 ```bash
-name=V3__ai_generation.sql
+name=V11__example.sql  # 示例，替换为本次新增的迁移文件名
 file="src/main/resources/db/migration/$name"
 shared=deploy/shared/mariadb/01-schema.sql
 test -s "$file" && ! grep -Fqx -- "-- BEGIN $name" "$shared" || exit 1
@@ -117,7 +117,9 @@ cp "$shared" deploy/lxc-multi-ct/ct-mariadb/01-schema.sql
 
 ## 4. 版本化迁移机制（Flyway）
 
-### 4.1 版本选择与成本/风险评估
+### 4.1 版本选择与风险评估
+
+以下为引入 Flyway 时的选型记录，验证环境使用当时的 Spring Boot 3.2.5。当前依赖版本见 [pom.xml](../../pom.xml)。
 
 | 方案 | 结论 |
 |---|---|
@@ -179,7 +181,7 @@ spring:
 | 旧版 deploy schema 库（无历史表，含旧数据） | 记为 V1 基线，经 V2 补齐旧结构，再执行已发布的后续迁移 | `1 BASELINE`、`2 SQL` 及后续版本 |
 | `sql.sql` 初始化的库（无历史表、无事件） | 记为 V1 基线，由 V2 补建事件，再执行已发布的后续迁移 | `1 BASELINE`、`2 SQL` 及后续版本 |
 | 已迁移到 V2 的库 | 校验已有历史，执行 V2 之后的待应用迁移 | 已有历史保留，追加新版本 |
-| 已迁移到 V6 的库 | 校验已有历史，执行 V7 | 保留已有记录，追加 `7 SQL` |
+| 已迁移到 V6 的库 | 校验已有历史，依次执行 V7–V10 | 保留已有记录，追加各版本的 `SQL` 记录 |
 | 已迁移到最新版本的库 | 校验通过，无迁移 | 不变 |
 | 2026-04-21 软删除改造之前的极老库 | **不保证**：V2 需要已存在当前基础表/列（可能因缺列/表失败） | 见 §4.4 |
 
@@ -244,7 +246,7 @@ spring:
 
 #### V10 `V10__submission_ppt_mode.sql`
 
-为 `project` 增加 `submission_ppt_mode`，已有项目默认 `REQUIRED`。将 `submission_record` 的四个 `ppt_*` 字段改为可空，保留历史附件。部署前排空评分任务、暂停提交并备份数据库和上传目录。启动后核对 V10 成功记录、原项目模式和已有答辩材料。前后端均升级后再按项目启用选交或不收取。
+为 `project` 增加 `submission_ppt_mode`，已有项目默认 `REQUIRED`。将 `submission_record` 的四个 `ppt_*` 字段改为可空，保留历史附件。部署前排空评分任务、暂停提交并备份数据库和对应的本地文件或存储桶对象。启动后核对 V10 成功记录、原项目模式和已有答辩材料。前后端均升级后再按项目启用选交或不收取。
 
 旧版应用要求答辩材料完整。回退前须暂停提交及评分并核对新增作业。已有无答辩材料的记录时，须保全新增数据并使用兼容版本修复，不能直接恢复旧库覆盖新作业。
 
@@ -326,8 +328,10 @@ SQL
 
 ### 5.2 升级已有库（已有数据卷）
 
+> 升级前先核对[待应用版本](#45-迁移文件说明)的停写、任务排空和回退要求。使用 RustFS 的部署必须保留[读端环境文件与 Compose 覆盖参数](../../deploy/rustfs/README.md#单机首次部署)。以下命令按默认单机模板编写。
+
 1. **备份**：按 [备份/恢复手册](./backup-restore.md) 做逻辑备份并校验（`gzip -t`、`sha256sum`、`Dump completed`）；记录当前后端镜像 tag（`docker tag gameeval-backend:latest gameeval-backend:rollback`）。
-2. **维护窗口**：停止 `backend`（或直接滚动升级；首次执行 DDL 建议先停写/停后端）：
+2. **维护窗口**。完成停写和任务排空后停止后端。
 
    ```bash
    cd deploy/docker-single
@@ -348,9 +352,11 @@ SQL
 - `com.eval.gameeval.integration.SchemaMigrationPathsTest` 使用一次性 MariaDB schema 校验三条安装和升级路径，对比列、类型、默认值、索引、外键、事件、菜单种子及旧数据，并检查 Flyway 重跑与迁移历史。
 - 由旧 `sql.sql` 初始化的测试库（20 表、无事件和历史表）可在保留夹具的情况下迁移。Flyway 记录 V1 基线，经 V2 补建事件，再应用后续版本。
 - `FLYWAY_ENABLED=false` 仅用于排障；测试默认启用 Flyway 以持续验证迁移链路。
-- 实测：`./.work/run-be-tests.sh clean verify` → `Tests run: 57, Failures: 0, Errors: 0, Skipped: 0`、`BUILD SUCCESS`、JaCoCo 门禁通过（详见 §8.4）。
+- 本地可用 `./scripts/run-backend-tests.sh test -Dtest=SchemaMigrationPathsTest` 单独检查三条迁移路径。
 
-## 6. LXC 初始化与升级流程（`deploy/lxc-multi-ct/`）
+## 6. LXC 初始化与升级流程
+
+部署拓扑和各容器的配置见 [LXC 多 CT 部署手册](../../deploy/lxc-multi-ct/README.md)。
 
 ### 6.1 CT-DB 准备（全新安装）
 
@@ -509,12 +515,7 @@ Schema `gameeval_verify_old` is up to date. No migration necessary.
 
 ### 8.4 应用与测试在 Flyway 下的运行结果
 
-命令（隔离 helper，本地容器化 Maven + MariaDB + Redis；共享测试库 `gameeval_test`，由旧 `sql.sql` 初始化）：
-
-```bash
-cd /root/gameeval-sys
-./.work/run-be-tests.sh clean verify
-```
+以下为 V1/V2 阶段的历史记录。当时使用本地容器化 Maven 在隔离 MariaDB 与 Redis 上执行 `clean verify`。当前的仓库脚本与验证范围见 §5.3。
 
 结果（日志摘要）：
 
@@ -540,11 +541,10 @@ Successfully applied 1 migration to schema `gameeval_test`, now at version v2
 
 - 直接运行 `deploy/test/init-test-db.sh`（独立临时库 `gameeval_mig_init`，`mariadb:11.4` 容器 + `MARIADB_HOST=127.0.0.1`）：输出 `Initialized test database 'gameeval_mig_init' from /schema/01-schema.sql`，exit=0；当时结果 20 张业务表、20 条菜单、1 个事件（当前权威 schema 已为 28 张业务表、23 条菜单、1 个事件）。
 - `deploy/test/init-test-db.sh` 依赖的 `CREATE DATABASE IF NOT EXISTS gameeval` 与 `^USE gameeval;` 在权威 schema 中保留；CI 初始化步骤无需修改。
-- `.work/init-test-db.sh`（Lead 本地 helper）应切到 `deploy/shared/mariadb/01-schema.sql`（原默认是 `sql.sql`）；不是仓库交付物。
 
 ## 9. 遗留风险与后续
 
-1. **Flyway 版本覆盖**：11.8.2 高于 Spring Boot 3.2.5 管理版本；已在 Boot 3.2.5 + MariaDB 11.4 实测兼容。后续升级 Spring Boot 时必须复核 Boot 管理的 Flyway 版本与 `flyway-core`/`flyway-mysql` 一致性，并重跑迁移验证。
+1. **Flyway 版本覆盖**。升级 Spring Boot 时须核对其管理的 Flyway 版本以及 `flyway-core` 与 `flyway-mysql` 的一致性，并重跑迁移验证。
 2. **V2 适用范围**：仅覆盖旧版本 deploy schema（2026-06 前后）及之后的完整/部分状态；2026-04-21 之前的极老库需先走历史脚本或重建。若线上存在未知的中间态/手工 DDL，升级前应先在隔离副本演练并对比结构。
 3. **应用账号权限**：Docker/LXC 模板默认 `GRANT ALL`（含 DDL/`EVENT`），便于自动迁移；高安全环境宜按 §4.7 拆分迁移/运行账号，避免运行账号长期持有 DDL 权限。
 4. **启动时自动迁移**：多实例同时发布时 Flyway 通过历史表锁串行化，但 DDL 仍会短暂阻塞；生产建议维护窗口、备份后执行，并监控启动日志/健康检查。`FLYWAY_ENABLED=false` 仅排障。
@@ -553,7 +553,7 @@ Successfully applied 1 migration to schema `gameeval_test`, now at version v2
 7. **索引名历史差异**：极老库按 `20260421_sys_user_isDelete.sql` 升级后索引为 `idx_sys_user_deleted_enabled`；V2 不做重命名（无功能影响），结构对比时需归一化。
 8. **表排序规则随 MariaDB 版本**：MariaDB 11.4 下 `DEFAULT CHARSET=utf8mb4` 的表为 `utf8mb4_uca1400_ai_ci`；若未来迁移到不同大版本，全新安装与旧库升级后的表排序规则可能不同，跨库对比/升级前需评估；同一库内不要混用不同 `COLLATE`。
 9. **`submission_score` 使用方式**：V7 起 AI 参考分以 `scorer_type='ai', is_final=0` 镜像写入，教师最终确认以 `scorer_type='teacher', is_final=1` 写入，最终成绩仍写 `submission_record.final_score`。AI 参考行不作为学生成绩来源；任务状态与当前版本以 `ai_submission_grade` 为准。
-10. **`gameeval_test` 当前数据**：仍是从 `sql.sql` 初始化的历史测试库；Flyway 已使其具备事件与历史表，无需重置；若团队希望测试库严格从权威 schema 初始化，可在确认无并发测试时用 `deploy/test/init-test-db.sh` 重建。
+10. **隔离测试库**。旧测试库可能来自历史脚本。需要验证全新安装时使用独立的空库，避免重置其他开发者正在使用的库。
 11. **CI 结构同步检查**：`deploy/shared/mariadb/check-schema-sync.sh` 已接入 `.github/workflows/ci.yml`（2026-12-23 合并后；尚未在真实 GitHub Actions 运行验证）。
 
 ## 10. 参考

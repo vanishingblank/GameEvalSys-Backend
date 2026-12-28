@@ -1,4 +1,6 @@
-# gameeval\-mariadb 数据库备份操作文档
+# MariaDB 数据库备份操作文档（历史版本）
+
+> 本页仅保留早期部署记录。当前备份范围、恢复前检查和 Redis 处理步骤见[备份与恢复手册](operations/backup-restore.md)。请勿在现有环境直接执行下文的旧版命令。
 
 ## 一、文档说明
 
