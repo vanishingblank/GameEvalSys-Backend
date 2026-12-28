@@ -107,12 +107,14 @@ class AuthRbacMatrixIntegrationTest extends BaseAuthWebIntegrationTest {
             Set<String> menuCodes = collectMenuCodes(routesBody.path("data"));
             assertThat(menuCodes).contains(expected.menuCode());
             if ("normal".equals(expected.role())) {
-                assertThat(menuCodes).containsExactlyInAnyOrder("home", "normal-submission");
+                assertThat(menuCodes).containsExactlyInAnyOrder("home", "normal-submission", "classroom-peer-scoring");
             } else if ("scorer".equals(expected.role())) {
                 assertThat(menuCodes).contains("home", "scoring-list", "scoring-project", "scoring-submissions");
                 assertThat(menuCodes).doesNotContain("admin-project", "super-monitor-server");
             } else if ("admin".equals(expected.role())) {
-                assertThat(menuCodes).contains("admin-project", "admin-user", "scoring-submissions");
+                assertThat(menuCodes).contains("admin-project", "admin-user", "scoring-submissions",
+                        "scoring-list", "scoring-project");
+                assertThat(routesBody.path("data").findValuesAsText("routeName")).contains("scoringRoot", "projectScoring");
                 assertThat(menuCodes).doesNotContain("super-monitor-server", "super-admin-menu-management",
                         "super-ai-settings");
             } else {

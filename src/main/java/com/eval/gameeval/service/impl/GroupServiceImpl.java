@@ -1,5 +1,6 @@
 package com.eval.gameeval.service.impl;
 
+import com.eval.gameeval.mapper.ClassroomPublicationMapper;
 import com.eval.gameeval.mapper.PeerScoringMapper;
 import com.eval.gameeval.mapper.ProjectGroupInfoMapper;
 import com.eval.gameeval.mapper.ProjectGroupMapper;
@@ -63,6 +64,9 @@ public class GroupServiceImpl implements IGroupService {
 
     @Resource
     private PeerScoringMapper peerScoringMapper;
+
+    @Resource
+    private ClassroomPublicationMapper classroomPublicationMapper;
 
     @Resource
     private UserMapper userMapper;
@@ -218,7 +222,7 @@ public class GroupServiceImpl implements IGroupService {
 
             // 3. 验证小组是否存在
             ProjectGroupInfo groupInfo = groupInfoMapper.selectById(request.getGroupId());
-            if (groupInfo == null) {
+            if (groupInfo == null || classroomPublicationMapper.isClassroomTeam(request.getGroupId())) {
                 return ResponseVO.badRequest("小组不存在");
             }
 
@@ -226,6 +230,14 @@ public class GroupServiceImpl implements IGroupService {
             Project project = projectMapper.selectById(request.getProjectId());
             if (project == null) {
                 return ResponseVO.badRequest("项目不存在");
+            }
+
+            var publication = classroomPublicationMapper.selectAccess(request.getProjectId());
+            if (publication != null) {
+                if (!publication.canManage(currentUserId, currentUser.getRole())) {
+                    return ResponseVO.forbidden("无权管理该课堂项目");
+                }
+                return ResponseVO.badRequest("已发布的课堂项目不能直接新增作品组");
             }
 
             if (peerScoringMapper.selectRevision(request.getProjectId()) != null) {
@@ -321,7 +333,7 @@ public class GroupServiceImpl implements IGroupService {
 
             // 3. 验证小组是否存在
             ProjectGroupInfo groupInfo = groupInfoMapper.selectById(request.getId());
-            if (groupInfo == null) {
+            if (groupInfo == null || classroomPublicationMapper.isClassroomTeam(request.getId())) {
                 return ResponseVO.notFound("小组不存在");
             }
 
@@ -411,8 +423,11 @@ public class GroupServiceImpl implements IGroupService {
             if (scope == null) {
                 return ResponseVO.notFound("项目不存在");
             }
-            boolean admin = "super_admin".equals(currentUser.getRole()) || "admin".equals(currentUser.getRole());
-            if (management ? !admin : !scope.eligible() && (scope.assigned() || !admin)) {
+            var publication = classroomPublicationMapper.selectAccess(projectId);
+            boolean canManage = publication == null
+                    ? "super_admin".equals(currentUser.getRole()) || "admin".equals(currentUser.getRole())
+                    : publication.canManage(currentUserId, currentUser.getRole());
+            if (management ? !canManage : !scope.eligible() && (scope.assigned() || !canManage)) {
                 return ResponseVO.forbidden("您没有权限查看该项目小组");
             }
 

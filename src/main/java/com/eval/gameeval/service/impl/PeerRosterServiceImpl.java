@@ -1,6 +1,7 @@
 package com.eval.gameeval.service.impl;
 
 import com.eval.gameeval.exception.BusinessException;
+import com.eval.gameeval.mapper.ClassroomPublicationMapper;
 import com.eval.gameeval.mapper.PeerScoringMapper;
 import com.eval.gameeval.mapper.ProjectMapper;
 import com.eval.gameeval.mapper.UserMapper;
@@ -29,6 +30,7 @@ public class PeerRosterServiceImpl implements PeerRosterService {
     private final CurrentUserContext currentUser;
     private final UserMapper users;
     private final ProjectMapper projects;
+    private final ClassroomPublicationMapper classroomPublications;
     private final PeerScoringMapper roster;
     private final ProjectCacheUtil projectCache;
     private final ScoringOverviewCacheUtil overviews;
@@ -51,6 +53,9 @@ public class PeerRosterServiceImpl implements PeerRosterService {
         // 与提交评分的项目共享锁互斥。取得排他锁后所有名单、评分查询均使用当前读。
         if (projects.lockProjectByIdForUpdate(projectId) == null) {
             throw BusinessException.notFound("项目不存在");
+        }
+        if (classroomPublications.selectAccess(projectId) != null) {
+            throw BusinessException.conflict("课堂项目发布后保留当次作品组和互评名单");
         }
         PeerRosterVO before = load(projectId);
         validate(before, request);
@@ -81,6 +86,7 @@ public class PeerRosterServiceImpl implements PeerRosterService {
         var members = roster.selectMembers(projectId);
         boolean editable = groups.size() >= 2 && !members.isEmpty()
                 && members.stream().allMatch(PeerRosterMember::available)
+                && classroomPublications.selectAccess(projectId) == null
                 && roster.selectAnyScore(projectId) == null;
         return new PeerRosterVO(projectId.toString(), revision != null, revision == null ? "0" : revision.toString(),
                 editable, groups, members);

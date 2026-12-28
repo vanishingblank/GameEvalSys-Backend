@@ -15,12 +15,14 @@ public interface ProjectMapper {
             SELECT p.id AS projectId, ps.user_id IS NOT NULL AS assigned,
                    pr.project_id IS NOT NULL AS peer,
                    ps.user_id IS NOT NULL AND (pr.project_id IS NULL OR
-                      pm.group_info_id IS NOT NULL OR COALESCE(pm.review_only, 0) = 1) AS eligible,
-                   pm.group_info_id AS ownGroupId
+                      pm.group_info_id IS NOT NULL OR COALESCE(pm.review_only, 0) = 1)
+                      AND (p.is_enabled = 1 OR cp.project_id IS NULL) AS eligible,
+                   pm.group_info_id AS ownGroupId, cp.project_id IS NOT NULL AS classroom
             FROM project p
             LEFT JOIN project_scorer ps ON ps.project_id = p.id AND ps.user_id = #{userId}
             LEFT JOIN project_peer_roster pr ON pr.project_id = p.id
             LEFT JOIN project_peer_member pm ON pm.project_id = pr.project_id AND pm.user_id = ps.user_id
+            LEFT JOIN classroom_project cp ON cp.project_id = p.id
             WHERE p.is_deleted = 0
             """;
 
@@ -90,6 +92,8 @@ public interface ProjectMapper {
             "create_time AS createTime, update_time AS updateTime " +
             "FROM project " +
             "WHERE 1=1 AND is_deleted = 0 " +
+            "<if test='classroomOwner != null'> AND (creator_id = #{classroomOwner} OR NOT EXISTS " +
+            "(SELECT 1 FROM classroom_project cp WHERE cp.project_id = project.id)) </if> " +
             "<if test='status != null and status != \"\"'>" +
             "  AND status = #{status} " +
             "</if>" +
@@ -107,12 +111,15 @@ public interface ProjectMapper {
             @Param("limit") int limit,
             @Param("status") String status,
             @Param("isEnabled") Boolean isEnabled,
-            @Param("keyWords") String keyWords
+            @Param("keyWords") String keyWords,
+            @Param("classroomOwner") Long classroomOwner
     );
 
     @Select("<script>" +
             "SELECT COUNT(*) FROM project " +
             "WHERE 1=1 AND is_deleted = 0 " +
+            "<if test='classroomOwner != null'> AND (creator_id = #{classroomOwner} OR NOT EXISTS " +
+            "(SELECT 1 FROM classroom_project cp WHERE cp.project_id = project.id)) </if> " +
             "<if test='status != null and status != \"\"'>" +
             "  AND status = #{status} " +
             "</if>" +
@@ -123,7 +130,8 @@ public interface ProjectMapper {
             "  AND (name LIKE CONCAT('%', #{keyWords}, '%') OR description LIKE CONCAT('%', #{keyWords}, '%')) " +
             "</if>" +
             "</script>")
-    Long countTotal(@Param("status") String status, @Param("isEnabled") Boolean isEnabled, @Param("keyWords") String keyWords);
+    Long countTotal(@Param("status") String status, @Param("isEnabled") Boolean isEnabled,
+                    @Param("keyWords") String keyWords, @Param("classroomOwner") Long classroomOwner);
 
     @Select("SELECT id, name, description, start_date AS startDate, end_date AS endDate, " +
             "status, is_enabled AS isEnabled, standard_id AS standardId, " +
@@ -208,8 +216,10 @@ public interface ProjectMapper {
             "create_time AS createTime, update_time AS updateTime " +
             "FROM project " +
             "WHERE is_deleted = 0 AND is_enabled = 1 AND allow_submission = 1 " +
+            "AND (NOT EXISTS (SELECT 1 FROM classroom_project cp WHERE cp.project_id = project.id) " +
+            "OR EXISTS (SELECT 1 FROM classroom_project_student cs WHERE cs.project_id = project.id AND cs.user_id = #{userId})) " +
             "ORDER BY COALESCE(submission_end_date, end_date) ASC, create_time DESC")
-    List<Project> selectSubmissionEnabledProjects();
+    List<Project> selectSubmissionEnabledProjects(@Param("userId") Long userId);
 
     @Select("SELECT " +
             "  COUNT(*) AS totalProjects, " +

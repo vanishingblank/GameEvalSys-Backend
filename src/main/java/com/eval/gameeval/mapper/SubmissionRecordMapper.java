@@ -104,6 +104,8 @@ public interface SubmissionRecordMapper {
             "(SELECT COALESCE(SUM(si.max_score), 0) FROM scoring_indicator si WHERE si.standard_id = p.standard_id) AS totalScore " +
             "FROM submission_record sr JOIN project p ON p.id = sr.project_id JOIN sys_user u ON u.id = sr.user_id " +
             "WHERE sr.submit_count > 0 AND p.is_deleted = 0 " +
+            "<if test='!allClassrooms'> AND (NOT EXISTS (SELECT 1 FROM classroom_project cp WHERE cp.project_id = sr.project_id) " +
+            " OR (#{restrictToScorer} = 0 AND p.creator_id = #{currentUserId})) </if>" +
             "<if test='projectId != null'> AND sr.project_id = #{projectId} </if>" +
             "<if test='status != null and status.trim().length() > 0'> AND sr.status = #{status} </if>" +
             "<if test='keyword != null and keyword.trim().length() > 0'>" +
@@ -118,6 +120,7 @@ public interface SubmissionRecordMapper {
     List<SubmissionRecordVO> selectGradingList(
             @Param("currentUserId") Long currentUserId,
             @Param("restrictToScorer") boolean restrictToScorer,
+            @Param("allClassrooms") boolean allClassrooms,
             @Param("projectId") Long projectId,
             @Param("status") String status,
             @Param("keyword") String keyword,
@@ -128,6 +131,8 @@ public interface SubmissionRecordMapper {
     @Select("<script>" +
             "SELECT COUNT(*) FROM submission_record sr JOIN project p ON p.id = sr.project_id JOIN sys_user u ON u.id = sr.user_id " +
             "WHERE sr.submit_count > 0 AND p.is_deleted = 0 " +
+            "<if test='!allClassrooms'> AND (NOT EXISTS (SELECT 1 FROM classroom_project cp WHERE cp.project_id = sr.project_id) " +
+            " OR (#{restrictToScorer} = 0 AND p.creator_id = #{currentUserId})) </if>" +
             "<if test='projectId != null'> AND sr.project_id = #{projectId} </if>" +
             "<if test='status != null and status.trim().length() > 0'> AND sr.status = #{status} </if>" +
             "<if test='keyword != null and keyword.trim().length() > 0'>" +
@@ -141,6 +146,7 @@ public interface SubmissionRecordMapper {
     Long countGradingList(
             @Param("currentUserId") Long currentUserId,
             @Param("restrictToScorer") boolean restrictToScorer,
+            @Param("allClassrooms") boolean allClassrooms,
             @Param("projectId") Long projectId,
             @Param("status") String status,
             @Param("keyword") String keyword
@@ -155,6 +161,8 @@ public interface SubmissionRecordMapper {
             "AVG(CASE WHEN sr.status = 'scored' THEN sr.final_score ELSE NULL END) AS averageScore " +
             "FROM submission_record sr JOIN project p ON p.id = sr.project_id " +
             "WHERE sr.submit_count > 0 AND p.is_deleted = 0 " +
+            "<if test='!allClassrooms'> AND (NOT EXISTS (SELECT 1 FROM classroom_project cp WHERE cp.project_id = sr.project_id) " +
+            " OR (#{restrictToScorer} = 0 AND p.creator_id = #{currentUserId})) </if>" +
             "<if test='projectId != null'> AND sr.project_id = #{projectId} </if>" +
             "<if test='restrictToScorer'>" +
             " AND EXISTS (SELECT 1 FROM project_scorer ps WHERE ps.project_id = sr.project_id AND ps.user_id = #{currentUserId})" +
@@ -163,6 +171,7 @@ public interface SubmissionRecordMapper {
     SubmissionStatsVO selectGradingStats(
             @Param("currentUserId") Long currentUserId,
             @Param("restrictToScorer") boolean restrictToScorer,
+            @Param("allClassrooms") boolean allClassrooms,
             @Param("projectId") Long projectId
     );
 

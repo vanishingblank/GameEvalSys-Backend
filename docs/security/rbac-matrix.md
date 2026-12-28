@@ -24,9 +24,9 @@
 | 角色 | 菜单基线（`sys_role_menu`，仅前端展示） | 后端核心能力 |
 | --- | --- | --- |
 | `super_admin` | 全部菜单（含 `super-admin` 目录、监控、菜单管理、AI 配置） | 所有管理端接口 + 菜单管理 + AI 运行配置 + 监控 + Actuator + 会话踢下线 |
-| `admin` | 管理面板、项目管理、评审组、打分标准、用户管理、受审队伍、项目/平台统计、作业评分、首页 | 管理端业务接口（用户/项目/小组/评审组/标准/统计/导出）+ 在线用户与会话踢下线（不可踢 super_admin） |
+| `admin` | 管理面板、项目管理、评审组、打分标准、用户管理、受审队伍、项目/平台统计、评分工作台、作业评分、首页 | 管理端业务接口（用户/项目/小组/评审组/标准/统计/导出）+ 在线用户与会话踢下线（不可踢 super_admin） |
 | `scorer` | 首页、打分项目列表、项目打分、作业评分 | `/projects/authorized`、已分配项目的详情/小组/记录、标准详情、打分提交/查询、个人概览、个人会话；作业评分仅限被分配项目的提交 |
-| `normal` | 首页、提交作业 | `/projects/authorized`、已分配项目的详情/小组/记录（首页调用）、提交相关（`/submissions/my*`）、标准详情、`/auth/me`、`/auth/routes`、`/users/me/password` |
+| `normal` | 首页、提交作业、课堂互评隐藏路由 | `/projects/authorized`、已分配项目的详情/小组/记录（首页与评分页调用）、提交相关（`/submissions/my*`）、标准详情、`/auth/me`、`/auth/routes`、`/users/me/password` |
 
 ## 2. 安全层规则与状态码约定
 
@@ -40,7 +40,8 @@ admin | super_admin:  /admin/sessions, /admin/sessions/**, /admin/online-users, 
 authenticated:        PUT /users/me/password
 admin | super_admin:  /users/**, /reviewer-groups/**, /groups/**, /statistics/**,
                       GET /scoring-standards/overview, POST /scoring-standards, PUT /scoring-standards/**,
-                      GET /projects, GET /projects/overview, POST /projects, PUT /projects/**,
+                      /classrooms/**, GET /projects, GET /projects/overview,
+                      POST /projects, POST /projects/classroom, PUT /projects/**,
                       POST /projects/*/end, /projects/*/statistics/**, /projects/*/export/**
 authenticated:        GET /submissions/my/score（先于教师规则，仅本人）
 admin | super_admin | scorer:
@@ -52,7 +53,7 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
                       /scoring/**、其余 /submissions/**）
 ```
 
-- `GET /projects/{id}` 不在安全层做角色限制，由 `ProjectServiceImpl.getProjectDetail` 做**归属校验**（管理员或已分配 `project_scorer`）。
+- `GET /projects/{id}` 允许管理员或已获项目评分权限的用户读取。课堂项目在进入控制器前复验项目归属，管理操作仅限创建者与超级管理员，个人读取按项目分配校验。
 - 所有 `OPTIONS` 预检由 Spring Security CORS 过滤器在鉴权前处理（复用 MVC `CorsConfig`），允许来源返回 200 / 不允许来源 403。
 - `CSRF` 关闭：Bearer Token 放 `Authorization` 头，刷新凭证为 `HttpOnly` Cookie；详见第 6 节。
 
@@ -108,16 +109,18 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 
 | 接口 | super_admin | admin | scorer | normal | 规则/说明 |
 | --- | --- | --- | --- | --- | --- |
-| `GET /projects` | ✓ | ✓ | ✗ SEC | ✗ SEC | 全量项目列表仅管理端；普通/scorer 走 `/projects/authorized` |
+| `GET /projects` | ✓ | ◐ | ✗ SEC | ✗ SEC | 管理员可列出传统项目与本人创建的课堂项目；学生和评分员走 `/projects/authorized` |
 | `GET /projects/overview` | ✓ | ✓ | ✗ SEC | ✗ SEC | 管理端项目概览 |
 | `POST /projects` | ✓ | ✓ | ✗ SEC | ✗ SEC | 创建项目（校验标准/小组/评审组/评分人角色） |
+| `GET /classrooms`、`POST /classrooms`、`PUT /classrooms/{classroomId}` | ✓ | ◐ | ✗ SEC | ✗ SEC | 管理员管理本人的班级名单；超级管理员可管理所有名单 |
+| `POST /projects/classroom` | ✓ | ✓ | ✗ SEC | ✗ SEC | 校验名单归属、学生分组和受邀评审员后，在同一事务内发布项目 |
 | `PUT /projects/{id}` | ✓ | ✓ | ✗ SEC | ✗ SEC | 编辑项目 |
 | `POST /projects/{id}/end` | ✓ | ✓ | ✗ SEC | ✗ SEC | 结束项目 |
-| `GET /projects/{id}` | ✓ | ✓ | ◐ | ✗ SVC | 管理员任意项目；scorer 仅 `project_scorer` 已分配项目；其他 403（不存在的项目对非管理员也返回 403，避免存在性探测） |
+| `GET /projects/{id}` | ✓ | ◐ | ◐ | ◐ | 课堂项目仅创建者、超级管理员与获分配的用户。传统项目沿用管理员或已获分配访问规则 |
 | `GET /projects/authorized` | ◐ | ◐ | ◐ | ◐ | 按 `project_scorer` 返回当前用户被分配项目（admin/normal 无分配时为 0 条） |
 | `GET /projects/{id}/peer-roster`、`PUT /projects/{id}/peer-roster` | ✓ | ✓ | ✗ SEC | ✗ SEC | 服务层复验管理员。整单保存，名单版本冲突或已有评分拒绝修改 |
 | `GET /projects/{id}/groups` | ✓ | ✓ | ◐ | ◐ | 管理页指定 `management=true`，仅管理员读取全部组。默认按本人可评范围返回，未分配的管理员可查看全部组 |
-| `GET /projects/{id}/records` | ✗ SVC | ✗ SVC | ◐ | ✗ SVC | 当前用户在该项目的打分记录；非管理员未分配返回 SVC 403；管理员不自动放行（按“我的记录”语义） |
+| `GET /projects/{id}/records` | ◐ | ◐ | ◐ | ◐ | 仅返回当前用户的评分记录，查询者需要项目评分分配 |
 | `GET /projects/{id}/statistics` | ✓ | ✓ | ✗ SEC | ✗ SEC | 项目统计仅管理端 |
 | `GET /projects/{id}/statistics/groups/{gid}` | ✓ | ✓ | ✗ SEC | ✗ SEC | 分组指标统计仅管理端 |
 | `GET /projects/{id}/export` | ✓ | ✓ | ✗ SEC | ✗ SEC | 导出项目评分 Excel 仅管理端 |
@@ -159,7 +162,7 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 
 | 接口 | super_admin | admin | scorer | normal | 规则/说明 |
 | --- | --- | --- | --- | --- | --- |
-| `GET /submissions/my/projects` | ◐ | ◐ | ◐ | ◐ | 所有启用提交的项目（只读） |
+| `GET /submissions/my/projects` | ◐ | ◐ | ◐ | ◐ | 课堂项目仅对发布时列入名单的学生开放，传统项目沿用启用提交条件 |
 | `GET /submissions/my`、`GET /submissions/my/history` | ◐ | ◐ | ◐ | ◐ | 仅当前用户自己的提交记录 |
 | `GET /submissions/my/score` | ◐ | ◐ | ◐ | ◐ | 仅当前用户自己的提交；他人 submissionId 返回 404 |
 | `POST /submissions`、`POST /submissions/callback` | ✓ | ✓ | ✓ | ✓ | 服务层强制 `userId = 当前用户`，不可代他人提交；正式提交的文件回执经 `FileReceiptVerifier` 校验。旧回调只确认本人已签收的同一文件，不能新增或替换附件。开启 AI 评分的项目提交成功后由事务提交后登记后台任务（不在请求线程调用模型） |
@@ -171,7 +174,7 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 | `PUT /submissions/{submissionId}/score/finalize` | ✓ | ✓ | ◐ | ✗ SEC | 教师确认最终评分，写入 `submission_record` 后才对学生可见 |
 | `POST /submissions/{submissionId}/return` | ✓ | ✓ | ◐ | ✗ SEC | 打回并清除最终分和最终标记 |
 
-> 说明：提交相关学生接口当前未按角色额外限制（评审/管理员也可作为提交人），属既有行为；数据归属由 `userId` 强制保证。是否限制仅 `normal` 提交需产品确认，未在本次变更。教师评分接口已在 `SecurityConfig` 限制为 `admin/super_admin/scorer`，项目归属由服务层复验；学生 `GET /submissions/my/score` 只返回教师确认后的最终成绩。AI 参考分 `is_final` 恒为 0。
+> 课堂提交及回调仅允许发布时列入名单的学生操作本人作业。课堂作业评分、评分列表与附件的管理访问仅限项目创建者与超级管理员。受邀评分员从项目评分页给作品组评分。传统项目保留既有提交与评分授权。学生 `GET /submissions/my/score` 只返回教师确认后的最终成绩。AI 参考分 `is_final` 恒为 0。
 
 ### 3.9 Admin Session / Online Users（`/admin`）
 
