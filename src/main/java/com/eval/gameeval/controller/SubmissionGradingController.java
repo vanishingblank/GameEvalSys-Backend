@@ -1,5 +1,6 @@
 package com.eval.gameeval.controller;
 
+import com.eval.gameeval.models.DTO.Submission.SubmissionAiRetryRequest;
 import com.eval.gameeval.models.DTO.Submission.SubmissionGradingQueryDTO;
 import com.eval.gameeval.models.DTO.Submission.SubmissionReturnRequest;
 import com.eval.gameeval.models.DTO.Submission.SubmissionScoreRequest;
@@ -66,6 +67,15 @@ public class SubmissionGradingController {
         ResponseVO<SubmissionScoreVO> response = gradingService.getAiScore(
                 currentUserContext.getCurrentUserId(), submissionId);
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/{submissionId}/ai-score/retry")
+    public ResponseEntity<ResponseVO<SubmissionScoreVO>> retryAiScore(
+            @Parameter(schema = @Schema(type = "string", pattern = "^[1-9][0-9]*$"))
+            @PathVariable Long submissionId,
+            @Valid @RequestBody SubmissionAiRetryRequest request) {
+        return ResponseEntity.ok(gradingService.retryAiScore(
+                currentUserContext.getCurrentUserId(), submissionId, Long.parseLong(request.runId())));
     }
 
     @PostMapping("/{submissionId}/score")

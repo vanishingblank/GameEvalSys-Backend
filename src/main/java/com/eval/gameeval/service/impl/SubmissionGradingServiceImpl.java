@@ -29,6 +29,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -108,9 +109,7 @@ public class SubmissionGradingServiceImpl implements ISubmissionGradingService {
 
     @Override
     public ResponseVO<SubmissionScoreVO> getAiScore(Long currentUserId, Long submissionId) {
-        User user = requireGrader(currentUserId);
-        SubmissionRecord record = requireSubmission(submissionId);
-        requireProjectAccess(user, record.getProjectId());
+        SubmissionRecord record = requireAiSubmission(currentUserId, submissionId, false);
         Optional<SubmissionGradeRow> row = gradeJobs.find(submissionId);
         if (row.isEmpty()) {
             return ResponseVO.success("暂无 AI 评分结果", null);
@@ -119,13 +118,7 @@ public class SubmissionGradingServiceImpl implements ISubmissionGradingService {
         if (!grade.inputHash().equals(SubmissionGradeHash.of(record))) {
             return ResponseVO.success("提交已更新，暂无对应 AI 评分结果", null);
         }
-        SubmissionScoreVO vo = new SubmissionScoreVO()
-                .setSubmissionId(submissionId)
-                .setStatus(grade.status())
-                .setScorerType("ai")
-                .setErrorCode(grade.errorCode())
-                .setRetryable(grade.retryable())
-                .setScoredAt(grade.updatedAt());
+        SubmissionScoreVO vo = aiStatus(grade, record);
         if ("READY".equals(grade.status()) && grade.resultJson() != null) {
             AiSubmissionResult result;
             try {
@@ -142,6 +135,25 @@ public class SubmissionGradingServiceImpl implements ISubmissionGradingService {
                     .setDimensionScores(toDimensions(record.getProjectId(), result.dimensionScores()));
         }
         return ResponseVO.success("查询成功", vo);
+    }
+
+    private SubmissionScoreVO aiStatus(SubmissionGradeRow grade, SubmissionRecord record) {
+        return new SubmissionScoreVO()
+                .setSubmissionId(grade.submissionId())
+                .setSubmitCount(record.getSubmitCount())
+                .setRunId(Long.toString(grade.currentRunId()))
+                .setStatus(grade.status())
+                .setScorerType("ai")
+                .setErrorCode(grade.errorCode())
+                .setRetryable(grade.canRetry())
+                .setScoredAt(grade.updatedAt());
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
+    public ResponseVO<SubmissionScoreVO> retryAiScore(Long currentUserId, Long submissionId, long failedRunId) {
+        SubmissionRecord record = requireAiSubmission(currentUserId, submissionId, true);
+        return ResponseVO.success("AI 评分已重新排队", aiStatus(gradeJobs.retry(record, failedRunId), record));
     }
 
     @Override
@@ -421,12 +433,15 @@ public class SubmissionGradingServiceImpl implements ISubmissionGradingService {
         }
     }
 
-    private SubmissionRecord requireSubmission(Long submissionId) {
+    private SubmissionRecord requireAiSubmission(Long currentUserId, Long submissionId, boolean forUpdate) {
+        User user = requireGrader(currentUserId);
         if (submissionId == null || submissionId <= 0) throw BusinessException.badRequest("提交记录ID不能为空");
-        SubmissionRecord record = submissions.selectById(submissionId);
+        SubmissionRecord record = forUpdate ? submissions.selectByIdForUpdate(submissionId)
+                : submissions.selectById(submissionId);
         if (record == null || record.getSubmitCount() == null || record.getSubmitCount() <= 0) {
             throw BusinessException.notFound("提交记录不存在");
         }
+        requireProjectAccess(user, record.getProjectId());
         return record;
     }
 

@@ -2,6 +2,7 @@ package com.eval.gameeval.integration.ai;
 
 import com.eval.gameeval.config.AiProperties;
 import com.eval.gameeval.integration.auth.BaseAuthWebIntegrationTest;
+import com.eval.gameeval.service.submission.SubmissionGradeJobs;
 import com.eval.gameeval.service.submission.SubmissionGradeWorker;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpServer;
@@ -48,6 +49,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -72,6 +76,8 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
              "comment":"整体完成度较好","reasoning":"材料完整，功能描述清楚","confidence":0.9}
             """;
     private static final String SUBMISSION_ID = "9001";
+    private static final String AI_SCORE = "/submissions/9001/ai-score";
+    private static final String RETRY = AI_SCORE + "/retry";
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry r) {
@@ -90,6 +96,7 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
 
     @Autowired AiProperties settings;
     @Autowired JdbcTemplate db;
+    @Autowired SubmissionGradeJobs jobs;
     @Autowired SubmissionGradeWorker worker;
     @Value("${upload.file-receipt.secret}") String receiptSecret;
     @Value("${upload.file-receipt.issuer:upload-bff}") String receiptIssuer;
@@ -473,6 +480,223 @@ class AiSubmissionGradingIntegrationTest extends BaseAuthWebIntegrationTest {
                 """, Integer.class)).isZero();
         assertThat(worker.runNext()).isFalse();
         assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void assignedTeacherCanRetrySourceLimitExactlyOncePerFailedRun() throws Exception {
+        String student = login(NORMAL).token();
+        String teacher = login(SCORER).token();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            zip.putNextEntry(new ZipEntry("report.txt"));
+            zip.write(new byte[5 * 1024 * 1024 + 1]);
+            zip.closeEntry();
+        }
+        db.update("UPDATE project SET submission_ppt_mode='OPTIONAL' WHERE id=9001");
+        try {
+            var result = submit(student, "超过单文件读取上限", bytes.toByteArray(), "zip", null, null);
+            assertThat(readJson(result).path("code").asInt()).isEqualTo(200);
+        } finally {
+            db.update("UPDATE project SET submission_ppt_mode='REQUIRED' WHERE id=9001");
+        }
+        assertThat(worker.runNext()).isTrue();
+        assertThat(requests).isEmpty();
+        String runId = db.queryForObject("""
+                SELECT current_run_id FROM ai_submission_grade
+                WHERE submission_id=9001 AND status='FAILED' AND error_code='AI_SOURCE_LIMIT'
+                """, String.class);
+        var failed = readJson(performGet(AI_SCORE, teacher)).path("data");
+        assertThat(failed.path("runId").textValue()).isEqualTo(runId);
+        int submitCount = readJson(performGet("/submissions/9001", teacher)).at("/data/submitCount").asInt();
+        assertThat(submitCount).isPositive();
+        assertThat(failed.path("submitCount").asInt()).isEqualTo(submitCount);
+        assertThat(failed.path("retryable").booleanValue()).isTrue();
+        var summary = aiSummary(teacher);
+        assertThat(summary.path("runId").textValue()).isEqualTo(runId);
+        assertThat(summary.path("retryable").booleanValue()).isTrue();
+
+        var body = Map.of("runId", runId);
+        assertHttpStatusAndBodyCode(performPostJson(RETRY, student, body), 403, 403);
+        assertHttpStatusAndBodyCode(performPostJson(RETRY, login(SCORER2).token(), body), 200, 403);
+        for (Object invalid : List.of(Long.valueOf(runId), "1e2", "9223372036854775808")) {
+            assertHttpStatusAndBodyCode(performPostJson(RETRY, teacher, Map.of("runId", invalid)), 400, 400);
+        }
+        assertHttpStatusAndBodyCode(performPostJson(RETRY, teacher, Map.of()), 400, 400);
+        var result = performPostJson(RETRY, teacher, body);
+        assertHttpStatusAndBodyCode(result, 200, 200);
+        var accepted = readJson(result);
+        assertThat(accepted.at("/data/status").asText()).isEqualTo("QUEUED");
+        assertThat(accepted.at("/data/submitCount").asInt()).isEqualTo(submitCount);
+        String retryId = accepted.at("/data/runId").textValue();
+        assertThat(retryId).matches("[1-9][0-9]*").isNotEqualTo(runId);
+        assertHttpStatusAndBodyCode(performPostJson(RETRY, teacher, body), 200, 409);
+        assertHttpStatusAndBodyCode(performPostJson(RETRY, teacher, Map.of("runId", retryId)), 200, 409);
+        assertThat(db.queryForObject("""
+                SELECT id FROM ai_generation_run WHERE feature='SUBMISSION' AND status='QUEUED' AND requester_id=4
+                """, String.class)).isEqualTo(retryId);
+        assertThat(worker.runNext()).isTrue();
+        assertThat(readJson(performGet(AI_SCORE, teacher)).at("/data/status").asText()).isEqualTo("FAILED");
+        assertHttpStatusAndBodyCode(performPostJson(RETRY, teacher, body), 200, 409);
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM ai_generation_run WHERE feature='SUBMISSION' AND status='FAILED'
+                """, Integer.class)).isEqualTo(2);
+        assertThat(worker.runNext()).isFalse();
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void aiDetailIdentifiesReplacementEvenWhenTheSubmissionIdStaysTheSame() throws Exception {
+        String student = login(NORMAL).token();
+        String teacher = login(ADMIN).token();
+        String oldRun = failWithInvalidOutput(student);
+        int before = readJson(performGet(AI_SCORE, teacher)).at("/data/submitCount").asInt();
+        assertThat(before).isPositive();
+        assertHttpStatusAndBodyCode(submit(student, "replacement", "第二次提交", "docx"), 200, 200);
+        assertHttpStatusAndBodyCode(performPostJson(RETRY, teacher, Map.of("runId", oldRun)), 200, 409);
+        var updated = readJson(performGet(AI_SCORE, teacher)).path("data");
+        assertThat(updated.path("submissionId").textValue()).isEqualTo("9001");
+        assertThat(updated.path("submitCount").asInt()).isEqualTo(before + 1);
+        assertThat(updated.path("runId").textValue()).isNotNull().isNotEqualTo(oldRun);
+    }
+
+    @Test
+    void concurrentRetriesPreserveOriginalSubmissionAndTeacherFinalScore() throws Exception {
+        String teacher = login(ADMIN).token();
+        String other = login(SUPER_ADMIN).token();
+        String student = login(NORMAL).token();
+        String runId = failWithInvalidOutput(student);
+        assertHttpStatusAndBodyCode(performPutJson("/submissions/9001/score/finalize", teacher,
+                Map.of("totalScore", 90, "maxScore", 100, "comment", "人工确认")), 200, 200);
+        var submission = db.queryForMap("SELECT * FROM submission_record WHERE id=9001");
+        var score = db.queryForMap("SELECT * FROM submission_score WHERE submission_id=9001 AND scorer_type='teacher'");
+
+        var barrier = new CyclicBarrier(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var left = pool.submit(() -> retryConcurrently(teacher, runId, barrier));
+            var right = pool.submit(() -> retryConcurrently(other, runId, barrier));
+            assertThat(List.of(left.get(15, TimeUnit.SECONDS), right.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(200, 409);
+        } finally {
+            pool.shutdownNow();
+        }
+        var queued = aiSummary(teacher);
+        assertThat(queued.path("status").asText()).isEqualTo("QUEUED");
+        assertThat(queued.path("retryable").asBoolean(true)).isFalse();
+        String retryId = queued.path("runId").textValue();
+        assertThat(retryId).matches("[1-9][0-9]*").isNotEqualTo(runId);
+        assertThat(worker.runNext()).isTrue();
+        assertThat(worker.runNext()).isFalse();
+        assertThat(requests).hasSize(3);
+        assertThat(db.queryForObject("""
+                SELECT SUM(amount) FROM ai_budget_bucket
+                WHERE feature='SUBMISSION' AND period_type='MINUTE' AND requester_id=4
+                """, Long.class)).isEqualTo(3L);
+        var ready = readJson(performGet(AI_SCORE, teacher)).path("data");
+        assertThat(ready.path("status").asText()).isEqualTo("READY");
+        assertThat(ready.path("runId").textValue()).isEqualTo(retryId);
+        assertThat(ready.path("retryable").asBoolean(true)).isFalse();
+        assertThat(ready.path("totalScore").doubleValue()).isEqualTo(88.5);
+        assertThat(ready.path("isFinal").asBoolean(true)).isFalse();
+        assertHttpStatusAndBodyCode(performPostJson(RETRY, teacher, Map.of("runId", retryId)), 200, 409);
+        assertThat(db.queryForMap("SELECT * FROM submission_record WHERE id=9001")).isEqualTo(submission);
+        assertThat(db.queryForMap("SELECT * FROM submission_score WHERE submission_id=9001 AND scorer_type='teacher'"))
+                .isEqualTo(score);
+        assertThat(readJson(performGet("/submissions/my/score?submissionId=9001", student)).at("/data/totalScore")
+                .doubleValue()).isEqualTo(90);
+    }
+
+    @Test
+    void fullQueueDisabledScoringAndNewSubmissionRejectRetryWithoutReplacingFailedRun() throws Exception {
+        String student = login(NORMAL).token();
+        String teacher = login(ADMIN).token();
+        var body = Map.of("runId", failWithInvalidOutput(student));
+        int limit = settings.getSubmissionQueueLimit();
+        try {
+            settings.setSubmissionQueueLimit(1);
+            jobs.enqueue(9006L, SUBMISSION_USER9006);
+            assertHttpStatusAndBodyCode(performPostJson(RETRY, teacher, body), 200, 409);
+            assertThat(db.queryForObject("""
+                    SELECT requester_id FROM ai_generation_run WHERE feature='SUBMISSION' AND status='QUEUED'
+                    """, Long.class)).isEqualTo(9006L);
+        } finally {
+            settings.setSubmissionQueueLimit(limit);
+        }
+        db.update("UPDATE project SET enable_ai_scoring=0 WHERE id=9001");
+        try {
+            assertHttpStatusAndBodyCode(performPostJson(RETRY, teacher, body), 200, 409);
+            assertHttpStatusAndBodyCode(submit(student, "replacement", "第二版", "docx"), 200, 200);
+        } finally {
+            db.update("UPDATE project SET enable_ai_scoring=1 WHERE id=9001");
+        }
+        assertHttpStatusAndBodyCode(performPostJson(RETRY, teacher, body), 200, 409);
+        assertThat(db.queryForObject("""
+                SELECT id FROM ai_generation_run WHERE feature='SUBMISSION' AND requester_id=4
+                """, String.class)).isEqualTo(body.get("runId"));
+        assertThat(readJson(performGet(AI_SCORE, teacher)).hasNonNull("data")).isFalse();
+        assertThat(aiSummary(teacher).isMissingNode()).isTrue();
+    }
+
+    @Test
+    void retryCannotResendWhenProviderUsageIsUnknown() throws Exception {
+        truncateFirst = true; // 本地服务报告 4096 个输出 token，超出本次约定的 300，用量不能结算。
+        assertHttpStatusAndBodyCode(submit(login(NORMAL).token(), "unknown", "用量不明", "docx"), 200, 200);
+        assertThat(worker.runNext()).isTrue();
+        assertRetryDenied("AI_USAGE_UNKNOWN");
+        assertThat(requests).hasSize(1);
+    }
+
+    @Test
+    void retryCannotReviveRunRevokedBeforeWorkerClaim() throws Exception {
+        assertHttpStatusAndBodyCode(submit(login(NORMAL).token(), "revoked", "撤销授权", "docx"), 200, 200);
+        db.update("UPDATE project SET enable_ai_scoring=0 WHERE id=9001");
+        try {
+            assertThat(worker.runNext()).isFalse();
+        } finally {
+            db.update("UPDATE project SET enable_ai_scoring=1 WHERE id=9001");
+        }
+        assertRetryDenied("AI_ACCESS_REVOKED");
+        assertThat(requests).isEmpty();
+    }
+
+    private void assertRetryDenied(String errorCode) throws Exception {
+        String teacher = login(SUPER_ADMIN).token();
+        var failed = readJson(performGet(AI_SCORE, teacher)).path("data");
+        assertThat(failed.path("status").asText()).isEqualTo("FAILED");
+        assertThat(failed.path("errorCode").asText()).isEqualTo(errorCode);
+        assertThat(failed.path("retryable").asBoolean(true)).isFalse();
+        assertThat(aiSummary(teacher).path("retryable").asBoolean(true)).isFalse();
+        var body = Map.of("runId", failed.path("runId").textValue());
+        assertHttpStatusAndBodyCode(performPostJson(RETRY, teacher, body), 200, 409);
+        assertThat(worker.runNext()).isFalse();
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM ai_generation_run WHERE feature='SUBMISSION'
+                """, Integer.class)).isOne();
+    }
+
+    private int retryConcurrently(String token, String runId, CyclicBarrier barrier) throws Exception {
+        barrier.await(5, TimeUnit.SECONDS);
+        var result = performPostJson(RETRY, token, Map.of("runId", runId));
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        return readJson(result).path("code").asInt();
+    }
+
+    private JsonNode aiSummary(String teacher) throws Exception {
+        var row = readJson(performGet("/submissions/grading-list?projectId=9001&keyword=report.", teacher))
+                .at("/data/list/0");
+        assertThat(row.path("id").textValue()).isEqualTo(SUBMISSION_ID);
+        return row.path("aiSummary");
+    }
+
+    private String failWithInvalidOutput(String student) throws Exception {
+        answer = "{}";
+        assertHttpStatusAndBodyCode(submit(student, "failure", "原答辩", "docx"), 200, 200);
+        assertThat(worker.runNext()).isTrue();
+        answer = ANSWER;
+        return db.queryForObject("""
+                SELECT current_run_id FROM ai_submission_grade
+                WHERE submission_id=9001 AND status='FAILED' AND error_code='AI_OUTPUT_INVALID' AND retryable=1
+                """, String.class);
     }
 
     @Test

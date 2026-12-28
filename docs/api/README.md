@@ -62,10 +62,13 @@
 | 操作 | 方法与路径 | 结果 |
 | --- | --- | --- |
 | 筛选作业 | `GET /grading-list`、`GET /grading-stats` | 列表按页附加当前版本的 `aiSummary`，含任务状态、短评、总分、满分、置信度和失败码。无匹配任务时省略。学生提交历史不返回摘要 |
-| 审阅详情 | `GET /{submissionId}`、`GET /{submissionId}/ai-score` | 无任务或版本不符时，AI 查询返回空数据。匹配任务返回状态，`READY` 时提供参考分与依据 |
+| 审阅详情 | `GET /{submissionId}`、`GET /{submissionId}/ai-score` | 无任务或版本不符时，AI 查询返回空数据。匹配任务返回状态和 `submitCount`，与当前预览的提交次数一致才可展示或重试。`READY` 时提供参考分与依据 |
+| 重试 AI 评分 | `POST /{submissionId}/ai-score/retry` | 请求体为 `{"runId":"123"}`，成功返回新任务的字符串 `runId`、`submitCount` 和 `QUEUED`，随后轮询 AI 详情 |
 | 暂存 | `POST /{submissionId}/score` | 记录教师草稿，学生看不到草稿。已确认的作业如需改分，直接重新确认 |
 | 确认 | `PUT /{submissionId}/score/finalize` | 写入最终分、评审人、评语和确认时间。学生通过 `GET /my/score` 携带 `submissionId` 查看 |
 | 打回 | `POST /{submissionId}/return` | 状态变为 `returned`，清除最终分，可附评语 |
+
+列表的 `aiSummary` 和 AI 详情均提供 `runId` 与 `retryable`。只对当前版本的 `FAILED` 且 `retryable=true` 的任务提供手动重试。历史 `AI_SOURCE_LIMIT` 可按更新后的提取规则重新读取原附件。用量不明和权限已撤销的任务禁止重发。重复点击、版本过期、队列已满或服务禁用返回业务码 409，请刷新状态。重试沿用原提交者的额度归属，不改动教师草稿、最终成绩或提交次数。
 
 暂存和确认都需要提交 [`SubmissionScoreRequest`](../../src/main/java/com/eval/gameeval/models/DTO/Submission/SubmissionScoreRequest.java)。`totalScore` 必填，范围从 0 到标准满分，最多保留两位小数。可附 `comment` 和 `dimensionScores`。AI 返回的指标按标准排序，含 `categoryId`、`categoryName`、`categoryDescription`、`description` 和 `rubricLevels`。新评分保留当时标准，旧评分按指标 ID 补充可查的现行元数据。
 
