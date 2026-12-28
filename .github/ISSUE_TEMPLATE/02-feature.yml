@@ -1,0 +1,40 @@
+name: 功能建议
+description: 提出新能力，或改进现有操作流程
+title: "[功能] "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索已有建议。这里的内容会公开，请用虚构示例，勿附真实作业、学生信息或凭据。
+  - type: textarea
+    id: need
+    attributes:
+      label: 谁在什么情况下遇到了困难？
+      description: 说明现在的做法、它带来的问题和影响范围。
+      placeholder: 教师需要逐个打开作业，才能判断哪些 AI 任务没有成功。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望怎样解决？
+      description: 描述理想的使用过程。可以附上考虑过的替代做法。
+      placeholder: 允许教师按项目查询不同 AI 评分状态的作业数量。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 如何判断功能已经满足需求？
+      description: 请列出能实际检查的结果，考虑正常操作和异常情况。
+      placeholder: |
+        - 已分配的评审能查看所属项目的数量。
+        - 无权限的账号无法查询，未生成评分的作业不计为失败。
+    validations:
+      required: true
+  - type: textarea
+    id: related
+    attributes:
+      label: 补充材料（可选）
+      description: 可附配套前端 Issue、脱敏的请求和响应示例、兼容要求或权限边界。

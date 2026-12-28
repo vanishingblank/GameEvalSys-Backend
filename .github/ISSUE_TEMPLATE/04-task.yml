@@ -1,0 +1,37 @@
+name: 工程任务
+description: 跟踪重构、性能优化、依赖更新、测试或部署工作
+title: "[工程] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的任务与附件会公开，请勿粘贴内部地址、真实数据、密钥或完整配置。
+  - type: textarea
+    id: motivation
+    attributes:
+      label: 现状与目标
+      description: 哪个模块需要改进？说明当前问题和期望达到的结果。
+      placeholder: 作业列表加载较慢，希望减少按每份作业单独查询的次数。
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 工作范围
+      description: 列出要改动的部分、必须保持的行为，以及哪些工作另外跟进。
+      placeholder: 仅优化列表摘要查询，保持返回字段与评审权限不变。
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: 完成条件
+      description: 列出可核对的测试、指标或演练结果。
+      placeholder: 对比相同测试数据下的查询次数，检查分页、空列表和跨项目权限。
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: 依赖与风险（可选）
+      description: 关联任务、跨仓顺序、兼容性、回退限制或需提前确认的事项。

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 反馈前端页面或上传网关问题
+    url: https://github.com/AleFlyX/GameEvalSys-Frontend/issues/new/choose
+    about: 页面显示、按钮交互、浏览器上传与 upload-bff 问题请到前端仓库提交。
