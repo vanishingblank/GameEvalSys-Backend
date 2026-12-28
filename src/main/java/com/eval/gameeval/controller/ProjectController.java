@@ -1,6 +1,7 @@
 package com.eval.gameeval.controller;
 
 import com.eval.gameeval.aspect.LogRecord;
+import com.eval.gameeval.models.DTO.Project.ClassroomProjectRequest;
 import com.eval.gameeval.models.DTO.Project.ProjectCreateDTO;
 import com.eval.gameeval.models.DTO.Project.ProjectQueryDTO;
 import com.eval.gameeval.models.DTO.Project.ProjectUpdateDTO;
@@ -48,6 +49,13 @@ public class ProjectController {
         Long currentUserId = currentUserContext.getCurrentUserId();
         ResponseVO<ProjectCreateVO> response = projectService.createProject(currentUserId, request);
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/classroom")
+    @LogRecord(value = "发布课堂项目", module = "Project", includePayload = false)
+    public ResponseEntity<ResponseVO<ProjectCreateVO>> createClassroomProject(
+            @Valid @RequestBody ClassroomProjectRequest request) {
+        return ResponseEntity.ok(projectService.createClassroomProject(currentUserContext.getCurrentUserId(), request));
     }
 
     /**

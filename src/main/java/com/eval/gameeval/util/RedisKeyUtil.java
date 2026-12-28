@@ -40,7 +40,7 @@ public final class RedisKeyUtil {
     // ========== 动态路由缓存 ==========
     public static final String MENU_ROUTES_VERSION_KEY = "auth:menu:version";
     public static final String MENU_ROUTES_ROLE_KEY_PREFIX = "auth:routes:role:";
-    public static final String MENU_ROUTES_SCHEMA_KEY_SUFFIX = ":schema:v2";
+    public static final String MENU_ROUTES_SCHEMA_KEY_SUFFIX = ":schema:v3";
     public static final long MENU_ROUTES_TTL = 3600; // 60分钟
 
     public static final long PROJECT_LIST_TTL = 300;      // 5分钟（分页数据变化频繁）

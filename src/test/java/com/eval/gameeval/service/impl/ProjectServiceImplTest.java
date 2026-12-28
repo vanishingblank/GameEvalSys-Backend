@@ -155,6 +155,7 @@ class ProjectServiceImplTest {
         @Test
         @DisplayName("Mapper抛出异常 → 返回500")
         void mapperExceptionShouldReturn500() {
+            when(userMapper.selectById(1L)).thenReturn(new User().setRole("admin"));
             when(projectCacheUtil.getProjectListCache(any())).thenThrow(new RuntimeException("Cache error"));
 
             ResponseVO<ProjectPageVO> result = projectService.getProjectList(1L, new ProjectQueryDTO());

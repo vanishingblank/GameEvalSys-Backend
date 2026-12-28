@@ -11,6 +11,8 @@ import java.util.Map;
  */
 @Mapper
 public interface ProjectGroupInfoMapper {
+    String CLASSROOM_TEAM_IDS = "SELECT group_info_id FROM classroom_project_student";
+    String SHARED_GROUP = " AND id NOT IN (" + CLASSROOM_TEAM_IDS + ") ";
 
     /**
      * 根据ID查询小组信息
@@ -36,7 +38,7 @@ public interface ProjectGroupInfoMapper {
      * 查询所有启用的小组信息
      */
     @Select("SELECT id, name, description, is_enabled AS isEnabled, create_time AS createTime, update_time AS updateTime " +
-            "FROM project_group_info WHERE is_enabled = 1 AND is_deleted = 0 ORDER BY create_time ASC")
+            "FROM project_group_info WHERE is_enabled = 1 AND is_deleted = 0 " + SHARED_GROUP + "ORDER BY create_time ASC")
     List<ProjectGroupInfo> selectAll();
 
     /**
@@ -44,7 +46,7 @@ public interface ProjectGroupInfoMapper {
      */
     @Select("SELECT id, name, description, is_enabled AS isEnabled, create_time AS createTime, update_time AS updateTime " +
             "FROM project_group_info WHERE name LIKE CONCAT('%', #{keyWords}, '%') AND is_enabled = 1 AND is_deleted = 0 " +
-            "ORDER BY create_time ASC LIMIT #{offset}, #{limit}")
+            SHARED_GROUP + "ORDER BY create_time ASC LIMIT #{offset}, #{limit}")
     List<ProjectGroupInfo> searchByName(
             @Param("keyWords") String keyWords,
             @Param("offset") int offset,
@@ -54,7 +56,7 @@ public interface ProjectGroupInfoMapper {
     /**
      * 统计小组总数
      */
-    @Select("SELECT COUNT(*) FROM project_group_info WHERE is_enabled = 1 AND is_deleted = 0")
+    @Select("SELECT COUNT(*) FROM project_group_info WHERE is_enabled = 1 AND is_deleted = 0 " + SHARED_GROUP)
     Long countAll();
 
     /**
@@ -69,13 +71,14 @@ public interface ProjectGroupInfoMapper {
      * 更新小组信息
      */
     @Update("UPDATE project_group_info SET name = #{name}, description = #{description}, " +
-            "is_enabled = #{isEnabled}, update_time = #{updateTime} WHERE id = #{id} AND is_deleted = 0")
+            "is_enabled = #{isEnabled}, update_time = #{updateTime} WHERE id = #{id} AND is_deleted = 0 " + SHARED_GROUP)
     int update(ProjectGroupInfo groupInfo);
 
     /**
      * 禁用小组信息（软删除）
      */
-    @Update("UPDATE project_group_info SET is_deleted = 1, is_enabled = 0, update_time = #{updateTime} WHERE id = #{id} AND is_deleted = 0")
+    @Update("UPDATE project_group_info SET is_deleted = 1, is_enabled = 0, update_time = #{updateTime} " +
+            "WHERE id = #{id} AND is_deleted = 0 " + SHARED_GROUP)
     int disable(@Param("id") Long id, @Param("updateTime") java.time.LocalDateTime updateTime);
 
     /**
@@ -83,7 +86,7 @@ public interface ProjectGroupInfoMapper {
      */
     @Select("<script>" +
             "SELECT id, name, description, is_enabled AS isEnabled, create_time AS createTime, update_time AS updateTime " +
-            "FROM project_group_info WHERE is_enabled = 1 AND is_deleted = 0 " +
+            "FROM project_group_info WHERE is_enabled = 1 AND is_deleted = 0 " + SHARED_GROUP +
             "<if test='keyWords != null and keyWords != \"\"'> " +
             "AND name LIKE CONCAT('%', #{keyWords}, '%') " +
             "</if> " +
@@ -99,17 +102,17 @@ public interface ProjectGroupInfoMapper {
      * 统计小组总数（可选搜索关键词）
      */
     @Select("<script>" +
-            "SELECT COUNT(*) FROM project_group_info WHERE is_enabled = 1 AND is_deleted = 0 " +
+            "SELECT COUNT(*) FROM project_group_info WHERE is_enabled = 1 AND is_deleted = 0 " + SHARED_GROUP +
             "<if test='keyWords != null and keyWords != \"\"'> " +
             "AND name LIKE CONCAT('%', #{keyWords}, '%') " +
             "</if>" +
             "</script>")
     Long countWithSearch(@Param("keyWords") String keyWords);
 
-        @Select("SELECT " +
-                        "  COUNT(*) AS totalGroups, " +
-                        "  COALESCE(SUM(CASE WHEN is_enabled = 1 THEN 1 ELSE 0 END), 0) AS activeGroups, " +
-                        "  (SELECT COUNT(*) FROM project_group) AS totalMembers " +
-                        "FROM project_group_info WHERE is_deleted = 0")
-        Map<String, Object> selectGroupOverview();
+    @Select("SELECT " +
+            "  COUNT(*) AS totalGroups, " +
+            "  COALESCE(SUM(CASE WHEN is_enabled = 1 THEN 1 ELSE 0 END), 0) AS activeGroups, " +
+            "  (SELECT COUNT(*) FROM project_group WHERE group_info_id NOT IN (" + CLASSROOM_TEAM_IDS + ")) AS totalMembers " +
+            "FROM project_group_info WHERE is_deleted = 0 " + SHARED_GROUP)
+    Map<String, Object> selectGroupOverview();
 }

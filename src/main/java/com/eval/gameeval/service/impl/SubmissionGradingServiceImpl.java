@@ -2,6 +2,7 @@ package com.eval.gameeval.service.impl;
 
 import com.eval.gameeval.exception.BusinessException;
 import com.eval.gameeval.mapper.ProjectMapper;
+import com.eval.gameeval.mapper.ClassroomPublicationMapper;
 import com.eval.gameeval.mapper.ProjectScorerMapper;
 import com.eval.gameeval.mapper.SubmissionRecordMapper;
 import com.eval.gameeval.mapper.SubmissionScoreMapper;
@@ -46,6 +47,8 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class SubmissionGradingServiceImpl implements ISubmissionGradingService {
+    private final ClassroomPublicationMapper classroomPublications;
+
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final Set<String> STATUSES = Set.of("pending", "scoring", "scored", "returned");
     private static final Set<String> GRADER_ROLES = Set.of("admin", "super_admin", "scorer");
@@ -72,10 +75,10 @@ public class SubmissionGradingServiceImpl implements ISubmissionGradingService {
             requireProjectAccess(user, safe.getProjectId());
         }
         boolean restrict = !isManager(user);
-        List<SubmissionRecordVO> list = submissions.selectGradingList(user.getId(), restrict,
+        List<SubmissionRecordVO> list = submissions.selectGradingList(user.getId(), restrict, "super_admin".equals(user.getRole()),
                 safe.getProjectId(), status, keyword, (page - 1) * size, size);
         gradeJobs.attachSummaries(list);
-        Long total = submissions.countGradingList(user.getId(), restrict, safe.getProjectId(), status, keyword);
+        Long total = submissions.countGradingList(user.getId(), restrict, "super_admin".equals(user.getRole()), safe.getProjectId(), status, keyword);
         return ResponseVO.success("查询成功", new SubmissionPageVO()
                 .setList(list).setTotal(total == null ? 0L : total).setPage(page).setSize(size));
     }
@@ -86,7 +89,7 @@ public class SubmissionGradingServiceImpl implements ISubmissionGradingService {
         if (projectId != null) {
             requireProjectAccess(user, projectId);
         }
-        SubmissionStatsVO stats = submissions.selectGradingStats(user.getId(), !isManager(user), projectId);
+        SubmissionStatsVO stats = submissions.selectGradingStats(user.getId(), !isManager(user), "super_admin".equals(user.getRole()), projectId);
         if (stats == null) stats = new SubmissionStatsVO();
         if (stats.getTotal() == null) stats.setTotal(0L);
         if (stats.getPending() == null) stats.setPending(0L);
@@ -414,6 +417,13 @@ public class SubmissionGradingServiceImpl implements ISubmissionGradingService {
 
     private void requireProjectAccess(User user, Long projectId) {
         if (projectId == null || projectId <= 0) throw BusinessException.badRequest("项目ID无效");
+        var classroom = classroomPublications.selectAccess(projectId);
+        if (classroom != null) {
+            if (!classroom.canManage(user.getId(), user.getRole())) {
+                throw BusinessException.forbidden("无权评阅该课堂项目的作业");
+            }
+            return;
+        }
         if (isManager(user)) return;
         if (!"scorer".equals(user.getRole())
                 || projectScorers.countByProjectAndUser(projectId, user.getId()) == 0) {

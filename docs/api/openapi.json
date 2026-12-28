@@ -509,6 +509,90 @@
         },
         "type" : "object"
       },
+      "ClassroomProjectRequest" : {
+        "properties" : {
+          "classroomIds" : {
+            "items" : {
+              "pattern" : "[1-9][0-9]{0,18}",
+              "type" : "string"
+            },
+            "maxItems" : 20,
+            "minItems" : 0,
+            "type" : "array"
+          },
+          "guestUsernames" : {
+            "items" : {
+              "maxLength" : 100,
+              "minLength" : 0,
+              "type" : "string"
+            },
+            "maxItems" : 30,
+            "minItems" : 0,
+            "type" : "array"
+          },
+          "project" : {
+            "$ref" : "#/components/schemas/Settings"
+          },
+          "publicationKey" : {
+            "description" : "教师本次发布的唯一编号；复用同一编号时返回该教师的首次发布结果",
+            "maxLength" : 64,
+            "minLength" : 8,
+            "pattern" : "[A-Za-z0-9._-]{8,64}",
+            "type" : "string"
+          },
+          "scoringMode" : {
+            "enum" : [ "TEACHER", "PEER", "BOTH" ],
+            "type" : "string"
+          },
+          "teams" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Team"
+            },
+            "maxItems" : 100,
+            "minItems" : 0,
+            "type" : "array"
+          }
+        },
+        "required" : [ "classroomIds", "project", "publicationKey", "scoringMode", "teams" ],
+        "type" : "object"
+      },
+      "ClassroomRosterRequest" : {
+        "properties" : {
+          "name" : {
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "usernames" : {
+            "items" : {
+              "maxLength" : 50,
+              "minLength" : 0,
+              "pattern" : "[^\\r\\n]+",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "name", "usernames" ],
+        "type" : "object"
+      },
+      "ClassroomVO" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "members" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Member"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ConfigVO" : {
         "properties" : {
           "cacheSchedulerEnabled" : {
@@ -1341,6 +1425,23 @@
           },
           "userInfo" : {
             "$ref" : "#/components/schemas/UserInfoVO"
+          }
+        },
+        "type" : "object"
+      },
+      "Member" : {
+        "properties" : {
+          "available" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -2599,6 +2700,24 @@
         },
         "type" : "object"
       },
+      "ResponseVOClassroomVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ClassroomVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "ResponseVOConfigVO" : {
         "properties" : {
           "code" : {
@@ -2769,6 +2888,27 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/JvmVO"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "retryable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResponseVOListClassroomVO" : {
+        "properties" : {
+          "code" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ClassroomVO"
+            },
+            "type" : "array"
           },
           "message" : {
             "type" : "string"
@@ -4295,6 +4435,91 @@
         },
         "type" : "object"
       },
+      "Settings" : {
+        "properties" : {
+          "allowSubmission" : {
+            "type" : "boolean"
+          },
+          "description" : {
+            "maxLength" : 1000,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "enableAiScoring" : {
+            "type" : "boolean"
+          },
+          "enableResubmit" : {
+            "type" : "boolean"
+          },
+          "endDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "isEnabled" : {
+            "type" : "boolean"
+          },
+          "maliciousRuleType" : {
+            "pattern" : "AUTO|THRESHOLD",
+            "type" : "string"
+          },
+          "maliciousScoreLower" : {
+            "type" : "number"
+          },
+          "maliciousScoreUpper" : {
+            "type" : "number"
+          },
+          "name" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "standardId" : {
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          },
+          "startDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "submissionEndDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "submissionFileTypes" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "submissionMaxSize" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "submissionPptMaxSize" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "submissionPptMode" : {
+            "pattern" : "REQUIRED|OPTIONAL|DISABLED",
+            "type" : "string"
+          },
+          "submissionPptTypes" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "submissionRequired" : {
+            "type" : "boolean"
+          },
+          "submissionStartDate" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "required" : [ "endDate", "name", "standardId", "startDate" ],
+        "type" : "object"
+      },
       "SseEmitter" : {
         "properties" : {
           "timeout" : {
@@ -4852,6 +5077,26 @@
             "type" : "string"
           }
         },
+        "type" : "object"
+      },
+      "Team" : {
+        "properties" : {
+          "memberIds" : {
+            "items" : {
+              "pattern" : "[1-9][0-9]{0,18}",
+              "type" : "string"
+            },
+            "maxItems" : 1000,
+            "minItems" : 0,
+            "type" : "array"
+          },
+          "name" : {
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "memberIds", "name" ],
         "type" : "object"
       },
       "UserBatchDeleteDTO" : {
@@ -6390,6 +6635,112 @@
         "tags" : [ "auth" ]
       }
     },
+    "/classrooms" : {
+      "get" : {
+        "operationId" : "listClassrooms",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOListClassroomVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "classrooms" ]
+      },
+      "post" : {
+        "operationId" : "createClassroom",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ClassroomRosterRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOClassroomVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "classrooms" ]
+      }
+    },
+    "/classrooms/{classroomId}" : {
+      "get" : {
+        "operationId" : "getClassroom",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "classroomId",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOClassroomVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "classrooms" ]
+      },
+      "put" : {
+        "operationId" : "updateClassroom",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "classroomId",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ClassroomRosterRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOClassroomVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "classrooms" ]
+      }
+    },
     "/groups" : {
       "get" : {
         "operationId" : "getAllGroups",
@@ -6631,6 +6982,34 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ResponseVOProjectPageVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "projects" ]
+      }
+    },
+    "/projects/classroom" : {
+      "post" : {
+        "operationId" : "createClassroomProject",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ClassroomProjectRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOProjectCreateVO"
                 }
               }
             },
@@ -8545,6 +8924,9 @@
   }, {
     "description" : "登录、登出、令牌刷新、当前用户资料与动态路由",
     "name" : "auth"
+  }, {
+    "description" : "教师班级与学生名单",
+    "name" : "classrooms"
   }, {
     "description" : "小组管理（admin/super_admin）",
     "name" : "groups"

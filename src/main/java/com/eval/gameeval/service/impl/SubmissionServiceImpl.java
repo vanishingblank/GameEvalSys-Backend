@@ -1,6 +1,7 @@
 package com.eval.gameeval.service.impl;
 
 import com.eval.gameeval.exception.BusinessException;
+import com.eval.gameeval.mapper.ClassroomPublicationMapper;
 import com.eval.gameeval.mapper.ProjectMapper;
 import com.eval.gameeval.mapper.SubmissionRecordMapper;
 import com.eval.gameeval.mapper.UserMapper;
@@ -58,6 +59,9 @@ public class SubmissionServiceImpl implements ISubmissionService {
 
     @Resource
     private ProjectMapper projectMapper;
+
+    @Resource
+    private ClassroomPublicationMapper classroomPublications;
 
     @Resource
     private SubmissionRecordMapper submissionRecordMapper;
@@ -121,7 +125,7 @@ public class SubmissionServiceImpl implements ISubmissionService {
                 return ResponseVO.unauthorized("Token无效");
             }
 
-            List<Project> projects = projectMapper.selectSubmissionEnabledProjects();
+            List<Project> projects = projectMapper.selectSubmissionEnabledProjects(currentUserId);
             List<SubmissionProjectVO> result = new ArrayList<>();
             for (Project project : projects) {
                 if (project == null) {
@@ -147,6 +151,9 @@ public class SubmissionServiceImpl implements ISubmissionService {
                 return ResponseVO.badRequest("项目ID不能为空");
             }
 
+            if (!classroomPublications.canSubmit(projectId, currentUserId)) {
+                return ResponseVO.forbidden("无权在该课堂项目提交作业");
+            }
             SubmissionRecordVO record = submissionRecordMapper.selectDetailByUserAndProjectId(currentUserId, projectId);
             return ResponseVO.success("查询成功", record);
         } catch (Exception e) {
@@ -173,6 +180,9 @@ public class SubmissionServiceImpl implements ISubmissionService {
             }
             if (!Boolean.TRUE.equals(project.getAllowSubmission())) {
                 return ResponseVO.badRequest("当前项目未开启作业提交");
+            }
+            if (!classroomPublications.canSubmit(project.getId(), currentUser.getId())) {
+                return ResponseVO.forbidden("无权在该课堂项目提交作业");
             }
 
             FileReceiptClaims projectFile;
@@ -366,6 +376,9 @@ public class SubmissionServiceImpl implements ISubmissionService {
             }
             if (!Boolean.TRUE.equals(project.getAllowSubmission())) {
                 return ResponseVO.badRequest("当前项目未开启作业提交");
+            }
+            if (!classroomPublications.canSubmit(project.getId(), currentUser.getId())) {
+                return ResponseVO.forbidden("无权在该课堂项目提交作业");
             }
 
             String normalizedFileType = request.getFileType() == null ? "" : request.getFileType().trim().toLowerCase();

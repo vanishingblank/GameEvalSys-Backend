@@ -99,7 +99,9 @@ public class SecurityConfig {
                         // /{id}/records 保持已认证访问（归属校验在 service 层完成）
                         .requestMatchers(HttpMethod.GET, "/projects", "/projects/overview")
                         .hasAnyAuthority("ROLE_admin", "ROLE_super_admin")
-                        .requestMatchers(HttpMethod.POST, "/projects")
+                        .requestMatchers("/classrooms", "/classrooms/**")
+                        .hasAnyAuthority("ROLE_admin", "ROLE_super_admin")
+                        .requestMatchers(HttpMethod.POST, "/projects", "/projects/classroom")
                         .hasAnyAuthority("ROLE_admin", "ROLE_super_admin")
                         .requestMatchers(HttpMethod.PUT, "/projects/**")
                         .hasAnyAuthority("ROLE_admin", "ROLE_super_admin")

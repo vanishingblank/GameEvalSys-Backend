@@ -1,6 +1,9 @@
 package com.eval.gameeval.service.impl;
 
+import com.eval.gameeval.exception.BusinessException;
 import com.eval.gameeval.mapper.*;
+import com.eval.gameeval.models.DTO.Project.ClassroomProjectRequest;
+import com.eval.gameeval.models.DTO.Project.PeerRosterRequest.PeerRosterAssignment;
 import com.eval.gameeval.models.DTO.Project.ProjectCreateDTO;
 import com.eval.gameeval.models.DTO.Project.ProjectQueryDTO;
 import com.eval.gameeval.models.DTO.Project.ProjectUpdateDTO;
@@ -10,12 +13,15 @@ import com.eval.gameeval.models.VO.ProjectPageVO;
 import com.eval.gameeval.models.VO.ProjectVO;
 import com.eval.gameeval.models.VO.ResponseVO;
 import com.eval.gameeval.models.entity.*;
+import com.eval.gameeval.service.ClassroomService;
 import com.eval.gameeval.service.IProjectService;
 import com.eval.gameeval.service.ScoringClock;
 import com.eval.gameeval.util.OverviewCacheUtil;
 import com.eval.gameeval.util.ProjectCacheUtil;
 import com.eval.gameeval.util.RedisKeyUtil;
 import com.eval.gameeval.util.ScoringOverviewCacheUtil;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
@@ -33,6 +39,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -55,6 +62,15 @@ public class ProjectServiceImpl implements IProjectService {
 
     @Resource
     private ProjectMapper projectMapper;
+
+    @Resource
+    private ClassroomService classroomService;
+
+    @Resource
+    private ClassroomPublicationMapper classroomPublicationMapper;
+
+    @Resource
+    private ObjectMapper objectMapper;
 
     @Resource
     private ProjectGroupMapper groupMapper;
@@ -109,34 +125,7 @@ public class ProjectServiceImpl implements IProjectService {
                 return ResponseVO.forbidden("权限不足");
             }
 
-            // 2. 验证打分标准是否存在
-            ScoringStandard standard = standardMapper.selectById(request.getStandardId());
-            if (standard == null) {
-                return ResponseVO.badRequest("打分标准不存在");
-            }
-
-            // 3. 验证日期
-            if (request.getStartDate().isAfter(request.getEndDate())) {
-                return ResponseVO.badRequest("起始日期不能晚于结束日期");
-            }
-
-            String maliciousRuleType = normalizeMaliciousRuleType(request.getMaliciousRuleType());
-            if (maliciousRuleType == null) {
-                return ResponseVO.badRequest("恶意判定规则类型不正确，仅支持 AUTO 或 THRESHOLD");
-            }
-            BigDecimal maliciousScoreLower = request.getMaliciousScoreLower();
-            BigDecimal maliciousScoreUpper = request.getMaliciousScoreUpper();
-            if (MALICIOUS_RULE_THRESHOLD.equals(maliciousRuleType)) {
-                if (maliciousScoreLower == null || maliciousScoreUpper == null) {
-                    return ResponseVO.badRequest("阈值模式下必须同时设置最低分和最高分");
-                }
-                if (maliciousScoreLower.compareTo(maliciousScoreUpper) > 0) {
-                    return ResponseVO.badRequest("最低分阈值不能大于最高分阈值");
-                }
-            } else {
-                maliciousScoreLower = null;
-                maliciousScoreUpper = null;
-            }
+            Project project = buildProject(currentUserId, request);
 
             // 4. 解析小组来源（仅支持 groupIds）
             List<Long> resolvedGroupInfoIds = new ArrayList<>();
@@ -146,7 +135,7 @@ public class ProjectServiceImpl implements IProjectService {
                 if (groupInfoId == null || groupInfoId <= 0) {
                     return ResponseVO.badRequest("小组ID必须大于0");
                 }
-                if (!groupInfoMap.containsKey(groupInfoId)) {
+                if (!groupInfoMap.containsKey(groupInfoId) || classroomPublicationMapper.isClassroomTeam(groupInfoId)) {
                     return ResponseVO.badRequest("小组ID " + groupInfoId + " 不存在");
                 }
                 resolvedGroupInfoIds.add(groupInfoId);
@@ -179,84 +168,8 @@ public class ProjectServiceImpl implements IProjectService {
                 validatedScorerIds.add(scorerId);
             }
 
-            // 6. 创建项目
-            Project project = new Project();
-            project.setName(request.getName());
-            project.setDescription(request.getDescription() != null ? request.getDescription() : "");
-
-            LocalDateTime startDateTime = request.getStartDate();
-            LocalDateTime endDateTime = request.getEndDate();
-            log.info("项目开始时间"+startDateTime+"end"+endDateTime);
-            project.setStartDate(startDateTime);
-            project.setEndDate(endDateTime);
-
-// 根据当前时间与项目时间范围的关系设置状态
-            LocalDateTime now = scoringClock.now().toLocalDateTime();
-            String status;
-            if (now.isBefore(startDateTime)) {
-                status = "not_started";      // 未开始
-            } else if (ScoringClock.pastDeadline(now, endDateTime)) {
-                status = "ended";            // 已结束
-            } else {
-                status = "ongoing";      // 进行中
-            }
-            project.setStatus(status);
-            log.info("项目状态 "+status);
-            project.setIsEnabled(request.getIsEnabled() != null ? request.getIsEnabled() : true);
-            project.setStandardId(request.getStandardId());
-            project.setMaliciousRuleType(maliciousRuleType);
-            project.setMaliciousScoreLower(maliciousScoreLower);
-            project.setMaliciousScoreUpper(maliciousScoreUpper);
-            project.setCreatorId(currentUserId);
-            project.setCreateTime(LocalDateTime.now());
-            project.setUpdateTime(LocalDateTime.now());
-
-            String submissionConfigError = applySubmissionConfig(project, request);
-            if (submissionConfigError != null) {
-                return ResponseVO.badRequest(submissionConfigError);
-            }
-
-            projectMapper.insert(project);
-
-            // 7. 创建小组关联
-            List<ProjectGroup> groups = new ArrayList<>();
-            for (Long groupInfoId : resolvedGroupInfoIds) {
-                ProjectGroup group = new ProjectGroup();
-                group.setProjectId(project.getId());
-                group.setGroupInfoId(groupInfoId);
-                group.setCreateTime(LocalDateTime.now());
-                group.setUpdateTime(LocalDateTime.now());
-                groups.add(group);
-            }
-            if (!groups.isEmpty()) {
-                groupMapper.insertBatch(groups);
-            }
-
-            // 8. 创建打分用户关联
-            List<ProjectScorer> scorers = new ArrayList<>();
-            for (Long scorerId : validatedScorerIds) {
-                ProjectScorer scorerRel = new ProjectScorer();
-                scorerRel.setProjectId(project.getId());
-                scorerRel.setUserId(scorerId);
-                scorerRel.setCreateTime(LocalDateTime.now());
-                scorers.add(scorerRel);
-            }
-            if (!scorers.isEmpty()) {
-                scorerMapper.insertBatch(scorers);
-            }
-
-
-            // 9. 清除缓存
-            projectCacheUtil.clearAllProjectListCache(); // 清除全局项目列表缓存
-            projectCacheUtil.clearPlatformStatisticsCache(); // 清除平台统计缓存
-            projectCacheUtil.clearProjectStatisticsCache(project.getId());
-            overviewCacheUtil.clearProjectOverviewCache();
-            overviewCacheUtil.clearStandardOverviewCache();
-            overviewCacheUtil.clearGroupOverviewCache();
-            
-            // 清除所有打分用户的授权项目缓存，确保他们能立即看到新项目
-            clearUserProjectCaches(validatedScorerIds, project.getId(), "createProject");
-            log.info("创建项目成功并触发缓存清除: projectId={}", project.getId());
+            saveProject(project, resolvedGroupInfoIds, validatedScorerIds);
+            invalidateProjectCreation(project.getId(), validatedScorerIds);
 
             // 10. 构建响应
             ProjectCreateVO responseVO = new ProjectCreateVO();
@@ -271,11 +184,251 @@ public class ProjectServiceImpl implements IProjectService {
             return ResponseVO.success("创建成功", responseVO);
 
         } catch (Exception e) {
+            if (e instanceof BusinessException businessError) {
+                return ResponseVO.badRequest(businessError.getMessage());
+            }
             log.error("创建项目异常", e);
             TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             return ResponseVO.error("创建失败: " + e.getMessage());
         }
 
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ResponseVO<ProjectCreateVO> createClassroomProject(Long currentUserId, ClassroomProjectRequest request) {
+        User teacher = currentUserId == null ? null : userMapper.selectById(currentUserId);
+        if (teacher == null || !Boolean.TRUE.equals(teacher.getIsEnabled())
+                || !("admin".equals(teacher.getRole()) || "super_admin".equals(teacher.getRole()))) {
+            throw BusinessException.forbidden("仅管理员可以发布课堂项目");
+        }
+
+        String publicationKey = request.publicationKey();
+        classroomPublicationMapper.reservePublication(currentUserId, publicationKey);
+        // 锁定读取得竞争请求实际提交的结果，即使当前事务已建立了较早的读快照。
+        String previousResponse = classroomPublicationMapper.selectPublicationResponseForUpdate(currentUserId, publicationKey);
+        if (previousResponse != null) {
+            return ResponseVO.success("此发布编号已使用，返回首次发布结果", readClassroomPublicationResponse(previousResponse));
+        }
+
+        Project project = buildProject(currentUserId, request.project().toProjectSettings());
+        boolean peer = request.scoringMode().includesPeerScoring();
+        if (request.scoringMode() == ClassroomProjectRequest.Mode.BOTH
+                && !Boolean.TRUE.equals(project.getAllowSubmission())) {
+            throw BusinessException.badRequest("互评与教师作业终评并用时需开启作业提交");
+        }
+        if (peer && request.teams().size() < 2) {
+            throw BusinessException.badRequest("互评至少需要两个作品组");
+        }
+
+        Set<Long> students = classroomService.resolvePublicationStudentIds(currentUserId,
+                request.classroomIds().stream().map(Long::valueOf).toList());
+        if (students.isEmpty() || students.size() > 1000) {
+            throw BusinessException.badRequest("请选择包含 1 至 1000 名有效学生的班级");
+        }
+
+        Set<Long> assigned = new HashSet<>();
+        Set<String> names = new HashSet<>();
+        for (var team : request.teams()) {
+            if (!names.add(team.name().strip())) {
+                throw BusinessException.badRequest("作品组名称重复");
+            }
+            for (String memberId : team.memberIds()) {
+                Long id = Long.valueOf(memberId);
+                if (!students.contains(id) || !assigned.add(id)) {
+                    throw BusinessException.badRequest("分组中有重复或不属于所选班级的学生");
+                }
+            }
+        }
+        if (!assigned.equals(students)) {
+            throw BusinessException.badRequest("请将每名所选班级学生分配到一个作品组");
+        }
+
+        Set<Long> guests = new LinkedHashSet<>();
+        if (request.guestUsernames() != null) {
+            for (String username : request.guestUsernames()) {
+                User guest = userMapper.selectByUsername(username);
+                if (guest == null || !username.equals(guest.getUsername()) || !Boolean.TRUE.equals(guest.getIsEnabled())
+                        || currentUserId.equals(guest.getId()) || students.contains(guest.getId()) || !guests.add(guest.getId())) {
+                    throw BusinessException.badRequest("嘉宾账号无效、不可用、已在课堂名单中或重复");
+                }
+            }
+        }
+
+        List<Long> groupIds = new ArrayList<>();
+        List<PeerRosterAssignment> peerMembers = new ArrayList<>();
+        for (var team : request.teams()) {
+            LocalDateTime now = scoringClock.now().toLocalDateTime();
+            ProjectGroupInfo group = new ProjectGroupInfo().setName(team.name().strip()).setDescription("")
+                    .setIsEnabled(1).setCreateTime(now).setUpdateTime(now);
+            groupInfoMapper.insert(group);
+            groupIds.add(group.getId());
+            if (peer) {
+                for (String member : team.memberIds()) {
+                    peerMembers.add(new PeerRosterAssignment(member, group.getId().toString(), false));
+                }
+            }
+        }
+
+        List<Long> scorers = new ArrayList<>();
+        if (peer) {
+            peerMembers.forEach(member -> scorers.add(Long.valueOf(member.userId())));
+            guests.forEach(id -> peerMembers.add(new PeerRosterAssignment(id.toString(), null, true)));
+        } else {
+            scorers.add(currentUserId);
+        }
+        scorers.addAll(guests);
+        saveProject(project, groupIds, scorers);
+        classroomPublicationMapper.insertPublication(project.getId(), request.scoringMode().name());
+        for (int i = 0; i < request.teams().size(); i++) {
+            classroomPublicationMapper.insertStudents(project.getId(), groupIds.get(i),
+                    request.teams().get(i).memberIds().stream().map(Long::valueOf).toList());
+        }
+
+        if (peer) {
+            peerScoringMapper.advanceRevision(project.getId());
+            peerScoringMapper.insertMembers(project.getId(), peerMembers);
+        }
+
+        ProjectCreateVO result = new ProjectCreateVO();
+        BeanUtils.copyProperties(project, result);
+        result.setGroupIds(groupIds).setScorerIds(scorers);
+        classroomPublicationMapper.completePublication(currentUserId, publicationKey, project.getId(),
+                writeClassroomPublicationResponse(result));
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                invalidateProjectCreation(project.getId(), scorers);
+            }
+        });
+        return ResponseVO.success("课堂项目已发布", result);
+    }
+
+    private ProjectCreateVO readClassroomPublicationResponse(String response) {
+        try {
+            return objectMapper.readValue(response, ProjectCreateVO.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("无法读取课堂项目的首次发布结果", e);
+        }
+    }
+
+    private String writeClassroomPublicationResponse(ProjectCreateVO result) {
+        try {
+            return objectMapper.writeValueAsString(result);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("无法保存课堂项目的首次发布结果", e);
+        }
+    }
+
+    private Project buildProject(Long currentUserId, ProjectCreateDTO request) {
+        // 2. 验证打分标准是否存在
+        ScoringStandard standard = standardMapper.selectById(request.getStandardId());
+        if (standard == null) {
+            throw BusinessException.badRequest("打分标准不存在");
+        }
+
+        // 3. 验证日期
+        if (request.getStartDate().isAfter(request.getEndDate())) {
+            throw BusinessException.badRequest("起始日期不能晚于结束日期");
+        }
+
+        String maliciousRuleType = normalizeMaliciousRuleType(request.getMaliciousRuleType());
+        if (maliciousRuleType == null) {
+            throw BusinessException.badRequest("恶意判定规则类型不正确，仅支持 AUTO 或 THRESHOLD");
+        }
+        BigDecimal maliciousScoreLower = request.getMaliciousScoreLower();
+        BigDecimal maliciousScoreUpper = request.getMaliciousScoreUpper();
+        if (MALICIOUS_RULE_THRESHOLD.equals(maliciousRuleType)) {
+            if (maliciousScoreLower == null || maliciousScoreUpper == null) {
+                throw BusinessException.badRequest("阈值模式下必须同时设置最低分和最高分");
+            }
+            if (maliciousScoreLower.compareTo(maliciousScoreUpper) > 0) {
+                throw BusinessException.badRequest("最低分阈值不能大于最高分阈值");
+            }
+        } else {
+            maliciousScoreLower = null;
+            maliciousScoreUpper = null;
+        }
+
+        // 6. 创建项目
+        Project project = new Project();
+        project.setName(request.getName());
+        project.setDescription(request.getDescription() != null ? request.getDescription() : "");
+
+        LocalDateTime startDateTime = request.getStartDate();
+        LocalDateTime endDateTime = request.getEndDate();
+        project.setStartDate(startDateTime);
+        project.setEndDate(endDateTime);
+
+        LocalDateTime now = scoringClock.now().toLocalDateTime();
+        String status;
+        if (now.isBefore(startDateTime)) {
+            status = "not_started";      // 未开始
+        } else if (ScoringClock.pastDeadline(now, endDateTime)) {
+            status = "ended";            // 已结束
+        } else {
+            status = "ongoing";      // 进行中
+        }
+        project.setStatus(status);
+        project.setIsEnabled(request.getIsEnabled() != null ? request.getIsEnabled() : true);
+        project.setStandardId(request.getStandardId());
+        project.setMaliciousRuleType(maliciousRuleType);
+        project.setMaliciousScoreLower(maliciousScoreLower);
+        project.setMaliciousScoreUpper(maliciousScoreUpper);
+        project.setCreatorId(currentUserId);
+        project.setCreateTime(now);
+        project.setUpdateTime(now);
+
+        String submissionConfigError = applySubmissionConfig(project, request);
+        if (submissionConfigError != null) {
+            throw BusinessException.badRequest(submissionConfigError);
+        }
+        return project;
+    }
+
+    private void saveProject(Project project, List<Long> resolvedGroupInfoIds, List<Long> validatedScorerIds) {
+        projectMapper.insert(project);
+        LocalDateTime now = scoringClock.now().toLocalDateTime();
+        // 7. 创建小组关联
+        List<ProjectGroup> groups = new ArrayList<>();
+        for (Long groupInfoId : resolvedGroupInfoIds) {
+            ProjectGroup group = new ProjectGroup();
+            group.setProjectId(project.getId());
+            group.setGroupInfoId(groupInfoId);
+            group.setCreateTime(now);
+            group.setUpdateTime(now);
+            groups.add(group);
+        }
+        if (!groups.isEmpty()) {
+            groupMapper.insertBatch(groups);
+        }
+
+        // 8. 创建打分用户关联
+        List<ProjectScorer> scorers = new ArrayList<>();
+        for (Long scorerId : validatedScorerIds) {
+            ProjectScorer scorerRel = new ProjectScorer();
+            scorerRel.setProjectId(project.getId());
+            scorerRel.setUserId(scorerId);
+            scorerRel.setCreateTime(now);
+            scorers.add(scorerRel);
+        }
+        if (!scorers.isEmpty()) {
+            scorerMapper.insertBatch(scorers);
+        }
+    }
+
+    private void invalidateProjectCreation(Long projectId, List<Long> validatedScorerIds) {
+        // 9. 清除缓存
+        projectCacheUtil.clearAllProjectListCache(); // 清除全局项目列表缓存
+        projectCacheUtil.clearPlatformStatisticsCache(); // 清除平台统计缓存
+        projectCacheUtil.clearProjectStatisticsCache(projectId);
+        overviewCacheUtil.clearProjectOverviewCache();
+        overviewCacheUtil.clearStandardOverviewCache();
+        overviewCacheUtil.clearGroupOverviewCache();
+
+        // 清除所有打分用户的授权项目缓存，确保他们能立即看到新项目
+        clearUserProjectCaches(validatedScorerIds, projectId, "createProject");
+        log.info("创建项目成功并触发缓存清除: projectId={}", projectId);
     }
 
     @Override
@@ -316,6 +469,20 @@ public class ProjectServiceImpl implements IProjectService {
                 Set<Long> current = new HashSet<>(groupMapper.lockGroupIdsForUpdate(projectId));
                 addedGroups = requested.stream().filter(id -> !current.contains(id)).toList();
                 removedGroups = current.stream().filter(id -> !requestedIds.contains(id)).toList();
+            }
+            var classroom = classroomPublicationMapper.selectAccess(projectId);
+            if (classroom != null && !classroom.canManage(currentUserId, currentUser.getRole())) {
+                return ResponseVO.forbidden("无权管理该课堂项目");
+            }
+            if (classroom != null && (!addedGroups.isEmpty() || !removedGroups.isEmpty()
+                    || differentMembers(request.getScorerIds(), oldScorerIds))) {
+                return ResponseVO.badRequest("课堂项目发布后保留作品组和评分名单");
+            }
+            if (classroom != null && "BOTH".equals(classroom.scoringMode()) && Boolean.FALSE.equals(request.getAllowSubmission())) {
+                return ResponseVO.badRequest("互评与教师作业终评并用时需开启作业提交");
+            }
+            if (addedGroups.stream().anyMatch(classroomPublicationMapper::isClassroomTeam)) {
+                return ResponseVO.badRequest("课堂作品组只能用于原项目");
             }
             if (peer && (!addedGroups.isEmpty() || !removedGroups.isEmpty()
                     || differentMembers(request.getScorerIds(), oldScorerIds))) {
@@ -516,6 +683,11 @@ public class ProjectServiceImpl implements IProjectService {
             if (currentUserId == null) {
                 return ResponseVO.unauthorized("Token无效");
             }
+            User manager = userMapper.selectById(currentUserId);
+            if (manager == null || !("admin".equals(manager.getRole()) || "super_admin".equals(manager.getRole()))) {
+                return ResponseVO.forbidden("权限不足");
+            }
+            Long classroomOwner = "super_admin".equals(manager.getRole()) ? null : currentUserId;
 
             // 1.1 兜底纠偏项目状态并触发缓存失效闭环
             reconcileProjectStatuses("getProjectList");
@@ -532,7 +704,7 @@ public class ProjectServiceImpl implements IProjectService {
                     query.getKeyWords(),
                     page,
                     size
-            );
+            ) + (classroomOwner == null ? "" : ":teacher:" + classroomOwner);
 
             // 4. 尝试从缓存获取
             Object cache = projectCacheUtil.getProjectListCache(cacheKey);
@@ -549,8 +721,8 @@ public class ProjectServiceImpl implements IProjectService {
             }
             // 5. 查询项目列表
             log.info("【缓存未命中】查询数据库: key={}", cacheKey);
-            List<Project> projects = projectMapper.selectPage(offset, size, query.getStatus(), query.getIsEnabled(), query.getKeyWords());
-            Long total = projectMapper.countTotal(query.getStatus(), query.getIsEnabled(), query.getKeyWords());
+            List<Project> projects = projectMapper.selectPage(offset, size, query.getStatus(), query.getIsEnabled(), query.getKeyWords(), classroomOwner);
+            Long total = projectMapper.countTotal(query.getStatus(), query.getIsEnabled(), query.getKeyWords(), classroomOwner);
 
             // 6. 转换为VO
             List<ProjectVO> projectVOs = new ArrayList<>();
@@ -596,17 +768,20 @@ public class ProjectServiceImpl implements IProjectService {
                 return ResponseVO.unauthorized("Token无效");
             }
 
-            // 1.0 归属校验：管理员可查看任意项目；其他角色只能查看已分配（project_scorer）的项目
+            // 1.0 课堂管理视图按项目归属授权，个人视图按评分分配授权。
             User currentUser = userMapper.selectById(currentUserId);
             if (currentUser == null) {
                 return ResponseVO.unauthorized("Token无效");
             }
-            boolean isAdmin = "super_admin".equals(currentUser.getRole()) || "admin".equals(currentUser.getRole());
-            ScoringScope scope = projectMapper.selectScoringScope(projectId, currentUserId);
-            if (!isAdmin && (scope == null || !scope.eligible())) {
+            String role = currentUser.getRole();
+            var classroom = classroomPublicationMapper.selectAccess(projectId);
+            boolean canManage = classroom == null ? "super_admin".equals(role) || "admin".equals(role)
+                    : classroom.canManage(currentUserId, role);
+            ScoringScope scope = canManage ? null : projectMapper.selectScoringScope(projectId, currentUserId);
+            if (!canManage && (scope == null || !scope.eligible())) {
                 return ResponseVO.forbidden("权限不足");
             }
-            boolean peerView = !isAdmin && scope.peer();
+            boolean personalView = !canManage && (classroom != null || scope.peer());
 
             // 1.1 兜底纠偏项目状态并触发缓存失效闭环
             reconcileProjectStatuses("getProjectDetail");
@@ -618,14 +793,14 @@ public class ProjectServiceImpl implements IProjectService {
             }
 
             // 3. 尝试从缓存获取详情
-            Object cache = peerView ? null : projectCacheUtil.getProjectDetailCache(projectId);
+            Object cache = personalView ? null : projectCacheUtil.getProjectDetailCache(projectId);
             if (cache != null) {
                 ProjectVO cachedVO = (ProjectVO) cache;
                 if (!isStatusFresh(cachedVO.getStatus(), cachedVO.getStartDate(), cachedVO.getEndDate())) {
                     invalidateStatusChangeCaches(Collections.singletonList(projectId), "getProjectDetail:cacheHitStale");
                 } else {
-                log.info("【缓存命中】获取项目详情: projectId={}", projectId);
-                return ResponseVO.success("查询成功", cachedVO);
+                    log.info("【缓存命中】获取项目详情: projectId={}", projectId);
+                    return ResponseVO.success("查询成功", cachedVO);
                 }
             }
 
@@ -644,7 +819,7 @@ public class ProjectServiceImpl implements IProjectService {
 
             List<Long> groupIds = groupMapper.selectByProjectId(projectId).stream()
                     .map(ProjectGroup::getGroupInfoId).collect(Collectors.toList());
-            if (peerView) {
+            if (personalView) {
                 responseVO.setGroupIds(groupIds.stream().filter(scope::allows).toList());
                 responseVO.setScorerIds(Collections.emptyList());
             } else {
@@ -693,7 +868,7 @@ public class ProjectServiceImpl implements IProjectService {
 
             // 先读当前授权，旧缓存既不能恢复已撤销的项目，也不能覆盖新名单。
             List<ScoringScope> assigned = projectMapper.selectAssignedScopes(currentUserId);
-            boolean cacheable = assigned.stream().noneMatch(ScoringScope::peer);
+            boolean cacheable = assigned.stream().noneMatch(scope -> scope.peer() || scope.classroom());
             Map<Long, ScoringScope> scopes = assigned.stream().filter(ScoringScope::eligible)
                     .collect(Collectors.toMap(ScoringScope::projectId, scope -> scope));
             Object cache = cacheable ? projectCacheUtil.getAuthorizedProjectsCache(cacheKey) : null;
@@ -716,7 +891,7 @@ public class ProjectServiceImpl implements IProjectService {
             List<Long> projectIds = projects.stream().map(Project::getId).toList();
             Map<Long, List<Long>> groupIdsByProjectId = loadGroupIdsByProjectIds(projectIds);
             Map<Long, List<Long>> scorerIdsByProjectId = loadScorerIdsByProjectIds(
-                    projectIds.stream().filter(id -> !scopes.get(id).peer()).toList());
+                    projectIds.stream().filter(id -> !scopes.get(id).peer() && !scopes.get(id).classroom()).toList());
             for (Project project : projects) {
                 ProjectVO vo = new ProjectVO();
                 BeanUtils.copyProperties(project, vo);
@@ -882,8 +1057,8 @@ public class ProjectServiceImpl implements IProjectService {
                 return;
             }
 
-            List<Project> projects = projectMapper.selectPage(offset, size, null, true, null);
-            Long total = projectMapper.countTotal(null, true, null);
+            List<Project> projects = projectMapper.selectPage(offset, size, null, true, null, null);
+            Long total = projectMapper.countTotal(null, true, null, null);
 
             List<ProjectVO> projectVOs = new ArrayList<>();
             List<Long> projectIds = projects.stream().map(Project::getId).collect(Collectors.toList());
