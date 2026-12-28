@@ -26,8 +26,10 @@ import java.util.zip.ZipFile;
 
 /** 仅在本次评分中索引已校验的 ZIP。条目名只用于本地筛选，不进入提示词。 */
 final class SubmissionArchive {
-    private static final int MAX_DIRECTORY_ENTRIES = 10_000;
+    // 普通 ZIP 的目录计数保留 0xffff 给 ZIP64。索引资源与实际评分材料分别限额。
+    private static final int MAX_DIRECTORY_ENTRIES = 65_534;
     private static final int MAX_DIRECTORY_BYTES = 8 * 1024 * 1024;
+    private static final int MAX_CANDIDATE_FILES = 10_000;
     private static final int MAX_FILES = 250;
     private static final int MAX_DOCUMENTS = 12;
     private static final int MAX_ENTRY_BYTES = 5 * 1024 * 1024;
@@ -38,6 +40,8 @@ final class SubmissionArchive {
             "cc", "cpp", "h", "hpp", "cs", "go", "rs", "sql", "html", "htm", "sh", "bat", "cmd");
     private static final Set<String> IGNORED = Set.of("node_modules", "vendor", "target", "build", "dist",
             "coverage", "out", "__macosx", "__pycache__", "venv", "bin", "obj", "generated", "deploy",
+            "generated-sources", "generated-test-sources", "cmakefiles", "site-packages", "dist-packages",
+            "__pypackages__",
             "agents.md", "claude.md", "gemini.md", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
             "composer.lock", "openapi.json", "credentials.json", "appsettings.json");
     private static final Pattern CONFIG = Pattern.compile(
@@ -83,6 +87,12 @@ final class SubmissionArchive {
                 candidates.add(new Candidate(entry, files, name, ext, kind, priority(name, base, kind)));
             }
             candidates.removeIf(c -> duplicates.contains(c.path()));
+            // 仅计算准备读取的文件。空文件和超大文件仍保留在覆盖统计中。
+            long eligible = candidates.stream().mapToLong(c -> c.entry().getSize())
+                    .filter(size -> size > 0 && size <= MAX_ENTRY_BYTES).count();
+            if (eligible > MAX_CANDIDATE_FILES) {
+                throw new SubmissionSourceException("AI_SOURCE_LIMIT", "ZIP 可评分文件数量超限");
+            }
             candidates.sort(Comparator.comparingInt(Candidate::priority)
                     .thenComparingInt(c -> c.path().length()).thenComparing(Candidate::path));
             return select(zip, candidates, files, parser, rubric, limit, prefix);
@@ -90,8 +100,10 @@ final class SubmissionArchive {
     }
 
     private static boolean ignored(String[] parts) {
-        for (String part : parts) {
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i];
             if (part.isBlank() || part.startsWith(".") || IGNORED.contains(part)) return true;
+            if (i < parts.length - 1 && part.startsWith("cmake-build-")) return true;
         }
         String file = parts[parts.length - 1];
         return file.equals("template.md") || file.startsWith("~$") || file.endsWith(".min.js") || file.endsWith(".log")
