@@ -113,7 +113,7 @@ public class SecurityConfig {
                         // 作业评分工作台：教师/评分员读取 AI 参考分并确认最终分；项目归属在 service 层校验。
                         .requestMatchers(
                                 "/submissions/grading-list", "/submissions/grading-stats",
-                                "/submissions/*/ai-score", "/submissions/*/score",
+                                "/submissions/*/ai-score", "/submissions/*/ai-score/retry", "/submissions/*/score",
                                 "/submissions/*/score/**", "/submissions/*/return"
                         ).hasAnyAuthority("ROLE_admin", "ROLE_super_admin", "ROLE_scorer")
 

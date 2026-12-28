@@ -18,6 +18,8 @@ public interface ISubmissionGradingService {
 
     ResponseVO<SubmissionScoreVO> getAiScore(Long currentUserId, Long submissionId);
 
+    ResponseVO<SubmissionScoreVO> retryAiScore(Long currentUserId, Long submissionId, long failedRunId);
+
     ResponseVO<SubmissionScoreVO> saveScore(Long currentUserId, Long submissionId, SubmissionScoreRequest request);
 
     ResponseVO<SubmissionScoreVO> finalizeScore(Long currentUserId, Long submissionId, SubmissionScoreRequest request);

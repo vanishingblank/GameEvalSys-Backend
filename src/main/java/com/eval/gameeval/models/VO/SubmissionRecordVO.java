@@ -60,5 +60,6 @@ public class SubmissionRecordVO implements Serializable, SubmissionInput {
     private LocalDateTime updatedAt;
 
     public record AiSummary(String status, BigDecimal totalScore, BigDecimal maxScore, String comment,
-                            String errorCode, BigDecimal aiConfidence) implements Serializable {}
+                            String errorCode, BigDecimal aiConfidence, String runId, boolean retryable)
+            implements Serializable {}
 }

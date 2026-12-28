@@ -44,7 +44,7 @@ admin | super_admin:  /users/**, /reviewer-groups/**, /groups/**, /statistics/**
                       POST /projects/*/end, /projects/*/statistics/**, /projects/*/export/**
 authenticated:        GET /submissions/my/score（先于教师规则，仅本人）
 admin | super_admin | scorer:
-                      /submissions/grading-list、/submissions/grading-stats、/submissions/*/ai-score、
+                      /submissions/grading-list、/submissions/grading-stats、/submissions/*/ai-score、/submissions/*/ai-score/retry、
                       /submissions/*/score、/submissions/*/score/**、/submissions/*/return
                       （服务层复验项目归属；GET /submissions/{id} 也在服务层校验）
 authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/sessions/me、/projects/authorized、
@@ -167,6 +167,7 @@ authenticated:        其余所有接口（含 /auth/me、/auth/routes、/auth/s
 | `GET /submissions/{submissionId}` | ✓ | ✓ | ◐ | ✗ SEC | 评分详情；`scorer` 仅限分配项目，越权返回业务 403/404 |
 | `GET /submissions/{submissionId}/files/{fileType}` | ✓ | ✓ | ◐ | ◐ | `project` 为项目文件，`ppt` 为答辩材料。管理员和评分员遵循评分详情权限，普通用户仅限本人。未认证返回 HTTP 401。越权、附件缺失或完整性校验失败统一返回 HTTP 404。 |
 | `GET /submissions/{submissionId}/ai-score` | ✓ | ✓ | ◐ | ✗ SEC | 只返回当前提交版本且 `READY` 的 AI 参考分；排队/生成中/失败返回对应状态，不触发模型 |
+| `POST /submissions/{submissionId}/ai-score/retry` | ✓ | ✓ | ◐ | ✗ SEC | 评分员仅限分配项目。锁定当前提交并复核失败任务编号、版本和重试资格，拒绝用量未知、已撤权或过期任务。重新入队不改变教师评分 |
 | `POST /submissions/{submissionId}/score` | ✓ | ✓ | ◐ | ✗ SEC | 保存教师评分草稿，不改变最终成绩；已评分提交拒绝草稿修改 |
 | `PUT /submissions/{submissionId}/score/finalize` | ✓ | ✓ | ◐ | ✗ SEC | 教师确认最终评分，写入 `submission_record` 后才对学生可见 |
 | `POST /submissions/{submissionId}/return` | ✓ | ✓ | ◐ | ✗ SEC | 打回并清除最终分和最终标记 |

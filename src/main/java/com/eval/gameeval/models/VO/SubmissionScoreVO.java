@@ -41,6 +41,10 @@ public class SubmissionScoreVO implements Serializable {
     private List<DimensionScoreVO> dimensionScores;
     private Boolean isFinal;
     private String errorCode;
+    /** 仅作业 AI 评分返回，重试时原样传回，避免操作已被替换的任务。 */
+    private String runId;
+    /** 同一提交记录可被覆盖，评分详情必须与教师正在审阅的提交次数一致。 */
+    private Integer submitCount;
     private Boolean retryable;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")

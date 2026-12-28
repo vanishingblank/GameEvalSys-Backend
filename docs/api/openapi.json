@@ -375,6 +375,12 @@
           "maxScore" : {
             "type" : "number"
           },
+          "retryable" : {
+            "type" : "boolean"
+          },
+          "runId" : {
+            "type" : "string"
+          },
           "status" : {
             "type" : "string"
           },
@@ -4304,6 +4310,16 @@
         },
         "type" : "object"
       },
+      "SubmissionAiRetryRequest" : {
+        "properties" : {
+          "runId" : {
+            "pattern" : "[1-9][0-9]{0,18}",
+            "type" : "string"
+          }
+        },
+        "required" : [ "runId" ],
+        "type" : "object"
+      },
       "SubmissionCreateDTO" : {
         "properties" : {
           "description" : {
@@ -4701,6 +4717,9 @@
           "reviewComment" : {
             "type" : "string"
           },
+          "runId" : {
+            "type" : "string"
+          },
           "scoredAt" : {
             "format" : "date-time",
             "type" : "string"
@@ -4718,6 +4737,10 @@
           "submissionId" : {
             "pattern" : "^[1-9][0-9]*$",
             "type" : "string"
+          },
+          "submitCount" : {
+            "format" : "int32",
+            "type" : "integer"
           },
           "totalScore" : {
             "type" : "number"
@@ -8085,6 +8108,43 @@
             "type" : "string"
           }
         } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResponseVOSubmissionScoreVO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "submission-grading" ]
+      }
+    },
+    "/submissions/{submissionId}/ai-score/retry" : {
+      "post" : {
+        "operationId" : "retryAiScore",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "submissionId",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[1-9][0-9]*$",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SubmissionAiRetryRequest"
+              }
+            }
+          },
+          "required" : true
+        },
         "responses" : {
           "200" : {
             "content" : {

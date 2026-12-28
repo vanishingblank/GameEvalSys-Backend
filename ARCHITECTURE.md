@@ -308,7 +308,7 @@ GET /auth/sessions/me → 当前用户的会话列表（含在线判定/最近�
 | 8 | `GET /scoring-standards/overview`、`POST /scoring-standards`、`PUT /scoring-standards/**` | `ROLE_admin`、`ROLE_super_admin` |
 | 9 | `GET /projects`、`GET /projects/overview`、`POST /projects`、`PUT /projects/**`、`POST /projects/*/end`、`/projects/*/peer-roster`、`/projects/*/statistics/**`、`/projects/*/export/**` | `ROLE_admin`、`ROLE_super_admin` |
 | 10 | `GET /submissions/my/score`（优先于下一条匹配） | 所有已认证角色 |
-| 11 | `/submissions/grading-list`、`/submissions/grading-stats`、`/submissions/*/ai-score`、`/submissions/*/score` 及子路径、`/submissions/*/return` | `ROLE_admin`、`ROLE_super_admin`、`ROLE_scorer`，服务层复验项目权限 |
+| 11 | `/submissions/grading-list`、`/submissions/grading-stats`、`/submissions/*/ai-score`、`/submissions/*/ai-score/retry`、`/submissions/*/score` 及子路径、`/submissions/*/return` | `ROLE_admin`、`ROLE_super_admin`、`ROLE_scorer`，服务层复验项目权限 |
 | 12 | 其余请求，包括作业详情、附件下载、个人作业、授权项目、个人评分、个人资料和菜单 | 需要认证，业务服务再校验角色与资源归属 |
 
 - **CORS 预检**：`SecurityConfig` 启用 `.cors(withDefaults())` 复用 `CorsConfig`；`OPTIONS` 预检在鉴权前处理（允许来源 200、不允许来源 403）；实际跨域请求按允许来源返回 CORS 头。`app.cors.allowed-origins=*` 会退化为 `allowedOriginPatterns("*")` + 凭据，生产禁止 `*`。
@@ -428,7 +428,7 @@ Access Token 为 JWT（HS256，`jwt.secret`/`jwt.issuer`，`access-seconds` 默�
 | 项目恶意标记重算 | `ProjectMaliciousRebuildTaskService.rebuildProjectMaliciousFlagsAsync`（`@Async`） | 评分提交/项目配置变更后 `afterCommit` | 最多 2 次尝试；每次尝试更新 Redis `project:malicious:rebuild:task:{projectId}` 为 `RUNNING`/`SUCCESS`/`FAILED`（TTL 600s）；成功后清项目统计缓存并触发统计汇总重建 | 失败只记录日志/任务状态；无持久化重试队列，进程重启丢失；兜底为再次提交/更新项目或调度/回填触发 |
 | 统计汇总重建 | `ProjectStatisticsSummaryRebuildService.rebuildProjectStatisticsSummaryAsync`（`@Async` + `@Transactional`） | 评分提交 `afterCommit`（缓存清理后）/恶意重试同步调用 | 先锁项目行（`SELECT ... FOR UPDATE`）串行化同项目重建，再删除并重写 4 张汇总表；失败抛异常并记录日志，无自动重试 | 汇总表只是可重建派生数据；历史数据可在后续写入或启动回填/人工重建恢复；同项目并发重建不再因 DELETE/INSERT 摘要表死锁（Issue #46） |
 | AI 标准草稿 | `AiRubricTasks` | 管理员申请异步生成或修订 | 仅发起人可查询，结果保存在当前进程 3 分钟 | 重启或过期后无法轮询，重新生成需用户确认 |
-| AI 作业评分 | `SubmissionGradeJobs` → `SubmissionGradeWorker` | 提交事务成功后按配置登记 | 持久化至 MariaDB，按提交摘要去重，工作线程持有租约 | 失败不改最终分，仍可人工评分 |
+| AI 作业评分 | `SubmissionGradeJobs` → `SubmissionGradeWorker` | 提交后自动登记，教师可手动重试符合条件的失败任务 | 自动登记按提交摘要去重。手动重试在同一事务锁定提交与失败任务，用原任务 ID 去重，保留运行记录及计量。工作线程持有租约 | 仅更新 AI 参考分，保留教师草稿与最终分 |
 | AI 统计报告 | `ReportWorker` → `ReportLeases` | 管理员受理生成或显式重试 | MariaDB 持久排队。工作线程通过租约领取任务，校验持有者和令牌后写回结果 | 到期任务可收尾。未确认计量的调用保留占用，禁止自动补发；已完成报告固定使用冻结快照 |
 | 统计汇总启动回填 | `ProjectStatisticsSummaryInitializer`（`ApplicationRunner`） | 启动时，四张汇总表全空才执行 | 逐项目调用同步 `rebuildProjectStatisticsSummary`；`app.statistics.summary.backfill.enabled` 默认 `true` | 已有任一汇总行则跳过（不覆盖）；如需全量重建应走明确运维/接口流程而非依赖启动回填 |
 

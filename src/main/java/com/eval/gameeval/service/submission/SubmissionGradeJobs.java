@@ -1,6 +1,7 @@
 package com.eval.gameeval.service.submission;
 
 import com.eval.gameeval.config.AiProperties;
+import com.eval.gameeval.exception.BusinessException;
 import com.eval.gameeval.mapper.ProjectMapper;
 import com.eval.gameeval.mapper.SubmissionRecordMapper;
 import com.eval.gameeval.models.VO.SubmissionRecordVO;
@@ -65,8 +66,7 @@ public class SubmissionGradeJobs {
         }
         String versionHash = SubmissionGradeHash.of(record);
         String requestKey = SubmissionGradeHash.sha256("submission:" + submissionId + ":" + versionHash);
-        String fingerprint = SubmissionGradeHash.sha256(PROMPT + "\n" + SCHEMA + "\n"
-                + submissionId + "\n" + versionHash);
+        String fingerprint = fingerprint(submissionId, versionHash);
 
         db.update("""
                 INSERT INTO ai_budget_bucket(period_type,period_start,requester_id,feature)
@@ -112,6 +112,32 @@ public class SubmissionGradeJobs {
         }
         upsertGrade(submissionId, runId, "QUEUED", versionHash, null, null, false, now());
         log.info("已登记 AI 作业评分: submissionId={}, runId={}", submissionId, runId);
+    }
+
+    private String fingerprint(long submissionId, String versionHash) {
+        return SubmissionGradeHash.sha256(PROMPT + "\n" + SCHEMA + "\n" + submissionId + "\n" + versionHash);
+    }
+
+    /** 与教师权限校验及提交行锁共用事务。只替换当前失败引用，保留历次运行、计量和教师成绩。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public SubmissionGradeRow retry(SubmissionRecord record, long failedRunId) {
+        long id = record.getId();
+        SubmissionGradeRow failed = findForUpdate(id).orElse(null);
+        String version = SubmissionGradeHash.of(record);
+        if (failed == null || failed.currentRunId() != failedRunId || !failed.canRetry()
+                || !version.equals(failed.inputHash())) {
+            throw new BusinessException(409, "作业或评分任务已变化，或当前任务不允许重试，请刷新", false);
+        }
+        Project project = projects.selectById(record.getProjectId());
+        if (!settings.submissionAvailable() || project == null || !Boolean.TRUE.equals(project.getEnableAiScoring())) {
+            throw new BusinessException(409, "当前项目的 AI 作业评分不可用", false);
+        }
+        String key = SubmissionGradeHash.sha256("submission-retry:" + id + ":" + failedRunId);
+        Long runId = acquireQueuedRun(record.getUserId(), key, fingerprint(id, version));
+        if (runId == null) throw BusinessException.conflict("AI 评分队列已满，请稍后重试");
+        LocalDateTime queuedAt = now();
+        upsertGrade(id, runId, "QUEUED", version, null, null, false, queuedAt);
+        return new SubmissionGradeRow(id, runId, "QUEUED", version, null, null, false, queuedAt);
     }
 
     private void cancelQueued(long runId) {
@@ -183,7 +209,7 @@ public class SubmissionGradeJobs {
         records.forEach(row -> page.put(row.getId(), row));
         String placeholders = String.join(",", Collections.nCopies(page.size(), "?"));
         db.query("""
-                SELECT submission_id, input_hash, status, error_code,
+                SELECT submission_id, current_run_id, input_hash, status, error_code, retryable,
                        JSON_VALUE(result_json,'$.totalScore') AS total_score,
                        JSON_VALUE(result_json,'$.maxScore') AS max_score,
                        JSON_VALUE(result_json,'$.comment') AS summary_comment,
@@ -199,7 +225,9 @@ public class SubmissionGradeJobs {
                     ready ? rs.getBigDecimal("max_score") : null,
                     ready ? rs.getString("summary_comment") : null,
                     rs.getString("error_code"),
-                    ready ? rs.getBigDecimal("confidence") : null));
+                    ready ? rs.getBigDecimal("confidence") : null,
+                    rs.getString("current_run_id"),
+                    SubmissionGradeRow.canRetry(status, rs.getString("error_code"), rs.getBoolean("retryable"))));
         }, page.keySet().toArray());
     }
 

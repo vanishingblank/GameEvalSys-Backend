@@ -1,5 +1,6 @@
 package com.eval.gameeval.models.DTO.Project;
 
+import com.eval.gameeval.models.DTO.StrictString;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
@@ -32,21 +33,7 @@ public record PeerRosterRequest(
             @Schema(defaultValue = "false")
             @JsonDeserialize(using = StrictBoolean.class) boolean reviewOnly) {}
 
-    // 禁止 Jackson 将 JSON 数值自动转为字符串，或将字符串、数字解释成“仅评审”。
-    public static final class StrictString extends StdScalarDeserializer<String> {
-        public StrictString() {
-            super(String.class);
-        }
-
-        @Override
-        public String deserialize(JsonParser parser, DeserializationContext context) throws IOException {
-            if (!parser.hasToken(JsonToken.VALUE_STRING)) {
-                return (String) context.handleUnexpectedToken(String.class, parser);
-            }
-            return parser.getText();
-        }
-    }
-
+    // 禁止将字符串、数字解释成“仅评审”。
     public static final class StrictBoolean extends StdScalarDeserializer<Boolean> {
         public StrictBoolean() {
             super(Boolean.class);
