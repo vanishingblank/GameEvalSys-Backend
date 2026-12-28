@@ -6,6 +6,7 @@ import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -128,10 +129,86 @@ class SubmissionArchiveTest {
     }
 
     @Test
-    void skipsLargeZipDirectoryBeforeOpeningEntries() throws Exception {
+    void dependenciesDoNotBlockProjectOnlyScoringOrRenumberEvidence() throws Exception {
+        try (var zip = archive()) {
+            for (int i = 0; i < 23_249; i++) entry(zip, "web/node_modules/lib" + i + "/index.js", "dependency");
+            for (int i = 0; i < 121; i++) entry(zip, "server/target/classes/" + i + ".json", "compiled");
+            entry(zip, "web/src/main.ts", "export const courseScheduler = true;");
+        }
+        var project = root.resolve("work.zip");
+        String before = hash(project);
+        var result = extractProjectOnly();
+        assertThat(result.text()).contains("courseScheduler", "【P23371-").doesNotContain("dependency", "compiled");
+        assertThat(result.coverage()).contains("共23371个文件", "筛除23370个", "提取1个", "读取限制0个");
+        assertThat(hash(project)).isEqualTo(before);
+    }
+
+    @Test
+    void ignoresNestedBuildCachesButKeepsBusinessCodeWithSimilarNames() throws Exception {
+        try (var zip = archive()) {
+            for (String directory : List.of("node_modules", "TARGET", "build", ".gradle", ".m2", "out",
+                    "generated-sources", "generated-test-sources", "site-packages", "__pypackages__",
+                    "dist-packages", "CMakeFiles", "cmake-build-debug", "__pycache__", "obj", "vendor")) {
+                entry(zip, "project\\server\\" + directory + "\\generated.js", "cacheMarker");
+            }
+            entry(zip, "server/src/cache/Cache.java", "class BusinessCache {}");
+            entry(zip, "web/src/builder/Target.ts", "export const buildTarget = true;");
+        }
+        var result = extractProjectOnly();
+        assertThat(result.text()).contains("BusinessCache", "buildTarget").doesNotContain("cacheMarker");
+        assertThat(result.coverage()).contains("提取2个", "筛除16个");
+    }
+
+    @Test
+    void countsOnlyEligibleFilesAtTheCandidateBoundary() throws Exception {
+        try (var zip = archive()) {
+            for (int i = 0; i < 10_000; i++) entry(zip, "d" + i + "/", "");
+            for (int i = 0; i < 9_999; i++) entry(zip, "src/T" + i + ".java", "class T {}");
+            entry(zip, "image.png", "image");
+            entry(zip, "empty.py", "");
+            entry(zip, "oversized.txt", new byte[5 * 1024 * 1024 + 1]);
+            entry(zip, "dup.txt", "ambiguous");
+            entry(zip, "./dup.txt", "ambiguous");
+            entry(zip, "report.txt", "acceptedReport");
+        }
+        var result = extractProjectOnly();
+        assertThat(result.text()).contains("acceptedReport").doesNotContain("ambiguous");
+        assertThat(result.coverage()).contains("提取250个", "读取限制9751个", "无可用文本1个");
+    }
+
+    @Test
+    void rejectsMoreThanTenThousandEligibleFilesBeforeReadingContent() throws Exception {
         try (var zip = archive()) {
             entry(zip, "report.txt", "untrusted");
-            for (int i = 0; i < 10_000; i++) entry(zip, "d" + i + "/", "");
+            for (int i = 0; i < 10_000; i++) entry(zip, "src/T" + i + ".java", "class T {}");
+        }
+        assertThatThrownBy(this::extractProjectOnly)
+                .isInstanceOf(SubmissionSourceException.class).extracting("code").isEqualTo("AI_SOURCE_LIMIT");
+    }
+
+    @Test
+    void stillRejectsZip64EvenWhenTheOnlyCandidateIsSmall() throws Exception {
+        try (var zip = archive()) {
+            entry(zip, "report.txt", "untrusted");
+            for (int i = 0; i < 65_534; i++) {
+                var directory = new ZipEntry("node_modules/" + i + "/");
+                directory.setMethod(ZipEntry.STORED);
+                directory.setSize(0);
+                directory.setCrc(0);
+                zip.putNextEntry(directory);
+                zip.closeEntry();
+            }
+        }
+        assertThatThrownBy(this::extractProjectOnly)
+                .isInstanceOf(SubmissionSourceException.class).extracting("code").isEqualTo("AI_SOURCE_LIMIT");
+    }
+
+    @Test
+    void skipsOversizedCentralDirectoryEvenWhenMostEntriesAreIgnored() throws Exception {
+        try (var zip = archive()) {
+            entry(zip, "report.txt", "untrusted");
+            String prefix = "node_modules/" + "x".repeat(950);
+            for (int i = 0; i < 8_500; i++) entry(zip, prefix + i + "/", "");
         }
         var result = extract();
         assertThat(result.text()).contains("答辩演示").doesNotContain("untrusted");
@@ -190,7 +267,16 @@ class SubmissionArchiveTest {
     }
 
     private ZipOutputStream archive() throws IOException {
-        return new ZipOutputStream(Files.newOutputStream(root.resolve("work.zip")));
+        return new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(root.resolve("work.zip"))));
+    }
+
+    private SubmissionContentExtractor.Extracted extractProjectOnly() throws Exception {
+        var settings = new AiProperties();
+        settings.setSubmissionUploadDir(root.toString());
+        var project = root.resolve("work.zip");
+        return new SubmissionContentExtractor(settings).extract(new SubmissionRecord()
+                .setFilePath("/uploads/work.zip").setFileOriginalName("work.zip")
+                .setFileSize(Files.size(project)).setFileHash(hash(project)));
     }
 
     private static void entry(ZipOutputStream zip, String name, String text) throws IOException {
