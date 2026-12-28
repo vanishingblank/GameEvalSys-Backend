@@ -1,174 +1,52 @@
-# 项目逻辑速读
+# GameEvalSys 业务流程与代码入口
 
-这份文档的目标不是把每个接口都展开，而是让第一次接触这个后端的人，能在几分钟内搞清楚它“做什么、怎么跑、数据怎么流、代码该从哪看起”。
+[本地启动](../README.md#快速开始) · [接口契约](api/README.md) · [权限矩阵](security/rbac-matrix.md) · [完整架构](../ARCHITECTURE.md)
 
-## 1. 这个项目解决什么问题
+先区分两种分数。**项目评分**记录某位评审员对一个小组的评价，**作业评分**记录教师对某次提交的评阅。两者都按项目标准展示指标，查询入口、保存时机和对学生可见的结果各自独立。
 
-GameEvalSys Backend 是一个评分平台后端，主要服务于“项目评分、评审分组、标准打分、统计汇总、导出分析”这一整套流程。
+## 一次请求经过哪些环节
 
-它的职责可以概括为四层：
+```mermaid
+flowchart LR
+    Web["浏览器"] --> Proxy["Vite 或 Nginx"]
+    Proxy -->|业务请求| API["Spring Boot"]
+    Proxy -->|上传文件| BFF["upload-bff"]
+    BFF -->|写入| Files["本地目录或私有桶"]
+    API -->|只读| Files
+    API -->|业务记录| DB[("MariaDB")]
+    API -->|会话和缓存| Cache[("Redis")]
+```
 
-1. 提供登录、登出、刷新令牌等认证能力。
-2. 维护项目、分组、评审组、评分标准和评分记录等业务数据。
-3. 基于 Redis 和定时任务维护缓存、会话和项目状态。
-4. 对外提供统计接口和导出接口，支撑前端展示与管理操作。
+1. [AuthController](../src/main/java/com/eval/gameeval/controller/AuthController.java) 处理登录、刷新与登出。[AuthSessionStore](../src/main/java/com/eval/gameeval/security/AuthSessionStore.java) 在 Redis 维护会话和撤销状态。清空 Redis 会导致用户重新登录。
+2. [TokenAuthenticationFilter](../src/main/java/com/eval/gameeval/interceptor/TokenAuthenticationFilter.java) 校验令牌、Redis 会话和数据库里的用户状态。角色以当前数据库记录为准。仅持有一个未过期的 JWT 仍可能收到 401。
+3. [SecurityConfig](../src/main/java/com/eval/gameeval/config/SecurityConfig.java) 按路径和方法限定角色。Service 继续核对项目分配、当前用户和资源归属。菜单可见性不能替代接口授权。
+4. [Controller](../src/main/java/com/eval/gameeval/controller) 接收参数，[Service](../src/main/java/com/eval/gameeval/service/impl) 执行业务规则，[Mapper](../src/main/java/com/eval/gameeval/mapper) 读写 MariaDB。常规 JSON 响应需同时判断 HTTP 状态和业务码。下载、导出和监控事件流有各自的响应格式。
 
-## 2. 一次请求是怎么走的
+## 小组评审与学生互评
 
-最常见的业务请求路径如下：
+| 环节 | 业务规则 | 代码入口 |
+| --- | --- | --- |
+| 设计标准 | 按分类组织指标，每个指标可配置分档。AI 生成的草稿需人工确认后保存 | [ScoringStandardServiceImpl](../src/main/java/com/eval/gameeval/service/impl/ScoringStandardServiceImpl.java) |
+| 分配评审 | 给项目关联小组和评分人。启用互评时，在首次评分前保存完整名单。互评成员不能给本组打分 | [ProjectServiceImpl](../src/main/java/com/eval/gameeval/service/impl/ProjectServiceImpl.java) · [PeerRosterServiceImpl](../src/main/java/com/eval/gameeval/service/impl/PeerRosterServiceImpl.java) |
+| 提交评分 | 校验项目、评审资格和全部指标。拒绝漏项、重复、越界或超过两位有效小数的分数。服务端用 `BigDecimal` 汇总 | [ScoringRecordServiceImpl](../src/main/java/com/eval/gameeval/service/impl/ScoringRecordServiceImpl.java) |
+| 查看统计 | 评分事务提交后触发缓存失效和异步汇总。刚保存的明细和统计页可能短暂不同步 | [统计一致性与排查](operations/statistics-consistency.md) |
+| 截止后复核 | 管理员按小组查看互评情况，可主动发起 AI 辅助复核 | [PeerReviewService](../src/main/java/com/eval/gameeval/service/impl/PeerReviewService.java) |
 
-1. 前端先调用登录接口。
-2. 后端校验账号密码，签发访问令牌和刷新令牌。
-3. 访问令牌通过请求头 `Authorization: Bearer <token>` 传递。
-4. `TokenAuthenticationFilter` 先读取请求头，再去 Redis 校验 token 是否有效。
-5. 校验通过后，过滤器把当前用户和角色写入 Spring Security 上下文。
-6. 控制器层拿到当前用户信息，调用 service 层完成业务处理。
-7. service 层通过 mapper 访问数据库，必要时同步更新 Redis 缓存。
-8. 结果统一包装成 `ResponseVO<T>` 返回给前端。
+同一项目、同一小组、同一评分人的评分写入同一条主记录。排查重复提交时，先确认这三个标识，再核对响应中的 `code` 和 `retryable`。项目状态同时受时间窗口、数据库事件和应用调度影响，排查提前结束后状态变化时需核对 `end_date`。
 
-这个项目的核心特点是：
+## 作业提交与教师评分
 
-- 认证是“无状态”的，服务端不依赖传统 Session。
-- 登录态主要由 token + Redis 共同维护。
-- 权限判断在 Spring Security 里统一收口，而不是散落在各个接口里。
+1. **上传附件**　项目文件必交，答辩材料按项目设置为必交、选交或不收取。浏览器把每个文件交给前端仓库的上传网关，取得签名回执。
+2. **登记提交**　浏览器调用 `POST /submissions`。[SubmissionServiceImpl](../src/main/java/com/eval/gameeval/service/impl/SubmissionServiceImpl.java) 检查提交时段和覆盖规则，[FileReceiptVerifier](../src/main/java/com/eval/gameeval/security/FileReceiptVerifier.java) 校验回执。允许重交时，本次完整材料替换旧引用，提交次数增加，评审状态重置。提交次数不代表旧附件仍可逐版下载。
+3. **读取材料**　[SubmissionStorage](../src/main/java/com/eval/gameeval/service/submission/SubmissionStorage.java) 为授权下载和 AI 提取提供同一套文件读取与完整性检查。排查下载失败时，先核对提交归属和版本，再核对[目录挂载或对象存储配置](../deploy/rustfs/README.md)。
+4. **生成参考分**　启用相关功能后，[SubmissionGradeJobs](../src/main/java/com/eval/gameeval/service/submission/SubmissionGradeJobs.java) 在提交事务完成后登记任务。后台按当前提交版本计算参考分。材料提取或模型调用失败时，教师仍可手工评分。
+5. **确认成绩**　[SubmissionGradingServiceImpl](../src/main/java/com/eval/gameeval/service/impl/SubmissionGradingServiceImpl.java) 区分草稿、确认和打回。学生查询 `GET /submissions/my/score` 时只能看到本人已确认的成绩。具体字段见[教师审阅与作业下载](api/README.md#教师审阅与作业下载)。
 
-## 3. 主要运行时组件
+## 遇到问题从哪里查
 
-### 启动入口
-
-项目从 [GameEvalApplication.java](../src/main/java/com/eval/gameeval/GameEvalApplication.java) 启动。它开启了：
-
-- Spring Boot 主应用
-- 缓存能力
-- 定时任务能力
-
-这意味着应用启动后，除了处理 HTTP 请求，还会自动执行缓存维护和初始化任务。
-
-### 安全链路
-
-安全配置在 [SecurityConfig.java](../src/main/java/com/eval/gameeval/config/SecurityConfig.java)。当前策略是：
-
-- `/auth/login`、`/auth/logout`、`/auth/refresh` 放行。
-- `/admin/**` 需要管理员或超级管理员权限。
-- 其他接口默认都要先通过认证。
-- 使用无 Session 的方式运行，认证信息靠 token 传递。
-
-真正解析 token 的逻辑在 [TokenAuthenticationFilter.java](../src/main/java/com/eval/gameeval/interceptor/TokenAuthenticationFilter.java)。它的职责很明确：
-
-- 识别 `Bearer` token。
-- 去 Redis 校验 token 是否有效。
-- 读出用户 ID 和角色。
-- 把当前请求映射成 Spring Security 可识别的认证对象。
-
-### 登录和会话
-
-登录入口在 [AuthController.java](../src/main/java/com/eval/gameeval/controller/AuthController.java)。它提供：
-
-- `POST /auth/login`：登录并写入刷新令牌 Cookie
-- `POST /auth/logout`：退出登录并清理刷新令牌 Cookie
-- `POST /auth/refresh`：使用刷新令牌换新访问令牌
-- `GET /auth/sessions/me`：查看当前用户的会话信息
-
-也就是说，这个系统不是只靠一个短期 token 就结束，而是把“访问令牌 + 刷新令牌 + Redis 会话状态”组合起来，既方便前端长期登录，又能做会话控制。
-
-## 4. 代码是怎么分层的
-
-项目采用比较标准的后端分层方式：
-
-- `controller`：接收 HTTP 请求，做参数校验和返回封装。
-- `service`：承载业务规则，是大多数逻辑判断的中心。
-- `mapper`：负责数据库访问，基本是一层 SQL 映射。
-- `models`：承载 DTO、VO、Entity 等对象。
-- `config`：Spring Security、CORS 等基础配置。
-- `interceptor`：请求过滤、鉴权入口、异常入口等横切逻辑。
-- `init`：初始化、缓存预热、定时维护任务。
-- `util`：token、redis key、缓存辅助之类的工具代码。
-
-如果你只想快速定位“业务规则在哪”，优先看 `service`。如果你想知道“接口入口在哪”，看 `controller`。如果你想知道“为什么这个请求会被拦截”，看 `config` 和 `interceptor`。
-
-## 5. 数据和缓存怎么配合
-
-这个项目的存储不是只有数据库，还包含 Redis 的状态配合。
-
-### 数据库
-
-数据库负责保存长期业务数据，例如：
-
-- 用户
-- 项目
-- 分组
-- 评审组
-- 打分标准
-- 打分记录
-
-### Redis
-
-Redis 负责更偏“运行态”的数据，例如：
-
-- token 会话
-- 登录状态
-- 缓存的统计结果
-- 项目状态相关缓存
-
-### 定时任务
-
-项目启动后会启用定时任务，主要做两件事：
-
-1. 缓存热数据预热。
-2. 对项目状态做纠偏和同步。
-
-这里有一个很重要的业务口径：项目状态是按时间自动计算的，而不是只靠人工改状态。当前口径是：
-
-- 当前时间早于开始时间：未开始
-- 当前时间晚于结束时间：已结束
-- 其他情况：进行中
-
-这类状态纠偏完成后，还会联动清理相关缓存，保证列表、详情、统计这些页面不会读到旧数据。
-
-## 6. 打分标准为什么要特别看
-
-打分标准已经演进成“分类化结构”。这意味着它不再只是一个平铺列表，而是“分类 + 指标”的组合。
-
-你在看这块逻辑时要注意：
-
-- 前端展示可能同时兼容平铺字段和分类字段。
-- 新增或更新标准时，不能只看指标本身，还要看它归属的分类。
-- SQL 查询、插入、更新都要携带分类信息。
-
-这块是评分业务的核心之一，因为它直接影响项目评分的规则展示和录入结构。
-
-## 7. 建议按什么顺序读代码
-
-如果你是第一次读这个项目，建议按下面顺序：
-
-1. 先看 [GameEvalApplication.java](../src/main/java/com/eval/gameeval/GameEvalApplication.java)，确认应用启动能力。
-2. 再看 [SecurityConfig.java](../src/main/java/com/eval/gameeval/config/SecurityConfig.java)，理解哪些接口需要鉴权。
-3. 接着看 [TokenAuthenticationFilter.java](../src/main/java/com/eval/gameeval/interceptor/TokenAuthenticationFilter.java)，理解 token 是怎么变成当前用户的。
-4. 然后看 [AuthController.java](../src/main/java/com/eval/gameeval/controller/AuthController.java)，把登录、刷新、登出串起来。
-5. 最后从某一个具体业务模块进入，比如项目、评分标准、评分记录或统计接口，沿着 controller -> service -> mapper 去看。
-
-## 8. 部署时要记住的事情
-
-项目支持单机 Docker 部署和 LXC 多容器部署。最常见的本地/测试环境依赖是：
-
-- Java 17
-- MariaDB / MySQL
-- Redis
-
-部署时要特别关注三件事：
-
-1. 数据库初始化脚本是否已执行。
-2. Redis 是否可用，因为 token 和缓存依赖它。
-3. 初始化管理员配置是否正确，否则第一次启动可能没有可登录账号。
-
-## 9. 一句话总结
-
-这个项目本质上是一个“Spring Boot + Security + Redis + MyBatis”的评分平台后端：
-
-- 请求先过 token 鉴权
-- 业务逻辑集中在 service
-- 数据落库，运行态落 Redis
-- 定时任务负责缓存和状态纠偏
-- 评分标准、评分记录、统计导出是业务主线
-
-如果只想先抓住主干，优先看“认证链路 + 项目状态 + 评分标准”这三块。
+| 现象 | 检查顺序 |
+| --- | --- |
+| 无法登录或菜单为空 | [初始化账号](../README.md#快速开始) → `/auth/me` → `/auth/routes` → [角色权限](security/rbac-matrix.md) |
+| 服务启动后表或菜单缺失 | [Flyway 迁移记录](operations/database-migration.md) → [安装脚本一致性](../deploy/shared/mariadb/README.md) |
+| 评分已提交但统计没变化 | [请求 ID 与日志](operations/observability.md) → [摘要重建与缓存](operations/statistics-consistency.md) |
+| 修改 AI 环境变量后配置未生效 | [配置来源与生效条件](../deploy/README.md#ai-评分辅助) → 超级管理员「AI 配置」中的已保存设置 |

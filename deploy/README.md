@@ -1,4 +1,6 @@
-# Deployment Assets
+# GameEvalSys 后端部署
+
+[单机 Docker](docker-single/README.md) · [LXC 多容器](lxc-multi-ct/README.md) · [数据库升级](../docs/operations/database-migration.md) · [作业存储](rustfs/README.md) · [AI 配置](#ai-评分辅助) · [返回项目首页](../README.md)
 
 本目录包含面向生产/预生产环境的部署模板与共享初始化资产，**不会修改 `src/main/resources` 中的开发默认配置**。测试用隔离依赖在 `deploy/test/`，仅用于本地/CI 测试，禁止用于生产。
 
@@ -13,7 +15,8 @@
 | `docker-single/` | 单机 Docker Compose 部署 | 3 个常驻容器 `mariadb` + `redis` + `backend`，外加一次性 `redis-init` 容器；详见 [docker-single/README.md](./docker-single/README.md) |
 | `lxc-multi-ct/` | LXC/Proxmox 多 CT 拆分部署 | `CT-DB`（MariaDB 原生）、`CT-REDIS`（Redis 原生）、`CT-APP`（仅 `backend` 容器）；详见 [lxc-multi-ct/README.md](./lxc-multi-ct/README.md) |
 | `shared/` | Docker/LXC 共享的初始化资产 | `mariadb/01-schema.sql`（全新安装权威 Schema）、`redis/redis.conf`、`redis/redis-init.sh`；详见 [shared/README.md](./shared/README.md) |
-| `test/` | 隔离测试依赖（B01 #25） | `docker-compose.yml`（MariaDB 11.4:13306 + Redis 7:16380）与 `init-test-db.sh`；仅本地/CI 使用；由 `../scripts/run-backend-tests.sh` 调用，**不得指向生产** |
+| [test/](test) | 本地联调和隔离测试 | [测试脚本](../scripts/run-backend-tests.sh)默认使用 MariaDB 端口 `13306` 和 Redis 端口 `16380`。按[快速开始](../README.md#快速开始)联调时使用另一组端口和独立项目名 |
+| [rustfs/](rustfs/README.md) | 私有对象存储 | 配置读写账号、迁移历史作业并验证附件下载，适用于 RustFS 或已有 S3 兼容桶 |
 
 ## 2. 环境与凭据约定
 
@@ -38,7 +41,7 @@
 - **全新安装**：
   - `docker-single`：MariaDB 首次启动（数据目录为空）由 initdb 导入 `shared/mariadb/01-schema.sql`；后端启动时 Flyway 记录基线 V1，再执行幂等的 V2–V10。
   - LXC：可手工导入 `lxc-multi-ct/ct-mariadb/01-schema.sql` 后启动后端（同样记录 V1 基线并执行 V2–V10）；或仅创建空库 `gameeval`（utf8mb4），由后端启动时 Flyway 依次执行 V1–V10。
-- **既有库升级**：旧版部署库启动新版后端时，Flyway 以 `baseline-version=1` 记录基线（不重放 V1）并执行待迁移版本；已迁移至 V6 的库仅追加 V7。升级前必须备份（见 §5 与 `docs/operations/backup-restore.md`）；升级步骤、失败恢复、验证记录与账号权限以 [../docs/operations/database-migration.md](../docs/operations/database-migration.md)、`deploy/shared/mariadb/README.md`、`deploy/lxc-multi-ct/ct-mariadb/README.md` 与 [../docs/adr/0002-schema-authority-and-migrations.md](../docs/adr/0002-schema-authority-and-migrations.md) 为准。
+- **既有库升级**　先[备份](../docs/operations/backup-restore.md)并检查迁移历史。对已有表且无迁移记录的库，Flyway 先记录 V1 基线。对已有迁移记录的库，Flyway 只执行后续待迁移版本。例如，当前从 V6 升级会依次执行 V7–V10。权限、验证和恢复步骤见[数据库迁移手册](../docs/operations/database-migration.md)。
 - **账号权限**：Flyway 需要 DDL 与 `EVENT` 权限（V1/V2 会创建事件）。`docker-single` 的 `MARIADB_USER` 被授予业务库全部权限，可直接迁移；LXC 可按 B07 建议拆分“迁移账号（DDL/EVENT）+ 运行账号（DML）”，不要长期用 root 作为应用账号。
 - **禁止**直接对生产库执行临时 DDL 或手工修补汇总表；`FLYWAY_ENABLED=false` 仅限排障/特殊迁移（需自行确保 Schema 已迁移到位）。
 - `src/main/resources/db/sql.sql`、`testSql.sql`、`sqlScheduler*.sql`、`db/devDataTransfer/*.sql` 为历史脚本/手工迁移（已标注废弃/归档），**不再作为新环境初始化依据**，不要据此建库。
